@@ -11,7 +11,7 @@ export function safeArtworkUrl(value: unknown): string | null {
   }
   try {
     const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password || url.port || url.hostname.includes(":") || /^\d+(?:\.\d+){3}$/.test(url.hostname) || /(^|\.)(localhost|local|internal|test)$/.test(url.hostname) || !url.hostname.includes(".")) return null;
+    if (url.protocol !== "https:" || url.username || url.password || url.port || url.hostname.includes(":") || /^\d+(?:\.\d+){3}$/.test(url.hostname) || /(^|\.)(localhost|local|internal|test)$/.test(url.hostname) || url.hostname.endsWith(".") || !url.hostname.includes(".")) return null;
     return boundedHref(url);
   } catch { return null; }
 }
