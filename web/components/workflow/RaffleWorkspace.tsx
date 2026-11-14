@@ -5,7 +5,7 @@ import { MembershipPackCard } from "@/components/ui/squishy-card-component";
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { decodeFunctionData, formatEther, zeroAddress, type Hex } from "viem";
+import { BaseError, decodeFunctionData, formatEther, zeroAddress, type Hex } from "viem";
 import { raffleAbi } from "@/lib/chain/abi";
 import type { BrowserService, RaffleService, WalletSessionPort } from "@/lib/chain/ports";
 import { FEE_DENOMINATOR, sellerAccounting } from "@/lib/chain/fees";
@@ -110,6 +110,15 @@ export async function readFromBlock<T extends { block: { number: bigint } }>(rea
 }
 
 /**
+ * What the raffle page says when its read fails. Only the reader's own answer for an empty raffle slot means missing; an
+ * RPC error from viem, which names the call, its arguments and a docs link, shows as one plain sentence.
+ */
+export function loadFailure(error: unknown): { kind: "missing" | "error"; message: string } {
+  if (error instanceof Error && error.message === "Raffle not found.") return { kind: "missing", message: error.message };
+  return { kind: "error", message: error instanceof BaseError ? "The network couldn’t answer right now. Try again in a moment." : error instanceof Error ? error.message : "The raffle could not be loaded." };
+}
+
+/**
  * Whether a background read is at least as new as every one before it, recording its block. A newer read that changes
  * nothing visible is not stored, so the shown snapshot's block alone would let an older read through after it.
  */
@@ -169,10 +178,10 @@ export function RaffleWorkspace({ browser, id, termsHash, availableActions, save
       if (version === request.current && sameWorkspace(scope, currentScope.current)) setState({ kind: "ready", snapshot, scope, refresh: { kind: "idle" } });
     } catch (error) {
       if (version !== request.current || !sameWorkspace(scope, currentScope.current)) return;
-      const message = error instanceof Error ? error.message : "The raffle could not be loaded.";
+      const failure = loadFailure(error);
       setState((current) => current.kind === "ready" && sameWorkspace(current.scope, scope)
-        ? { ...current, refresh: { kind: "error", message } }
-        : { kind: /not found|does not exist|unknown raffle/i.test(message) ? "missing" : "error", message, scope });
+        ? { ...current, refresh: { kind: "error", message: failure.message } }
+        : { ...failure, scope });
     }
   }
 
