@@ -125,7 +125,7 @@ describe("verified purchase receipts", () => {
     // An address the provider already accepted can be followed by another, signed by the buyer.
     expect(await deliverPurchaseReceipt(store, await receipt({ to: "work@example.com" }, context, now + 3_000), context, reader(), send, from, transport, now + 3_000)).toEqual({ delivered: true, repeated: false });
     expect(keys.at(-1)).toBe(`work@example.com ${first}:2`);
-    await expect(deliverPurchaseReceipt(store, await receipt({ to: "fourth@example.com" }, context, now + 4_000), context, reader(), send, from, transport, now + 4_000)).rejects.toThrow("Receipt already went to three addresses.");
+    await expect(deliverPurchaseReceipt(store, await receipt({ to: "fourth@example.com" }, context, now + 4_000), context, reader(), send, from, transport, now + 4_000)).rejects.toThrow("Receipt was already requested for three addresses.");
     expect(send.mock.calls.length).toBe(sendsBefore + 1);
     expect(keys[0]).toBe(`buyer@exmaple.com ${first}`);
     expect([...store.map.keys()].sort()).toEqual([first, `${first}:1`, `${first}:1:sent`, `${first}:2`, `${first}:2:sent`]);
