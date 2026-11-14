@@ -236,7 +236,10 @@ export function startPendingSendCheck({ service, wallet, expected, onStatus, vis
     },
     async continueUnsent() {
       while (running) await running;
-      if (!stopped) await read(true);
+      if (stopped) return;
+      await read(true);
+      // A tick that fired during this read returned without arming the next one.
+      if (!stopped && !timer && visibility.visible()) timer = setTimeout(() => void tick(), intervalMs);
     }
   };
 }
