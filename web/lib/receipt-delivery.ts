@@ -103,7 +103,10 @@ export function resendSender(apiKey: string): MailSender {
       method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(payload), signal: AbortSignal.timeout(10_000)
     });
-    if (!response.ok) return false;
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return false;
+    }
     let result: unknown;
     try { result = await response.json(); } catch { return false; }
     return !!result && typeof result === "object" && "id" in result && typeof result.id === "string" && !!result.id;
