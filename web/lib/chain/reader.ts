@@ -1,4 +1,4 @@
-import { decodeEventLog, erc20Abi, erc721Abi, getAbiItem, isAddress, keccak256, zeroAddress, zeroHash, type Address, type PublicClient } from "viem";
+import { BaseError, ContractFunctionZeroDataError, decodeEventLog, erc20Abi, erc721Abi, ExecutionRevertedError, getAbiItem, HttpRequestError, isAddress, keccak256, RpcRequestError, TimeoutError, zeroAddress, zeroHash, type Address, type PublicClient } from "viem";
 import { browserArtworkMetadata, type ArtworkMetadata } from "./metadata";
 import { requireExpectedPolicy } from "./action-trust";
 import { buyerFee } from "./fees";
@@ -14,6 +14,20 @@ const REVEALED = getAbiItem({ abi: raffleAbi, name: "Revealed" });
 /** Blocks per Revealed-event query, and the most queries one read makes going back from its block: 20,000 blocks, about 2.8 days on Sepolia. */
 const REVEAL_LOG_WINDOW = 2_000n;
 const REVEAL_LOG_WINDOWS = 10;
+/**
+ * An NFT read's default when the collection itself answered with a revert or no data, as one without the token or the
+ * function does. A failed request, a timeout or another node error says nothing about the NFT, so it is thrown.
+ */
+function collectionDefault<T>(fallback: T) {
+  return (error: unknown): T => {
+    // Nethermind and OpenEthereum report a revert as -32015 "VM execution error." with data "Reverted 0x…".
+    const answered = error instanceof BaseError && error.walk(cause => cause instanceof HttpRequestError || cause instanceof TimeoutError) === null
+      && error.walk(cause => cause instanceof ExecutionRevertedError || cause instanceof ContractFunctionZeroDataError
+        || cause instanceof RpcRequestError && cause.code === -32015 && typeof cause.data === "string" && cause.data.startsWith("Reverted")) !== null;
+    if (!answered) throw error;
+    return fallback;
+  };
+}
 
 export function createReader(client: PublicClient, manifest: DeploymentManifest) {
   let verified: BlockRef | null = null;
@@ -122,9 +136,9 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
       client.readContract({ ...base, functionName: "feeOf", args: [id, account] }),
       client.readContract({ address: manifest.usdc, abi: erc20Abi, functionName: "balanceOf", args: [account], blockNumber: at }),
       client.readContract({ address: manifest.usdc, abi: erc20Abi, functionName: "allowance", args: [account, manifest.address], blockNumber: at }),
-      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "ownerOf", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(() => null),
-      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "getApproved", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(() => zeroAddress),
-      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "isApprovedForAll", args: [account, manifest.address], blockNumber: at }).catch(() => false)
+      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "ownerOf", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(null)),
+      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "getApproved", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(zeroAddress)),
+      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "isApprovedForAll", args: [account, manifest.address], blockNumber: at }).catch(collectionDefault(false))
     ]);
     return { account, snapshot, principal, fee, usdcBalance, usdcAllowance, nftOwner, nftApproved: sameAddress(approved, manifest.address) || operatorApproved };
   }
