@@ -43,7 +43,7 @@ export function configuredBrowserService(): BrowserService {
     if (!manifest) {
       configured = { kind: "unavailable", wallet, reason: selected && sameAddress(selected, LEGACY_RAFFLE) ? "The configured contract is historical. It does not support the current buyer protections." : "A reviewed raffle deployment has not been configured yet." };
     } else {
-      configured = { kind: "configured", wallet, service: createRaffleService(createPublicClient({ transport: browserReadTransport(rpc, NETWORKS[manifest.chainId].history) }), manifest) };
+      configured = { kind: "configured", wallet, service: createRaffleService(createPublicClient({ ccipRead: false, transport: browserReadTransport(rpc, NETWORKS[manifest.chainId].history) }), manifest) };
       void wallet.restore();
     }
   } catch { configured = { kind: "unavailable", reason: "Deployment configuration is invalid.", wallet: new BrowserWalletSession(window.ethereum, chainId, process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID, loadChooser) }; }
