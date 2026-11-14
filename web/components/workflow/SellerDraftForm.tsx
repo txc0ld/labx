@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { isEarlierSend, PreparationNotDispatchedError } from "@/lib/chain/submission-errors";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { isAddress, zeroHash, type Hex, type Address } from "viem";
+import { SALES_WINDOW_CAP } from "@/lib/chain/actions";
 import { NETWORKS } from "@/lib/chain/networks";
 import type { RaffleService, WalletSessionPort } from "@/lib/chain/ports";
 import type { DraftInput, RaffleSnapshot } from "@/lib/chain/types";
@@ -73,16 +74,18 @@ function positiveInteger(value: string, label: string, maximum: number) {
   return parsed;
 }
 
-function actionFromForm(form: FormDraft, salesEnd?: bigint): Omit<DraftInput, "reserveNonce" | "reserveCommit"> {
+/** The draft the form describes, checked against the contract's limits before any wallet prompt. */
+export function actionFromForm(form: FormDraft, salesEnd?: bigint): Omit<DraftInput, "reserveNonce" | "reserveCommit"> {
   if (!form.nft && !form.tokenId) throw new Error("Choose the NFT for this raffle.");
   if (!isAddress(form.nft)) throw new Error("Enter a valid NFT contract address.");
   if (!/^\d{1,78}$/.test(form.tokenId) || BigInt(form.tokenId) >= 2n ** 256n) throw new Error("Enter a valid NFT token ID.");
   const title = form.title.trim();
   if (!title) throw new Error("Enter a title.");
-  if (new TextEncoder().encode(title).length > 80) throw new Error("Title is too long (80 characters max).");
+  if (new TextEncoder().encode(title).length > 80) throw new Error("Title is too long (80 UTF-8 bytes max).");
   const closeSeconds = localDeadlineSeconds(form.closing, salesEnd);
   if (closeSeconds === null) throw new Error(form.closing ? DEADLINE_SKIPPED : "Choose when sales end.");
   if (closeSeconds * 1000 <= Date.now()) throw new Error("Choose a future closing date.");
+  if (BigInt(closeSeconds) > BigInt(Math.floor(Date.now() / 1000)) + SALES_WINDOW_CAP) throw new Error("Choose a closing date within 180 days.");
   if (form.packs.length < 1 || form.packs.length > 8) throw new Error("Configure 1–8 memberships.");
   return {
     nft: form.nft,
