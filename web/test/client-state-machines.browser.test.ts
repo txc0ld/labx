@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { keccak256, toBytes, toHex, type Address, type Hex } from "viem";
+import { encodeFunctionData, erc20Abi, getAddress, keccak256, toBytes, toHex, zeroAddress, zeroHash, type Address, type Hex } from "viem";
 import type { Page } from "playwright";
 import { raffleAbi } from "../lib/chain/abi";
 import { formatUsdcAmount } from "../components/workflow/format";
@@ -16,6 +16,8 @@ const run = process.env.RUN_CLIENT_STATE_MACHINES_BROWSER === "1" ? describe : d
 const PRICE = 10_000_000n;
 /** The membership price plus the 2.50 USDC minimum processing fee. */
 const TOTAL = PRICE + 2_500_000n;
+const APPROVE = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [zeroAddress, 0n] }).slice(0, 10);
+const BUY_PACK = encodeFunctionData({ abi: raffleAbi, functionName: "buyPack", args: [0n, 0, 1, zeroHash] }).slice(0, 10);
 
 /**
  * The component sequences of docs/audits/state-machines.part-client.md, in a rendered browser on a local chain: a purchase
@@ -73,6 +75,15 @@ run("client state machine sequences", () => {
   const youreIn = (page: Page) => page.locator(".purchase-receipt", { hasText: "You’re in" });
   const pricePaid = (page: Page) => page.getByText("Membership price paid", { exact: true });
   const replacedLine = (page: Page) => page.getByText("Your wallet replaced or dropped your last transaction. Check the page before trying again.", { exact: true });
+  const asksTwice = (page: Page) => page.getByText("Your wallet asks twice: first to approve exactly", { exact: false });
+  /** In one read of the page: the checkout's enabled button is the purchase, without the approval's two-step hint. */
+  const purchaseNext = (page: Page) => page.evaluate((label: string) => {
+    const bar = document.querySelector(".checkout-bar");
+    const button = [...bar?.querySelectorAll("button") ?? []].find(item => item.textContent === label);
+    return !!button && !button.disabled && !bar?.textContent?.includes("Your wallet asks twice");
+  }, `Buy for ${formatUsdcAmount(TOTAL)} USDC`);
+  const agreement = (page: Page) => page.getByRole("checkbox", { name: /I’m 18 or older and agree to the membership terms and draw rules/ });
+  const journalKey = (account: Address) => `labx:pending:v1:${chain.manifest.chainId}:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${account.toLowerCase()}`;
 
   /** Opens the raffle as `account`, sends its purchase and holds it unmined until the checkout's first watch has ended. */
   async function slowPurchase(account: Address) {
@@ -169,4 +180,39 @@ run("client state machine sequences", () => {
       await release();
     }
   }, 300_000);
+
+  it("buys with an approval that confirms after a reload, so the purchase is the second and last wallet request", async () => {
+    // A buyer with USDC and no allowance, so the purchase starts with the exact approval.
+    const buyer = getAddress((await chain.rpc("eth_accounts") as string[])[5]);
+    await chain.write(chain.usdc, "mint", [buyer, 2_000_000_000n]);
+    const page = fixture.page;
+    try {
+      await fixture.switchAccount(buyer);
+      expect((await page.goto(`${fixture.baseUrl}/piece/${id.toString()}`, { waitUntil: "domcontentloaded" }))?.status()).toBe(200);
+      await connectWallet(page, identity(page, buyer));
+      const first = await watchWallet(page);
+      await agreement(page).check();
+      await asksTwice(page).waitFor({ state: "visible", timeout: 20_000 });
+      fixture.setMineConfirmation(false);
+      await chain.rpc("evm_setAutomine", [false]);
+      await buy(page).click();
+      // The wallet returns the approval's hash and the page saves it, then the buyer reloads before it is mined.
+      await expect.poll(() => page.evaluate((key: string) => JSON.parse(localStorage.getItem(key) ?? "null")?.hash ?? null, journalKey(buyer)), { timeout: 20_000 }).toBeTruthy();
+      expect((await first.requests()).map(request => request.data?.slice(0, 10))).toEqual([APPROVE]);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await connectWallet(page, identity(page, buyer));
+      const second = await watchWallet(page);
+      await agreement(page).check();
+      // The approval confirms while the page is open. The page reads the new allowance, so the button is the purchase.
+      await release();
+      await chain.mine();
+      await chain.mine();
+      await expect.poll(() => purchaseNext(page), { timeout: 60_000 }).toBe(true);
+      await buy(page).click();
+      await youreIn(page).waitFor({ state: "visible", timeout: 30_000 });
+      expect((await second.requests()).map(request => request.data?.slice(0, 10))).toEqual([BUY_PACK]);
+    } finally {
+      await release();
+    }
+  }, 240_000);
 });

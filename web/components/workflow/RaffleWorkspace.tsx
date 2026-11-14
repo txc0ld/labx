@@ -22,7 +22,7 @@ import { TransactionFlow } from "./TransactionFlow";
 import { catalogAvailability, formatUsdcAmount, fromPriceLabel, networkName, prizeStatus, shortAddress } from "./format";
 import { LocalTime } from "./LocalTime";
 import { useWalletSnapshot, WalletGate } from "./WalletGate";
-import { transactionMeaning } from "@/lib/chain/transaction-outcomes";
+import { isUsdcApproval, transactionMeaning } from "@/lib/chain/transaction-outcomes";
 import { useTransactionOutcomes } from "./useTransactionOutcomes";
 import { ResumeTransaction } from "./ResumeTransaction";
 import { useRevealTime } from "./useRevealTime";
@@ -546,8 +546,6 @@ export function BuyerActions({ browser, snapshot, account, availability, termsHa
   // The order whose exact USDC approval this page just confirmed from the buyer's own click, so its purchase opens in the
   // wallet next, once. Kept only in memory: a reload never resumes it. block is the approval's block, revision the wallet session.
   const [buyAfterApproval, setBuyAfterApproval] = useState<{ order: string; revision: number; block: bigint } | null>(null);
-  // The exact USDC approvals this page sent in this visit, kept after their flow unmounts.
-  const [ownApprovals, setOwnApprovals] = useState<readonly SubmittedAction[]>([]);
   const orderGeneration = useRef(0);
   const [quote, setQuote] = useState<MembershipQuote | null>(null);
   const [quoteState, setQuoteState] = useState<"idle" | "loading" | "error">("idle");
@@ -657,11 +655,12 @@ export function BuyerActions({ browser, snapshot, account, availability, termsHa
     if (buyerAccount) owner.claimRefresh(approvalRefreshKey(buyerAccount, buyerWallet.revision, confirmation.hash));
     await onConfirmed(confirmation);
   };
-  // This page's own approval that confirmed after this wallet's account was read. When the pack, quantity or payment changed
-  // while it was in the wallet or confirming, its flow unmounted before it could re-read the account, so the page re-reads it
-  // once here and the next step uses the new allowance. Approvals recovered from storage keep the explicit Refresh.
+  // An exact USDC approval from this wallet that confirmed after its account was read: this page's own, whose flow unmounted
+  // when the pack, quantity or payment changed, or one recovered after a reload or a route change. The page re-reads the
+  // account once so the next step uses the new allowance and the purchase is the only wallet request left. Only an approval
+  // that this page's own click confirmed opens the purchase by itself (approved above).
   const approvalAfterRead = account === null ? undefined : outcomes.find(outcome => outcome.kind === "terminal" && outcome.confirmation.kind === "confirmed"
-    && outcome.confirmation.receipt.blockNumber > account.snapshot.block.number && ownApprovals.some(submitted => owner.belongsToSubmission(submitted, outcome)));
+    && outcome.confirmation.receipt.blockNumber > account.snapshot.block.number && isUsdcApproval(browser.service, outcome.submitted));
   const approvalAfterReadHash = approvalAfterRead?.kind === "terminal" ? approvalAfterRead.confirmation.hash : null;
   useEffect(() => {
     if (!approvalAfterReadHash || !buyerAccount || !owner.claimRefresh(approvalRefreshKey(buyerAccount, buyerWallet.revision, approvalAfterReadHash))) return;
@@ -736,7 +735,7 @@ export function BuyerActions({ browser, snapshot, account, availability, termsHa
               : insufficientUsdc ? <p className="notice warning" role="status">Not enough USDC. You need {total} USDC.</p>
               : !nextStep?.enabled ? <p className="notice warning" role="status">{nextStep?.reason || "Purchase is not available."}</p>
               : !agreed ? <><button className="btn" type="button" disabled>{buyLabel}</button><p className={checkout.hint}>Tick the box above to continue.</p></>
-              : approvalFirst ? <TransactionFlow key={`approve-${packId}-${quantity}-${quote.totalUsdc}`} service={browser.service} wallet={browser.wallet} action={{ kind: "approveUsdc", id: snapshot.id, packId, quantity }} label={buyLabel} submitOnClick formatUsdc={formatUsdcAmount} onConfirmed={approved} onSubmitted={submitted => setOwnApprovals(current => [...current, submitted])} disabled={!writesEnabled} disabledReason={writeDisabledReason} idleHint={<p className={checkout.hint}>Your wallet asks twice: first to approve exactly {total} USDC, then to buy.</p>} />
+              : approvalFirst ? <TransactionFlow key={`approve-${packId}-${quantity}-${quote.totalUsdc}`} service={browser.service} wallet={browser.wallet} action={{ kind: "approveUsdc", id: snapshot.id, packId, quantity }} label={buyLabel} submitOnClick formatUsdc={formatUsdcAmount} onConfirmed={approved} disabled={!writesEnabled} disabledReason={writeDisabledReason} idleHint={<p className={checkout.hint}>Your wallet asks twice: first to approve exactly {total} USDC, then to buy.</p>} />
               : purchaseAction ? <TransactionFlow key={`buy-${packId}-${quantity}-${payment}`} service={browser.service} wallet={browser.wallet} action={purchaseAction} label={buyLabel} submitOnClick submitOnMount={autoBuy} formatUsdc={formatUsdcAmount} onConfirmed={onConfirmed} disabled={!writesEnabled} disabledReason={writeDisabledReason} /> : <p className="notice warning" role="status">Purchase is not available.</p>}
           </WalletGate>
           </div>

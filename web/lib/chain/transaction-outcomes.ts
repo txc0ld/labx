@@ -1,4 +1,4 @@
-import { bytesToHex, decodeFunctionData, isHex, type Address, type Hex } from "viem";
+import { bytesToHex, decodeFunctionData, erc20Abi, isHex, type Address, type Hex } from "viem";
 import { raffleAbi } from "./abi";
 import type { RaffleService, WalletSessionPort } from "./ports";
 import type { Confirmation, PreparedAction, SubmittedAction, ObservedTransaction, OutcomeLineage } from "./types";
@@ -26,6 +26,14 @@ export function transactionMeaning(service: Pick<RaffleService, "manifest">, sub
     const id = decoded.args?.[0];
     return typeof id === "bigint" ? { raffleId: id, purchase: decoded.functionName === "buyPack" || decoded.functionName === "buyPackWithEth", action: decoded.functionName } : null;
   } catch { return null; }
+}
+/** Whether a transaction approves this deployment's USDC for the raffle contract, as the checkout's exact approval does. */
+export function isUsdcApproval(service: Pick<RaffleService, "manifest">, submitted: SubmittedAction) {
+  if (submitted.chainId !== service.manifest.chainId || !submitted.to || !sameAddress(submitted.to, service.manifest.usdc)) return false;
+  try {
+    const decoded = decodeFunctionData({ abi: erc20Abi, data: submitted.data });
+    return decoded.functionName === "approve" && sameAddress(decoded.args[0], service.manifest.address);
+  } catch { return false; }
 }
 export function sameSubmittedIntent(left: SubmittedAction, right: SubmittedAction) {
   return left.chainId === right.chainId && sameAddress(left.account, right.account)
