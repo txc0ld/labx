@@ -57,8 +57,9 @@ function ownCheckFailed(outcomes: readonly TransactionOutcome[], hash: Hex) {
  * leaves the decision to the person.
  * onSettled reports that the journal no longer holds the hash, with true when this check's own nonce read cleared it.
  * When something else cleared the record, owner.settleUnfinished first drops the rows of a hash that can no longer be mined.
+ * onChecking reports a read that found the send pending inside the three minutes, after failed reads asked for attention.
  */
-export function startSavedHashCheck({ owner, service, wallet, account, hash, onAttention, onSettled, visibility = documentVisibility, now = Date.now }: {
+export function startSavedHashCheck({ owner, service, wallet, account, hash, onAttention, onSettled, onChecking, visibility = documentVisibility, now = Date.now }: {
   owner: CheckOwner;
   service: CheckService;
   wallet: WalletSessionPort;
@@ -66,6 +67,7 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
   hash: Hex;
   onAttention(): void;
   onSettled(replaced?: boolean): void;
+  onChecking?(): void;
   visibility?: PageVisibility;
   now?: () => number;
 }) {
@@ -94,6 +96,7 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
       if (inspection.kind === "pending") {
         failures = 0;
         if (now() - started >= SAVED_HASH_ATTENTION_MS) attention();
+        else if (!stopped) onChecking?.();
       } else if (inspection.kind === "unknown") {
         const settled = await owner.settlePending({ wallet, expected: pending });
         if (stopped) return;
@@ -159,16 +162,18 @@ export function useSavedHashCheck(service: RaffleService, wallet: WalletSessionP
   useEffect(() => {
     if (!entry || !account || !hash) return;
     const publish = (status: SavedHashCheck) => {
-      // A replaced hash stays replaced: later reads only find its record gone.
-      if (entry.status === status || entry.status === "replaced") return;
+      // A replaced hash stays replaced: later reads only find its record gone. Only a request for attention goes back to checking.
+      if (entry.status === status || entry.status === "replaced" || status === "checking" && entry.status !== "attention") return;
       entry.status = status;
       for (const listener of entry.listeners) listener();
     };
-    if (entry.users++ === 0) entry.stop = startSavedHashCheck({ owner, service, wallet, account, hash, onAttention: () => publish("attention"), onSettled: replaced => publish(replaced ? "replaced" : "settled") });
+    if (entry.users++ === 0) entry.stop = startSavedHashCheck({ owner, service, wallet, account, hash, onAttention: () => publish("attention"), onSettled: replaced => publish(replaced ? "replaced" : "settled"), onChecking: () => publish("checking") });
     return () => {
       if (--entry.users > 0) return;
       entry.stop?.();
       entry.stop = null;
+      // The next page starts a new check, with no failed reads and a new three-minute wait.
+      if (entry.status === "attention") entry.status = "checking";
     };
   }, [entry, owner, service, wallet, account, hash]);
   if (!status || !account || !hash) return null;
