@@ -510,28 +510,31 @@ describe.runIf(enabled)("G3 transaction path performance (app audit)", () => {
     }
   }, 1_800_000);
 
-  it("Buy again leaves the approval checkpoint, so each purchase adds an inspection to later document loads", async () => {
+  it("Buy again leaves no saved checkpoint, because the confirmed purchase releases its approval's", async () => {
     const store = memoryStorage();
     for (let visit = 1; visit <= 3; visit++) results.accumulation.push(await buyVisit(`accumulate-${visit}`, raffleFresh, { latencyMs: 0, blockTime: null, storage: store }));
-    expect(results.accumulation.map(item => item.savedCheckpointsAtLoad)).toEqual([0, 1, 2]);
+    expect(results.accumulation.map(item => item.savedCheckpointsAtLoad)).toEqual([0, 0, 0]);
+    expect(results.accumulation.map(item => item.savedAfterBuyAgain)).toEqual([{}, {}, {}]);
   }, 600_000);
 
-  it("readFromBlock keeps retrying a superseded quote while 'latest' is one block behind", async () => {
+  it("readFromBlock stops a superseded quote while 'latest' is one block behind", async () => {
     for (let rep = 1; rep <= REPS; rep++) {
       const label = `lag-r${rep}`;
       recorder.latencyMs = 0;
       const { service } = browserService();
       const snapshot = await perf.tagged(`${label}:refresh`, () => refresh(service, raffleFresh, 0n));
-      let attempts = 0;
+      let attempts = 0, current = true;
       recorder.lag = { prefix: `${label}:stale`, blocks: 1n };
       const started = performance.now();
       const stale = perf.tagged(`${label}:stale`, () => readFromBlock(async () => {
         const quote = await service.quoteMembership({ id: raffleFresh, packId: PACK, quantity: QTY });
         attempts += 1;
         return quote;
-      }, snapshot.block.number)).then(() => "resolved", (error: unknown) => error instanceof Error ? error.message : String(error));
+      }, snapshot.block.number, undefined, undefined, () => current)).then(() => "resolved", (error: unknown) => error instanceof Error ? error.message : String(error));
       while (attempts < 1) await sleep(2);
-      // The quote effect re-runs (here a quantity change) once the first attempt has missed the block: it ignores the old result.
+      // The quote effect re-runs (here a quantity change) once the first attempt has missed the block. Its request version
+      // changes, so the old loop stops.
+      current = false;
       const supersededAt = performance.now();
       const replacement = await perf.tagged(`${label}:replacement`, () => readFromBlock(() => service.quoteMembership({ id: raffleFresh, packId: PACK, quantity: QTY + 1 }), snapshot.block.number));
       const replacementAt = performance.now();
@@ -549,6 +552,7 @@ describe.runIf(enabled)("G3 transaction path performance (app audit)", () => {
         attestations: countedCalls(label).attest ?? 0
       });
     }
+    expect(results.readFromBlockLag.map(item => item.staleRequestsAfterSupersede)).toEqual(Array(REPS).fill(0));
   }, 600_000);
 
   it("seeds saved outcomes: real approvals and purchases from the buyer", async () => {
