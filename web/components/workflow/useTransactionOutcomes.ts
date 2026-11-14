@@ -27,7 +27,7 @@ export function useTransactionOutcomes(service: RaffleService, wallet: WalletSes
 export type SavedHashCheck = "checking" | "attention" | "settled" | "replaced";
 export type PageVisibility = { visible(): boolean; onVisible(listener: () => void): () => void };
 type CheckService = Pick<RaffleService, "pending" | "inspectOutcome">;
-type CheckOwner = Pick<TransactionOutcomes, "getSnapshot" | "resume" | "settlePending" | "settleUnfinished">;
+type CheckOwner = Pick<TransactionOutcomes, "getSnapshot" | "resume" | "settlePending" | "settleUnfinished" | "clearedFromNonces">;
 
 const FIRST_RETRY_MS = 2_000, MAX_RETRY_MS = 15_000;
 export const SAVED_HASH_ATTENTION_MS = 180_000;
@@ -55,8 +55,9 @@ function ownCheckFailed(outcomes: readonly TransactionOutcome[], hash: Hex) {
  * that record and the hash's own unfinished outcomes. A reverted receipt, a different intent, an unknown hash the nonces
  * cannot settle, a failed confirmation in this tab, or a send still pending after three minutes calls onAttention and
  * leaves the decision to the person.
- * onSettled reports that the journal no longer holds the hash, with true when this check's own nonce read cleared it.
- * When something else cleared the record, owner.settleUnfinished first drops the rows of a hash that can no longer be mined.
+ * onSettled reports that the journal no longer holds the hash, with true when a nonce read in this tab cleared its record:
+ * this check's own, or a person's check from the recovery panel. When something else cleared the record,
+ * owner.settleUnfinished first drops the rows of a hash that can no longer be mined.
  * onChecking reports a read that found the send pending inside the three minutes, after failed reads asked for attention.
  */
 export function startSavedHashCheck({ owner, service, wallet, account, hash, onAttention, onSettled, onChecking, visibility = documentVisibility, now = Date.now }: {
@@ -88,7 +89,8 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
       if (stopped) return;
       if (!pending || !sameHash(pending.hash, hash)) {
         await owner.settleUnfinished(account, wallet);
-        if (!stopped) onSettled();
+        if (stopped) return;
+        if (owner.clearedFromNonces(account, hash)) onSettled(true); else onSettled();
         return;
       }
       const inspection = await service.inspectOutcome({ hash, account, timeoutMs: 0 });

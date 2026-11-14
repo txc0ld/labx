@@ -181,6 +181,41 @@ run("client state machine sequences", () => {
     }
   }, 300_000);
 
+  it("ends the recovery panel's manual check of a cancelled purchase like the automatic check: the line, the Buy button and a re-read", async () => {
+    const account = getAddress((await chain.rpc("eth_accounts") as string[])[6]);
+    await chain.write(chain.usdc, "mint", [account, 2_000_000_000n]);
+    await chain.write(chain.usdc, "approve", [chain.raffle.address, TOTAL], account);
+    try {
+      const { page, wallet, hash, nonce } = await slowPurchase(account);
+      await stillConfirming(page).waitFor({ state: "visible", timeout: 90_000 });
+      // The page goes to the background, so its automatic check sleeps and the buyer's manual check runs first.
+      await page.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      // The buyer cancels it in the wallet: a zero-value send to themselves takes its nonce.
+      await chain.rpc("anvil_dropTransaction", [hash]);
+      await chain.rpc("eth_sendTransaction", [{ from: account, to: account, value: "0x0", nonce: toHex(nonce), gas: "0x5208" }]);
+      await release();
+      await chain.mine();
+      await chain.mine();
+      const details = page.locator(".resume-transaction details").filter({ has: page.locator("summary", { hasText: "Transaction details" }) });
+      await details.locator("summary").click();
+      await details.getByRole("button", { name: "Check transaction", exact: true }).click();
+      await replacedLine(page).waitFor({ state: "visible", timeout: 30_000 });
+      // Back on the page, the checkout returns to its button instead of the RPC's not-found error.
+      await page.evaluate(() => {
+        Reflect.deleteProperty(document, "visibilityState");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await expect.poll(() => buy(page).isEnabled().catch(() => false), { timeout: 30_000 }).toBe(true);
+      expect(await page.getByText("Action unavailable", { exact: true }).count()).toBe(0);
+      expect(await wallet.requests()).toHaveLength(1);
+    } finally {
+      await release();
+    }
+  }, 240_000);
+
   it("buys with an approval that confirms after a reload, so the purchase is the second and last wallet request", async () => {
     // A buyer with USDC and no allowance, so the purchase starts with the exact approval.
     const buyer = getAddress((await chain.rpc("eth_accounts") as string[])[5]);

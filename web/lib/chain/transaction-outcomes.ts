@@ -64,6 +64,10 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
   const unfinishedChecks = new Map<string, Promise<void>>();
   // How many sends stopped because an earlier cleared request may have landed, so pages showing it can re-read the chain.
   const earlierSends = new Map<string, number>();
+  // Hashes whose pending record a nonce read in this tab cleared, and how many sends of each account the chain showed
+  // replaced or dropped, that way or as an unfinished outcome, so pages showing it say so and re-read the chain.
+  const clearedHashes = new Set<string>();
+  const replacedSends = new Map<string, number>();
   let sequence = 0;
   const accountKey = (account: Address) => account.toLowerCase();
   const checkpointKey = (account: Address, id: string) => `${prefix}${accountKey(account)}:${id.toLowerCase()}`;
@@ -469,16 +473,28 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
    * Settles the pending record `expected` from the chain. When service.settlePending clears a record with a saved hash, the
    * same journal lock first retires this owner's unfinished outcomes of that hash: their saved checkpoints, so a reload does
    * not restore them as unverified, and their rows here. An outcome whose verified nonce differs from the record's stays, and
-   * so does a terminal receipt.
+   * so does a terminal receipt. Clearing a saved hash this way counts as a replaced send.
    */
   function settlePending(input: Omit<Parameters<RaffleService["settlePending"]>[0], "beforeJournalClear">) {
+    let cleared = null as { account: Address; hash: string } | null;
     return service.settlePending({ ...input, beforeJournalClear({ account, pending }) {
       const hash = pending.hash?.toLowerCase();
       if (!hash) return;
+      cleared = { account, hash };
       const known = verified.get(checkpointKey(account, hash));
       if (known && known.nonce !== pending.nonce) return;
       retire(account, hash);
-    } });
+    } }).then(result => {
+      if (cleared && (result.kind === "spent" || result.kind === "dropped")) {
+        clearedHashes.add(checkpointKey(cleared.account, cleared.hash));
+        countReplaced(cleared.account);
+      }
+      return result;
+    });
+  }
+  function countReplaced(account: Address) {
+    replacedSends.set(accountKey(account), (replacedSends.get(accountKey(account)) ?? 0) + 1);
+    notify();
   }
   /** Removes the saved checkpoints and unfinished rows of a hash that can no longer be mined. A terminal receipt stays. */
   function retire(account: Address, hash: string) {
@@ -516,6 +532,7 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
         const current = wallet.getSnapshot();
         if (state !== "spent" || current.kind !== "connected" || current.revision !== session.revision || !sameAddress(current.account, account)) continue;
         retire(account, lower);
+        countReplaced(account);
       }
     })().catch(() => { /* Unreadable nonces keep the rows; the next check or rescan reads them again. */ });
     unfinishedChecks.set(key, job);
@@ -524,7 +541,9 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
   }
   function claimRefresh(key: string) { if (refreshed.has(key)) return false; refreshed.add(key); return true; }
   const earlierSendCount = (account: Address) => earlierSends.get(accountKey(account)) ?? 0;
-  return { getSnapshot, claimRefresh, earlierSendCount, subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }, hydrate, recover, synchronize, observe, submit, resume, settlePending, settleUnfinished, belongsToSubmission, acknowledge };
+  const replacedSendCount = (account: Address) => replacedSends.get(accountKey(account)) ?? 0;
+  const clearedFromNonces = (account: Address, hash: Hex) => clearedHashes.has(checkpointKey(account, hash));
+  return { getSnapshot, claimRefresh, earlierSendCount, replacedSendCount, clearedFromNonces, subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }, hydrate, recover, synchronize, observe, submit, resume, settlePending, settleUnfinished, belongsToSubmission, acknowledge };
 }
 export type TransactionOutcomes = ReturnType<typeof createTransactionOutcomes>;
 const owners = new WeakMap<RaffleService, TransactionOutcomes>();
