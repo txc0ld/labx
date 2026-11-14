@@ -71,5 +71,7 @@ describe("GET /api/points when the store cannot answer (AA-27)", () => {
     const response = await answer;
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ ok: false, error: "Points are unavailable." });
+    // The log line is a fixed label, so no store host or error text reaches the logs.
+    expect(vi.mocked(console.error).mock.calls).toEqual([["points unavailable"]]);
   });
 });
