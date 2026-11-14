@@ -96,14 +96,16 @@ function sameWorkspace(left: WorkspaceScope, right: WorkspaceScope) {
 
 /**
  * Repeats a read until its block is at least `minBlock`. A load-balanced RPC can answer "latest" from a node behind a
- * transaction this page has just confirmed, which would show the state from before it.
+ * transaction this page has just confirmed, which would show the state from before it. Once `active` says a newer
+ * request replaced this one, it stops before its next wait or read.
  */
-export async function readFromBlock<T extends { block: { number: bigint } }>(read: () => Promise<T>, minBlock: bigint, wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)), attempts = 5): Promise<T> {
+export async function readFromBlock<T extends { block: { number: bigint } }>(read: () => Promise<T>, minBlock: bigint, wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)), attempts = 5, active = () => true): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     const value = await read();
     if (value.block.number >= minBlock) return value;
     if (attempt >= attempts) throw new Error("The network hasn’t caught up yet. Try again in a moment.");
-    await wait(2_000);
+    if (active()) await wait(2_000);
+    if (!active()) throw new Error("A newer read replaced this one.");
   }
 }
 
@@ -163,7 +165,7 @@ export function RaffleWorkspace({ browser, id, termsHash, availableActions, save
           : { kind: deployment.kind, message: deployment.reason, scope });
         return;
       }
-      const snapshot = await readFromBlock(() => browser.service.readRaffle({ id }), confirmedBlock.current);
+      const snapshot = await readFromBlock(() => browser.service.readRaffle({ id }), confirmedBlock.current, undefined, undefined, () => version === request.current);
       if (version === request.current && sameWorkspace(scope, currentScope.current)) setState({ kind: "ready", snapshot, scope, refresh: { kind: "idle" } });
     } catch (error) {
       if (version !== request.current || !sameWorkspace(scope, currentScope.current)) return;
@@ -591,7 +593,7 @@ export function BuyerActions({ browser, snapshot, account, availability, termsHa
     setQuoteState("loading");
     setQuoteError("");
     // A quote is never older than the raffle shown, so a purchase waiting on its approval is not left waiting on an older quote.
-    void readFromBlock(() => browser.service.quoteMembership({ id: snapshot.id, packId, quantity }), snapshot.block.number).then((next) => {
+    void readFromBlock(() => browser.service.quoteMembership({ id: snapshot.id, packId, quantity }), snapshot.block.number, undefined, undefined, () => version === quoteRequest.current).then((next) => {
       if (version === quoteRequest.current) { setQuote(next); setQuoteState("idle"); }
     }).catch((error: unknown) => {
       if (version === quoteRequest.current) { setQuoteError(error instanceof Error ? error.message : "A current quote is unavailable."); setQuoteState("error"); }

@@ -42,6 +42,25 @@ describe("read after a confirmed transaction", () => {
     expect(node.reads()).toBe(5);
     expect(node.waits).toEqual([2_000, 2_000, 2_000, 2_000]);
   });
+
+  it("stops without waiting once a newer request replaces it after a read behind the block", async () => {
+    // The buyer changed the pack while a lagging node answered the quote from block 41.
+    const node = nodeAt([41n, 43n]);
+    let current = true;
+    const read = async () => { const value = await node.read(); current = false; return value; };
+    await expect(readFromBlock(read, 42n, node.wait, 5, () => current)).rejects.toThrow();
+    expect(node.reads()).toBe(1);
+    expect(node.waits).toEqual([]);
+  });
+
+  it("stops before its next read once a newer request replaces it during the wait", async () => {
+    const node = nodeAt([41n, 43n]);
+    let current = true;
+    const wait = async (ms: number) => { await node.wait(ms); current = false; };
+    await expect(readFromBlock(node.read, 42n, wait, 5, () => current)).rejects.toThrow();
+    expect(node.reads()).toBe(1);
+    expect(node.waits).toEqual([2_000]);
+  });
 });
 
 describe("order of background reads", () => {
