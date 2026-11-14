@@ -1,4 +1,6 @@
-import { createPublicClient, decodeEventLog, formatUnits, http, parseAbiItem, type Address, type Hex } from "viem";
+import { createPublicClient, decodeEventLog, http, parseAbiItem, type Address, type Hex } from "viem";
+import { formatUsdcAmount } from "../components/workflow/format";
+import { raffleAbi } from "./chain/abi";
 import { NETWORKS, type SupportedChainId } from "./chain/networks";
 import type { Receipt } from "./email";
 import type { RequestContext } from "./request-auth";
@@ -10,6 +12,7 @@ export type PurchaseReader = {
   getChainId(): Promise<number>;
   getTransactionReceipt(args: { hash: Hex }): Promise<{ status: string; transactionHash: Hex; blockHash: Hex; blockNumber: bigint; logs: readonly { address: Address; logIndex: number | null; data: Hex; topics: readonly Hex[] }[] }>;
   getBlock(args: { blockTag: "finalized" } | { blockNumber: bigint }): Promise<{ number: bigint | null; hash: Hex | null }>;
+  readContract(args: { address: Address; abi: typeof raffleAbi; functionName: "getPack"; args: readonly [bigint, number]; blockNumber: bigint }): Promise<{ name: string }>;
 };
 
 export async function verifiedPurchase(identity: PurchaseIdentity, context: RequestContext, reader: PurchaseReader): Promise<PurchaseProof> {
@@ -26,10 +29,12 @@ export async function verifiedPurchase(identity: PurchaseIdentity, context: Requ
     const decoded = decodeEventLog({ abi: [purchaseEvent], data: log.data, topics: log.topics as [Hex, ...Hex[]], strict: true });
     const event = decoded.args;
     if (event.buyer.toLowerCase() !== identity.address.toLowerCase() || event.qty < 1 || event.id < 1n) throw new Error();
+    // The event carries only the pack's index. A raffle's packs are fixed once it opens, so the finalized block has the name the buyer chose.
+    const pack = await reader.readContract({ address: context.contract, abi: raffleAbi, functionName: "getPack", args: [event.id, event.packId], blockNumber: finalized.number });
     return {
       buyer: event.buyer, transactionHash: receipt.transactionHash, logIndex: identity.logIndex,
-      piece: `Raffle #${event.id}`, pack: `Pack #${event.packId} x ${event.qty}`,
-      entries: event.bonusEntries, priceUsdc: formatUnits(event.principal, 6), feeUsdc: formatUnits(event.fee, 6)
+      piece: `Raffle #${event.id}`, pack: `${event.qty} × ${pack.name}`,
+      entries: event.bonusEntries, priceUsdc: formatUsdcAmount(event.principal), feeUsdc: formatUsdcAmount(event.fee)
     };
   } catch { throw new Error("A finalized LABx purchase could not be verified."); }
 }

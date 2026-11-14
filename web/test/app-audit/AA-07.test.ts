@@ -43,7 +43,12 @@ function chain(purchase: Purchase): PurchaseReader {
       topics: encodeEventTopics({ abi: [purchaseEvent], eventName: "PackPurchased", args: { id: 1n, buyer: buyer.address } }) as Hex[],
       data: encodeAbiParameters(parseAbiParameters("uint8, uint32, uint32, uint256, uint256, bool"), [purchase.packId, purchase.qty, purchase.entries, purchase.principal, purchase.fee, false])
     }] }),
-    getBlock: async args => ({ number: "blockTag" in args ? 101n : args.blockNumber, hash: blockHash })
+    getBlock: async args => ({ number: "blockTag" in args ? 101n : args.blockNumber, hash: blockHash }),
+    // Raffle 1 offers the five standard tiers, in order.
+    readContract: async ({ address, functionName, args }) => {
+      if (address !== contract || functionName !== "getPack" || args[0] !== 1n) throw new Error("unexpected read");
+      return { name: STANDARD_MEMBERSHIP_TIERS[args[1]]! };
+    }
   };
 }
 

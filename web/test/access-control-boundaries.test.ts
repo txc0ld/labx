@@ -32,7 +32,8 @@ function reader(): PurchaseReader {
       topics: encodeEventTopics({ abi: [purchaseEvent], eventName: "PackPurchased", args: { id: 1n, buyer: buyer.address } }) as Hex[],
       data: encodeAbiParameters(parseAbiParameters("uint8, uint32, uint32, uint256, uint256, bool"), [0, 2, 2, 50_000_001n, 10_000_000n, false])
     }] })),
-    getBlock: vi.fn(async args => ({ number: "blockTag" in args ? 101n : args.blockNumber, hash: blockHash }))
+    getBlock: vi.fn(async args => ({ number: "blockTag" in args ? 101n : args.blockNumber, hash: blockHash })),
+    readContract: vi.fn(async () => ({ name: "Entry" }))
   };
 }
 
