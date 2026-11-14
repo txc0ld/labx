@@ -59,8 +59,9 @@ function ownCheckFailed(outcomes: readonly TransactionOutcome[], hash: Hex) {
  * this check's own, or a person's check from the recovery panel. When something else cleared the record,
  * owner.settleUnfinished first drops the rows of a hash that can no longer be mined.
  * onChecking reports a read that found the send pending inside the three minutes, after failed reads asked for attention.
+ * The three minutes count from `started`, when the wallet session first checked the hash.
  */
-export function startSavedHashCheck({ owner, service, wallet, account, hash, onAttention, onSettled, onChecking, visibility = documentVisibility, now = Date.now }: {
+export function startSavedHashCheck({ owner, service, wallet, account, hash, onAttention, onSettled, onChecking, visibility = documentVisibility, now = Date.now, started = now() }: {
   owner: CheckOwner;
   service: CheckService;
   wallet: WalletSessionPort;
@@ -71,8 +72,8 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
   onChecking?(): void;
   visibility?: PageVisibility;
   now?: () => number;
+  started?: number;
 }) {
-  const started = now();
   let delay = FIRST_RETRY_MS, failures = 0, running = false, stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const attention = () => { if (!stopped) onAttention(); };
@@ -138,13 +139,14 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
   };
 }
 
-type CheckEntry = { status: SavedHashCheck; users: number; listeners: Set<() => void>; stop: (() => void) | null };
+// started is when the first check of this entry began, so a later page keeps the same three-minute wait.
+type CheckEntry = { status: SavedHashCheck; users: number; listeners: Set<() => void>; stop: (() => void) | null; started: number | null };
 const savedHashChecks = new WeakMap<TransactionOutcomes, Map<string, CheckEntry>>();
 function checkEntry(owner: TransactionOutcomes, key: string) {
   let entries = savedHashChecks.get(owner);
   if (!entries) { entries = new Map(); savedHashChecks.set(owner, entries); }
   let entry = entries.get(key);
-  if (!entry) { entry = { status: "checking", users: 0, listeners: new Set(), stop: null }; entries.set(key, entry); }
+  if (!entry) { entry = { status: "checking", users: 0, listeners: new Set(), stop: null, started: null }; entries.set(key, entry); }
   return entry;
 }
 
@@ -169,13 +171,17 @@ export function useSavedHashCheck(service: RaffleService, wallet: WalletSessionP
       entry.status = status;
       for (const listener of entry.listeners) listener();
     };
-    if (entry.users++ === 0) entry.stop = startSavedHashCheck({ owner, service, wallet, account, hash, onAttention: () => publish("attention"), onSettled: replaced => publish(replaced ? "replaced" : "settled"), onChecking: () => publish("checking") });
+    if (entry.users++ === 0) {
+      entry.started ??= Date.now();
+      entry.stop = startSavedHashCheck({ owner, service, wallet, account, hash, onAttention: () => publish("attention"), onSettled: replaced => publish(replaced ? "replaced" : "settled"), onChecking: () => publish("checking"), started: entry.started });
+    }
     return () => {
       if (--entry.users > 0) return;
       entry.stop?.();
       entry.stop = null;
-      // The next page starts a new check, with no failed reads and a new three-minute wait.
-      if (entry.status === "attention") entry.status = "checking";
+      // The next page starts a new check with no failed reads, so attention they asked for ends here. A send pending for
+      // three minutes still needs a person.
+      if (entry.status === "attention" && Date.now() - (entry.started ?? 0) < SAVED_HASH_ATTENTION_MS) entry.status = "checking";
     };
   }, [entry, owner, service, wallet, account, hash]);
   if (!status || !account || !hash) return null;
