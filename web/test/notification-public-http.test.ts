@@ -146,6 +146,43 @@ describe("public notification feed", () => {
     expect(reads).toBeLessThanOrEqual(65);
   });
 
+  it("checks the chain ID and the finalized head once for a page of four empty ranges", async () => {
+    const deployment = manifest.deploymentBlock;
+    const base = rangedPublicWorkflow({ finalized: deployment + 150_000n, events: [] });
+    const reads: string[] = [];
+    const workflow = async (): Promise<NotificationWorkflow> => {
+      const value = await base();
+      const client = value.client;
+      return { ...value, client: {
+        getChainId: () => { reads.push("chainId"); return client.getChainId(); },
+        getLogs: args => { reads.push("logs"); return client.getLogs(args); },
+        getBlock: args => { reads.push("blockTag" in args ? "finalized" : "block"); return client.getBlock(args); }
+      } };
+    };
+
+    const page = await readRecentNotifications({ workflow, limit: 20, now: 1_760_000_000_000 });
+    expect(page).toMatchObject({ items: [], nextCursor: `before.${deployment + 50_000n}`, range: { fromBlock: String(deployment + 50_001n), toBlock: String(deployment + 150_000n) } });
+    expect(reads.sort()).toEqual(["block", "chainId", "finalized", "finalized", "logs", "logs", "logs", "logs"]);
+  });
+
+  it("fails closed when the pinned finalized head is no longer canonical after the last range", async () => {
+    const deployment = manifest.deploymentBlock;
+    const finalized = deployment + 30_000n;
+    const base = rangedPublicWorkflow({ finalized, events: [{ id: 1, block: finalized - 5n }] });
+    const workflow = async (): Promise<NotificationWorkflow> => {
+      const value = await base();
+      const client = value.client;
+      return { ...value, client: {
+        ...client,
+        async getBlock(args) {
+          const block = await client.getBlock(args);
+          return "blockNumber" in args && args.blockNumber === finalized ? { ...block, hash: `0x${"99".repeat(32)}` as Hex } : block;
+        }
+      } };
+    };
+    await expect(readRecentNotifications({ workflow, limit: 20 })).rejects.toThrow(/finalized head changed/);
+  });
+
   it("paginates every event in a dense finalized block", async () => {
     const workflow = publicWorkflow(manifest.deploymentBlock + 1n, Array.from({ length: 101 }, (_, index) => index));
     const first = await readRecentNotifications({ workflow, limit: 50, now: 1_760_000_000_000 });

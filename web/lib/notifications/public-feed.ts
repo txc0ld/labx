@@ -1,7 +1,7 @@
 import type { Hex } from "viem";
-import { createNotificationReadBudget, notificationWorkflow, NotificationRangeTooDenseError, NotificationReadBudgetError, NotificationRpcTimeoutError, readFinalizedEvents, type NotificationEvent, type NotificationWorkflow } from "./events";
+import { createNotificationReadBudget, notificationWorkflow, NotificationRangeTooDenseError, NotificationReadBudgetError, NotificationRpcTimeoutError, readFinalizedEvents, verifyFinalizedHead, type NotificationEvent, type NotificationWorkflow } from "./events";
 
-/** An empty range costs five reads at any size, so one request's four ranges reach 100,000 blocks, about two weeks on Sepolia. */
+/** An empty range costs one log read at any size, so one request's four ranges reach 100,000 blocks, about two weeks on Sepolia. */
 const RANGE_SIZE = 25_000n;
 const MAX_RANGES = 4;
 const MAX_LIMIT = 50;
@@ -33,7 +33,9 @@ export async function readRecentNotifications(args: {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new Error("Notification page size is invalid.");
   const cursor = args.cursor === undefined ? null : parsePublicCursor(args.cursor);
   const workflow = await within((args.workflow ?? notificationWorkflow)(), 8_000);
-  const finalizedRaw = await within(workflow.client.getBlock({ blockTag: "finalized" }), 8_000);
+  // Every range is read against this one head, which is verified again after the last range.
+  const [chainId, finalizedRaw] = await within(Promise.all([workflow.client.getChainId(), workflow.client.getBlock({ blockTag: "finalized" })]), 8_000);
+  if (chainId !== workflow.manifest.chainId) throw new Error("Notification RPC network is invalid.");
   if (finalizedRaw.number === null || finalizedRaw.hash === null || finalizedRaw.timestamp < 0n) {
     throw new Error("Finalized notification history is unavailable.");
   }
@@ -54,7 +56,7 @@ export async function readRecentNotifications(args: {
     while (page === null && attempts < MAX_RANGES * 4) {
       attempts += 1;
       try {
-        page = await readFinalizedEvents({ fromBlock: start, toBlock: end, workflow: async () => workflow, budget: readBudget });
+        page = await readFinalizedEvents({ fromBlock: start, toBlock: end, workflow: async () => workflow, budget: readBudget, head: finalized });
       } catch (error) {
         if (
           completedRanges > 0
@@ -79,6 +81,7 @@ export async function readRecentNotifications(args: {
     end = start - 1n;
   }
   if (!cursorFound) throw new Error("Notification cursor no longer matches finalized history.");
+  await verifyFinalizedHead(workflow.client, finalized, createNotificationReadBudget(2, 8_000));
 
   const items = collected.slice(0, limit);
   const hasPotentiallyMore = collected.length > limit || lowest > workflow.manifest.deploymentBlock;
