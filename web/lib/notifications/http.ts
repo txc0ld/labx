@@ -54,9 +54,11 @@ export function createNotificationCronHandler(dependencies: CronDependencies) {
     const configuration = cronConfiguration(request);
     if (configuration instanceof Response) return configuration;
     const deadline = Date.now() + CRON_RUNTIME_MS;
+    let stage = "source";
 
     try {
       const source = await within(() => dependencies.source(), SOURCE_RUNTIME_MS, deadline);
+      stage = "processing";
       const transportIdentity = createHash("sha256").update(configuration.apiKey).digest("hex");
       const report = await within(
         () => processNotifications({
@@ -88,7 +90,7 @@ export function createNotificationCronHandler(dependencies: CronDependencies) {
       });
       return Response.json({ ok, ...report }, { headers: { "Cache-Control": "no-store" } });
     } catch {
-      return cronError("Notification processing did not complete.", 503);
+      return refused("Notification processing did not complete.", { stage });
     }
   };
 }
@@ -119,19 +121,19 @@ export function createNotificationConnectionTestHandler(dependencies: CronDepend
         { headers: { "Cache-Control": "no-store" } }
       );
     } catch {
-      return cronError("Notification connection test did not complete.", 503);
+      return refused("Notification connection test did not complete.", {});
     }
   };
 }
 
 function cronConfiguration(request: Request): { apiKey: string; from: string } | Response {
   const secret = process.env.CRON_SECRET;
-  if (!secret || secret.length < MIN_CRON_SECRET_LENGTH) return cronError("Notification cron is not configured.", 503);
+  if (!secret || secret.length < MIN_CRON_SECRET_LENGTH) return refused("Notification cron is not configured.", {});
   if (!validBearer(request.headers.get("authorization"), secret)) return cronError("Notification cron authorization failed.", 401);
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.RESEND_FROM;
   if (!apiKey || !from || process.env.LABX_ADMIN_EMAIL !== ADMIN_NOTIFICATION_RECIPIENT) {
-    return cronError("Notification delivery is not configured.", 503);
+    return refused("Notification delivery is not configured.", {});
   }
   return { apiKey, from };
 }
@@ -144,6 +146,12 @@ export function validBearer(header: string | null, expected: string): boolean {
   if (!header?.startsWith("Bearer ") || expected.length < MIN_CRON_SECRET_LENGTH) return false;
   const digest = (value: string) => createHash("sha256").update(value).digest();
   return timingSafeEqual(digest(header.slice(7)), digest(expected));
+}
+
+/** A 503 that also leaves a log line, as the draw runner's do. The detail is a fixed label, never an error message. */
+function refused(error: string, detail: Record<string, string>): Response {
+  console.error("notification-cron", { ok: false, error, ...detail });
+  return cronError(error, 503);
 }
 
 function cronError(error: string, status: number): Response {

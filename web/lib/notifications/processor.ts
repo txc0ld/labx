@@ -69,7 +69,7 @@ export type NotificationRunReport = {
   lastIncident?: { id: string; kind: "ingestion" | "delivery" | "reconciliation"; reason: string };
 };
 
-type IngestionFailureReason = "range-too-dense" | "rpc-budget-exhausted" | "rpc-timeout" | "source-unavailable";
+type IngestionFailureReason = "range-too-dense" | "rpc-budget-exhausted" | "rpc-timeout" | "source-unavailable" | "progress-unverified";
 
 export async function notificationProcessorSource(): Promise<NotificationProcessorSource> {
   const server = await serverWorkflow();
@@ -210,8 +210,9 @@ export async function processNotifications(args: {
       if (BigInt(page.actualEnd) < requestedEnd) break;
     }
   } catch (error) {
-    if (!progressVerified && !(error instanceof NotificationRuntimeDeadlineError)) throw error;
-    const reason = ingestionFailureReason(error);
+    // Progress that cannot be verified stops the run, which fails closed, but the stop is recorded like a blocked range from the last verified start.
+    const failClosed = !progressVerified && !(error instanceof NotificationRuntimeDeadlineError);
+    const reason = failClosed ? "progress-unverified" : ingestionFailureReason(error);
     const incident = `${prefix}:incident:ingestion:${ingestionStart}`;
     const marker = JSON.stringify({ version: 1, kind: "ingestion", reason, fromBlock: ingestionStart.toString(), recordedAt: now });
     ingestion = { status: "blocked", fromBlock: ingestionStart.toString(), reason };
@@ -225,6 +226,7 @@ export async function processNotifications(args: {
     } catch {
       // Report the failure even if the request has no time to persist diagnostics.
     }
+    if (failClosed) throw error;
   }
 
   const freshStarts = ingestedStarts.filter(start => !retryStarts.includes(start));
