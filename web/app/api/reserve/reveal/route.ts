@@ -1,6 +1,6 @@
 import { workflowRequestBody } from "@/lib/chain/request-body";
 import { activeStore } from "@/lib/store";
-import { serverWorkflow, signatureVerifier } from "@/lib/chain/server";
+import { refuseUnsigned, serverWorkflow, signatureVerifier } from "@/lib/chain/server";
 import { parseEnvelope, recoverAuthenticatedCommitment } from "@/lib/workflow-records";
 import { hash } from "@/lib/chain/validation";
 import { workflowFailure, type WorkflowStage } from "@/lib/workflow-failure";
@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     if (!body.input || typeof body.input !== "object" || !("commit" in body.input)) throw new Error("A commitment hash is required.");
     const input = { commit: hash(body.input.commit) };
     stage = "deployment";
-    const { context, client } = await serverWorkflow();
+    const { context, client } = await serverWorkflow(refuseUnsigned("commitment recovery", { ...body, input }));
     stage = "records";
     const result = await recoverAuthenticatedCommitment(activeStore(), { ...body, input }, context, signatureVerifier(client));
     return Response.json({ ok: true, ...result }, { headers: { "Cache-Control": "no-store" } });
