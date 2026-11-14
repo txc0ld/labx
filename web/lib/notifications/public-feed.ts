@@ -7,6 +7,8 @@ const MAX_RANGES = 4;
 const MAX_LIMIT = 50;
 const FRESH_AFTER_SECONDS = 20 * 60;
 const CACHE_MS = 60_000;
+/** Pages not in the cache that one client may have read in a minute. A cached page costs no chain read and is not counted. */
+const SCANS_PER_CLIENT = 30;
 
 type PublicCursor =
   | { kind: "event"; blockNumber: bigint; blockHash: Hex; transactionHash: Hex; transactionIndex: number; logIndex: number }
@@ -22,6 +24,11 @@ export type PublicNotificationPage = {
 };
 
 const cache = new Map<string, { expiresAt: number; value: Promise<PublicNotificationPage> }>();
+const scans = new Map<string, { window: number; count: number }>();
+
+export class NotificationRateLimitError extends Error {
+  constructor() { super("Notification reads are temporarily limited."); }
+}
 
 export async function readRecentNotifications(args: {
   cursor?: string;
@@ -100,11 +107,12 @@ export async function readRecentNotifications(args: {
   };
 }
 
-export function readRecentNotificationsCached(args: { cursor?: string; limit?: number } = {}): Promise<PublicNotificationPage> {
+export function readRecentNotificationsCached(args: { cursor?: string; limit?: number; client?: string } = {}): Promise<PublicNotificationPage> {
   const key = `${args.cursor ?? "latest"}:${args.limit ?? 20}`;
   const now = Date.now();
   const current = cache.get(key);
   if (current && current.expiresAt > now) return current.value;
+  if (!countScan(args.client ?? "local-or-unknown", now)) return Promise.reject(new NotificationRateLimitError());
   for (const [cachedKey, entry] of cache) if (entry.expiresAt <= now) cache.delete(cachedKey);
   if (cache.size >= 128) cache.delete(cache.keys().next().value ?? "");
   const value = readRecentNotifications(args);
@@ -113,6 +121,17 @@ export function readRecentNotificationsCached(args: { cursor?: string; limit?: n
     if (cache.get(key)?.value === value) cache.delete(key);
   });
   return value;
+}
+
+/** Counts a scan for `client` in the current minute, or returns false when the client already reached SCANS_PER_CLIENT. */
+function countScan(client: string, now: number): boolean {
+  const window = Math.floor(now / 60_000) * 60_000;
+  for (const [key, entry] of scans) if (entry.window !== window) scans.delete(key);
+  if (scans.size >= 1_024 && !scans.has(client)) scans.delete(scans.keys().next().value ?? "");
+  const entry = scans.get(client) ?? { window, count: 0 };
+  if (entry.count >= SCANS_PER_CLIENT) return false;
+  scans.set(client, { window, count: entry.count + 1 });
+  return true;
 }
 
 export function parsePublicCursor(value: string): PublicCursor {

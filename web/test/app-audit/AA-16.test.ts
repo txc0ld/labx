@@ -17,6 +17,8 @@ import type { WorkflowContext } from "@/lib/chain/api-types";
 import { workflowMessage } from "@/lib/chain/messages";
 import { agreementMessage } from "@/lib/agreement-record";
 import { receiptAuthorizationMessage } from "@/lib/receipt-delivery";
+import { createNotificationsHandler } from "@/lib/notifications/http";
+import { readRecentNotificationsCached } from "@/lib/notifications/public-feed";
 import { PUBLISHED_TERMS_HASH, TERMS_VERSION } from "@/lib/published-terms";
 import { POST as agreementsRoute } from "@/app/api/agreements/route";
 import { POST as receiptRoute } from "@/app/api/email/receipt/route";
@@ -293,5 +295,25 @@ describe("AA-16: the public feed bounds what one client's distinct cursors cost"
     const reads = pages.reduce((total, page) => total + page.reads, 0);
     expect(pages.map(page => page.status)).not.toContain(503);
     expect(scans, `${scans} of 100 requests read the chain, ${reads} RPC requests in all`).toBeLessThan(100);
+  }, 60_000);
+
+  it("on Vercel, answers one client's new cursors with a fixed 429 and no read once it reaches the limit, and still serves it cached pages", async () => {
+    const vercelFeed = createNotificationsHandler({ read: readRecentNotificationsCached, trustedVercel: true });
+    const headers = { "x-vercel-forwarded-for": "198.51.100.23" };
+    let served = "", limited: { status: number; body: unknown; reads: number } | null = null;
+    for (let index = 0; index < 100 && !limited; index++) {
+      const cursor = `before.${70_000 - index}`, before = rpc.length;
+      const response = await vercelFeed(new Request(`${SITE}/api/notifications?cursor=${cursor}`, { headers }));
+      if (response.status === 429) limited = { status: 429, body: await response.json(), reads: rpc.length - before };
+      else served = cursor;
+    }
+    expect(limited).toEqual({
+      status: 429,
+      body: { ok: false, kind: "unavailable", items: [], range: null, fresh: false, error: "Finalized raffle activity requests are temporarily limited. Try again in a minute." },
+      reads: 0
+    });
+    const before = rpc.length;
+    const cached = await vercelFeed(new Request(`${SITE}/api/notifications?cursor=${served}`, { headers }));
+    expect({ status: cached.status, ok: (await cached.json() as { ok: boolean }).ok, reads: rpc.length - before }).toEqual({ status: 200, ok: true, reads: 0 });
   }, 60_000);
 });

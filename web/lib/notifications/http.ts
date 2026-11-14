@@ -3,13 +3,15 @@ import type { Store } from "../points";
 import type { MailSender } from "../receipt-delivery";
 import { ADMIN_NOTIFICATION_RECIPIENT, deliverAdminConnectionTest } from "./delivery";
 import { processNotifications, type NotificationProcessorSource } from "./processor";
-import { parsePublicCursor, type PublicNotificationPage } from "./public-feed";
+import { clientBucket } from "../http";
+import { NotificationRateLimitError, parsePublicCursor, type PublicNotificationPage } from "./public-feed";
 
 const CRON_RUNTIME_MS = 56_000;
 const SOURCE_RUNTIME_MS = 12_000;
 
 export function createNotificationsHandler(dependencies: {
-  read: (args: { cursor?: string; limit?: number }) => Promise<PublicNotificationPage>;
+  read: (args: { cursor?: string; limit?: number; client?: string }) => Promise<PublicNotificationPage>;
+  trustedVercel?: boolean;
 }) {
   return async function GET(request: Request): Promise<Response> {
     const search = new URL(request.url).searchParams;
@@ -26,15 +28,16 @@ export function createNotificationsHandler(dependencies: {
       return Response.json({ ok: false, error: "Notification pagination is invalid." }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
     try {
-      const page = await dependencies.read({ cursor, limit });
+      const page = await dependencies.read({ cursor, limit, client: clientBucket(request, dependencies.trustedVercel ?? false) });
       return Response.json(
         { ok: true, ...page },
         { headers: { "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=60" } }
       );
-    } catch {
+    } catch (error) {
+      const limited = error instanceof NotificationRateLimitError;
       return Response.json(
-        { ok: false, kind: "unavailable", items: [], range: null, fresh: false, error: "Finalized raffle activity is temporarily unavailable." },
-        { status: 503, headers: { "Cache-Control": "no-store" } }
+        { ok: false, kind: "unavailable", items: [], range: null, fresh: false, error: limited ? "Finalized raffle activity requests are temporarily limited. Try again in a minute." : "Finalized raffle activity is temporarily unavailable." },
+        { status: limited ? 429 : 503, headers: { "Cache-Control": "no-store" } }
       );
     }
   };
