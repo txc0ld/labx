@@ -209,6 +209,31 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
       : confirmation;
     return put({ id, account, kind: "terminal", submitted: canonical.receipt, confirmation: canonical });
   }
+  /**
+   * An exact USDC approval's saved checkpoint matters only until its purchase: once a purchase with a higher nonce has a
+   * canonical receipt, the allowance is on chain and the purchase keeps its own receipt. A load that could not read every
+   * saved checkpoint releases each approval it read, to make room for the rest. The checkpoint goes under the journal lock
+   * as acknowledgment would take it, so a pending record at or below its nonce keeps it; the row stays until Dismiss or a
+   * reload.
+   */
+  async function releaseApprovals(account: Address) {
+    const rows = getSnapshot(account), overflow = rows.some(item => item.kind === "overflow");
+    const purchased = Math.max(-1, ...rows.flatMap(item => item.kind === "terminal" && item.confirmation.receipt.status === "success" && transactionMeaning(service, item.submitted)?.purchase ? [item.confirmation.receipt.nonce] : []));
+    let released = false;
+    for (const item of rows) {
+      if (item.kind !== "terminal" || !isUsdcApproval(service, item.submitted) || !overflow && item.confirmation.receipt.nonce >= purchased) continue;
+      const key = checkpointKey(account, item.id), hash = item.submitted.hash.toLowerCase();
+      if (storage().getItem(key)?.toLowerCase() !== hash) continue;
+      await service.acknowledgeOutcome({ receipt: item.confirmation.receipt, acknowledge() {
+        const target = storage();
+        if (target.getItem(key)?.toLowerCase() === hash) target.removeItem(key);
+      } }).catch(() => {});
+      if (storage().getItem(key) === null) released = true;
+    }
+    if (!released || !overflow) return;
+    loaded.delete(accountKey(account)); rescan.add(accountKey(account));
+    void recover(account);
+  }
   async function inspect(account: Address, hash: Hex, requestedId = operationId(account, hash), manual = false): Promise<TransactionOutcome> {
     const key = checkpointKey(account, hash), existing = inspections.get(key);
     if (existing) return existing;
@@ -251,6 +276,7 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
           result = terminalOutcome(account, id, confirmation);
         } });
         if (!result) throw new Error("Canonical receipt retention did not complete.");
+        await releaseApprovals(account);
         return result;
       } catch (error) {
         const newer = advanced();
@@ -336,9 +362,10 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
           id = retain(submitted.account, id, receipt.hash, receipt.nonce, { create: pending !== null, expectedHash: submitted.hash }, pending?.hash ?? null);
           remember(receipt, id);
         } });
-        return confirmation.kind === "pending"
-          ? finish({ id, account: submitted.account, kind: "pending", submitted })
-          : terminalOutcome(submitted.account, id, confirmation);
+        if (confirmation.kind === "pending") return finish({ id, account: submitted.account, kind: "pending", submitted });
+        const result = terminalOutcome(submitted.account, id, confirmation);
+        await releaseApprovals(submitted.account);
+        return result;
       } catch (error) {
         return finish({ id, account: submitted.account, kind: "error", submitted, message: error instanceof Error ? error.message : "Confirmation could not be checked. The recovery record is retained." });
       }
