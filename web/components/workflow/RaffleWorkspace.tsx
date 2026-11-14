@@ -225,7 +225,7 @@ export function RaffleWorkspace({ browser, id, termsHash, availableActions, save
   return <LoadedRaffle browser={browser} snapshot={scopedState.snapshot} revealedAt={revealedAt} termsHash={termsHash} availableActions={availableActions} saveCommitment={saveCommitment} recoverCommitment={recoverCommitment} refresh={refresh} poll={poll} refreshState={scopedState.refresh} mode={mode} />;
 }
 
-function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActions, saveCommitment, recoverCommitment, refresh, poll, refreshState, mode }: {
+export function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActions, saveCommitment, recoverCommitment, refresh, poll, refreshState, mode }: {
   browser: Extract<BrowserService, { kind: "configured" }>;
   snapshot: RaffleSnapshot;
   /** Block time LABx's finish step is timed from after the draw is confirmed, from useRevealTime. */
@@ -328,6 +328,9 @@ function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActio
 
   const fromPrice = mode === "public" && availabilityStatus.purchasable ? fromPriceLabel(snapshot) : null;
   const chainId = browser.service.manifest.chainId;
+  // The contract pins a raffle's fees and treasury when it is listed, the same step that sets approvedAtOpening; before
+  // that its policy reads as all zeros.
+  const policyPinned = snapshot.admission.record.approvedAtOpening;
   const edits = draftEdits.current?.id === snapshot.id ? draftEdits.current.form : undefined;
   const editDraft = mode === "seller" && seller && phase === 0 && saveCommitment && writesEnabled
     ? <details className="workflow-details" open={edits !== undefined || undefined}><summary>Edit draft</summary><SellerDraftForm service={browser.service} wallet={browser.wallet} saveCommitment={saveCommitment} existing={snapshot} edits={edits} onEdit={form => { draftEdits.current = { id: snapshot.id, form }; }} onConfirmed={async () => { draftEdits.current = null; await reload(); }} /></details>
@@ -366,13 +369,13 @@ function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActio
             <div><dt>Seller</dt><dd className="hash">{r.seller}</dd></div>
             <div><dt>Prize</dt><dd>{prize.detail}</dd></div>
             <div><dt>LABx review</dt><dd>{admissionCopy(snapshot)}. This records review of the exact prize and draw-funding use; it is not proof of authenticity or future transferability.</dd></div>
-            <div><dt>Processing fee</dt><dd>{formatBps(snapshot.policy.buyerFeeBps)} or {formatUsdcAmount(snapshot.policy.minBuyerFeeUsdc)} USDC per purchase, whichever is more. Not refunded, including on cancellation.</dd></div>
-            <div><dt>Seller fee</dt><dd>{formatBps(snapshot.policy.sellerFeeBps)} of sales, charged only when the raffle finishes</dd></div>
+            {policyPinned ? <div><dt>Processing fee</dt><dd>{formatBps(snapshot.policy.buyerFeeBps)} or {formatUsdcAmount(snapshot.policy.minBuyerFeeUsdc)} USDC per purchase, whichever is more. Not refunded, including on cancellation.</dd></div> : null}
+            {policyPinned ? <div><dt>Seller fee</dt><dd>{formatBps(snapshot.policy.sellerFeeBps)} of sales, charged only when the raffle finishes</dd></div> : null}
             <div><dt>Network</dt><dd>{chainName(chainId)} ({chainId})</dd></div>
             <div><dt>Raffle contract</dt><dd className="hash">{explorerAddress(chainId, browser.service.manifest.address) ? <a href={explorerAddress(chainId, browser.service.manifest.address) ?? undefined} target="_blank" rel="noreferrer">{browser.service.manifest.address} ↗</a> : browser.service.manifest.address}</dd></div>
             <div><dt>Collection contract</dt><dd className="hash">{explorerAddress(chainId, r.nft) ? <a href={explorerAddress(chainId, r.nft) ?? undefined} target="_blank" rel="noreferrer">{r.nft} ↗</a> : r.nft}</dd></div>
             <div><dt>Token</dt><dd>{explorerToken(chainId, r.nft, r.tokenId) ? <a href={explorerToken(chainId, r.nft, r.tokenId) ?? undefined} target="_blank" rel="noreferrer">#{r.tokenId.toString()} on explorer ↗</a> : `#${r.tokenId.toString()}`}</dd></div>
-            <div><dt>Treasury</dt><dd className="hash">{snapshot.policy.treasury}</dd></div>
+            {policyPinned ? <div><dt>Treasury</dt><dd className="hash">{snapshot.policy.treasury}</dd></div> : null}
             <div><dt>State block</dt><dd>{snapshot.block.number.toString()}</dd></div>
           </dl></details>
         </div>
