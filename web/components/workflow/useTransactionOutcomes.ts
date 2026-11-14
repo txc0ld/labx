@@ -15,7 +15,7 @@ export function useTransactionOutcomes(service: RaffleService, wallet: WalletSes
   const account = snapshot.kind === "connected" && snapshot.chainId === service.manifest.chainId ? snapshot.account : null;
   const getSnapshot = useCallback(() => account ? owner.getSnapshot(account) : EMPTY, [owner, account]);
   const outcomes = useSyncExternalStore(owner.subscribe, getSnapshot, getSnapshot);
-  useEffect(() => account ? owner.observe(account) : undefined, [owner, account]);
+  useEffect(() => account ? owner.observe(account, wallet) : undefined, [owner, account, wallet]);
   return { owner, outcomes };
 }
 
@@ -27,7 +27,7 @@ export function useTransactionOutcomes(service: RaffleService, wallet: WalletSes
 export type SavedHashCheck = "checking" | "attention" | "settled" | "replaced";
 export type PageVisibility = { visible(): boolean; onVisible(listener: () => void): () => void };
 type CheckService = Pick<RaffleService, "pending" | "inspectOutcome">;
-type CheckOwner = Pick<TransactionOutcomes, "getSnapshot" | "resume" | "settlePending">;
+type CheckOwner = Pick<TransactionOutcomes, "getSnapshot" | "resume" | "settlePending" | "settleUnfinished">;
 
 const FIRST_RETRY_MS = 2_000, MAX_RETRY_MS = 15_000;
 export const SAVED_HASH_ATTENTION_MS = 180_000;
@@ -56,6 +56,7 @@ function ownCheckFailed(outcomes: readonly TransactionOutcome[], hash: Hex) {
  * cannot settle, a failed confirmation in this tab, or a send still pending after three minutes calls onAttention and
  * leaves the decision to the person.
  * onSettled reports that the journal no longer holds the hash, with true when this check's own nonce read cleared it.
+ * When something else cleared the record, owner.settleUnfinished first drops the rows of a hash that can no longer be mined.
  */
 export function startSavedHashCheck({ owner, service, wallet, account, hash, onAttention, onSettled, visibility = documentVisibility, now = Date.now }: {
   owner: CheckOwner;
@@ -83,7 +84,11 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
       if (outcomes.some(item => item.kind === "checking" && sameHash(item.submitted.hash, hash))) return;
       const pending = await service.pending({ wallet });
       if (stopped) return;
-      if (!pending || !sameHash(pending.hash, hash)) { onSettled(); return; }
+      if (!pending || !sameHash(pending.hash, hash)) {
+        await owner.settleUnfinished(account, wallet);
+        if (!stopped) onSettled();
+        return;
+      }
       const inspection = await service.inspectOutcome({ hash, account, timeoutMs: 0 });
       if (stopped) return;
       if (inspection.kind === "pending") {

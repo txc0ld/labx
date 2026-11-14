@@ -42,7 +42,8 @@ function harness({ inspection = confirmed, journalIntent = intent, outcomes = []
     settlePending: vi.fn(async (_input: { wallet: WalletSessionPort; expected: OutcomeJournal; continueUnsent?: boolean }) => {
       if (settlement.kind === "spent" || settlement.kind === "dropped") journal = null;
       return settlement;
-    })
+    }),
+    settleUnfinished: vi.fn(async (_account: Address, _wallet: WalletSessionPort) => {})
   };
   const visibility: PageVisibility = { visible: () => visible, onVisible(listener) { onVisible = listener; return () => { onVisible = () => {}; }; } };
   const onAttention = vi.fn(), onSettled = vi.fn();
