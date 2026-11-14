@@ -100,7 +100,8 @@ export async function readRecentNotifications(args: {
     kind: "available",
     deployment: `${workflow.manifest.chainId}:${workflow.manifest.address.toLowerCase()}`,
     items,
-    nextCursor: hasPotentiallyMore ? last ? formatPublicCursor(last) : formatRangeCursor(lowest - 1n) : null,
+    // Only a page that overflowed its limit leaves events in the blocks it scanned; any other page continues below those blocks.
+    nextCursor: collected.length > limit && last ? formatPublicCursor(last) : hasPotentiallyMore ? formatRangeCursor(lowest - 1n) : null,
     range: { fromBlock: lowest.toString(), toBlock: (cursor?.kind === "event" ? cursor.blockNumber : cursor?.beforeBlock ?? finalized.number).toString() },
     finalized: { blockNumber: finalized.number.toString(), blockHash: finalized.hash, occurredAt: new Date(milliseconds).toISOString() },
     fresh: Number.isSafeInteger(now) && now >= milliseconds && now - milliseconds <= FRESH_AFTER_SECONDS * 1_000
