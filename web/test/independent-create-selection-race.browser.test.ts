@@ -4,6 +4,7 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
+import { localDeadlineValue } from "./fixtures/seller-create";
 
 const run = process.env.RUN_INDEPENDENT_CREATE_SELECTION_RACE === "1" ? describe : describe.skip;
 
@@ -39,6 +40,8 @@ run("Create versus pending NFT selection", () => {
   const tsconfigPath = resolve("tsconfig.json");
   let nextEnv = "";
   let tsconfig = "";
+  /** Thirty days ahead, inside the contract's 180-day sales window, which the form checks before any wallet prompt. */
+  const deadline = () => localDeadlineValue(page, Math.floor(Date.now() / 1000) + 30 * 86_400);
 
   beforeAll(async () => {
     if (existsSync(routePath) || existsSync(distPath)) throw new Error("Independent Create race fixture path already exists.");
@@ -89,7 +92,7 @@ run("Create versus pending NFT selection", () => {
     await expect.poll(() => page.evaluate(() => typeof window.__independentReleasePreparation)).toBe("function");
     const form = page.getByRole("region", { name: "Create selection race" });
     await form.getByLabel("Raffle title").fill(title);
-    await form.getByLabel("Sales deadline (your time)").fill("2099-01-01T00:00");
+    await form.getByLabel("Sales deadline (your time)").fill(await deadline());
     await form.getByRole("button", { name: "Enter contract and token ID instead", exact: true }).click();
     await form.getByLabel("NFT contract").fill("0x4444444444444444444444444444444444444444");
     await form.getByLabel("Token ID").fill("1");
@@ -113,7 +116,7 @@ run("Create versus pending NFT selection", () => {
   it("retires the changed intent and leaves an explicit Create retry available", async () => {
     const form = page.getByRole("region", { name: "Create selection race" });
     await form.getByLabel("Raffle title").fill("Race fixture");
-    await form.getByLabel("Sales deadline (your time)").fill("2099-01-01T00:00");
+    await form.getByLabel("Sales deadline (your time)").fill(await deadline());
     await form.getByRole("button", { name: "Enter contract and token ID instead", exact: true }).click();
     await form.getByLabel("NFT contract").fill("0x4444444444444444444444444444444444444444");
     await form.getByLabel("Token ID").fill("1");
@@ -143,7 +146,7 @@ run("Create versus pending NFT selection", () => {
     await expect.poll(() => page.evaluate(() => typeof window.__independentReleasePreparation)).toBe("function");
     const form = page.getByRole("region", { name: "Create selection race" });
     await form.getByLabel("Raffle title").fill("Reset race fixture");
-    await form.getByLabel("Sales deadline (your time)").fill("2099-01-01T00:00");
+    await form.getByLabel("Sales deadline (your time)").fill(await deadline());
     await form.getByRole("button", { name: "Enter contract and token ID instead", exact: true }).click();
     await form.getByLabel("NFT contract").fill("0x4444444444444444444444444444444444444444");
     await form.getByLabel("Token ID").fill("1");

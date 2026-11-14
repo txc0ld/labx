@@ -38,6 +38,12 @@ export const RECEIPT_CONFIRMATIONS = 2;
  * search that reached the head may answer that no draft was made, because that answer lets Create send another.
  */
 const CREATION_LOG_WINDOW = 2_000n;
+/**
+ * A log read answered by a node behind the one that answered the nonce reads finds nothing in the blocks it has not seen.
+ * So findCreation answers that no draft was made only when a second search, once the head is this many blocks past the
+ * first search's head, finds none either.
+ */
+const CREATION_RECHECK_BLOCKS = 2n;
 const RAFFLE_CREATED = getAbiItem({ abi: raffleAbi, name: "RaffleCreated" });
 export function createRaffleService(client: PublicClient, manifest: DeploymentManifest, journal: PendingJournal = typeof window === "undefined" ? memoryPendingJournal() : browserPendingJournal(manifest)): RaffleService {
   const reader = createReader(client, manifest), build = actionBuilder(client, manifest, reader);
@@ -296,17 +302,31 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     });
   }
   async function findCreation({ account, checkpoint }: Parameters<RaffleService["findCreation"]>[0]) {
-    const start = BigInt(checkpoint.startedBlock), head = await client.getBlockNumber({ cacheTime: 0 });
-    for (let fromBlock = start; fromBlock <= head; fromBlock += CREATION_LOG_WINDOW) {
-      const toBlock = fromBlock + CREATION_LOG_WINDOW - 1n < head ? fromBlock + CREATION_LOG_WINDOW - 1n : head;
-      const logs = await client.getLogs({ address: manifest.address, event: RAFFLE_CREATED, args: { seller: account }, fromBlock, toBlock, strict: true });
-      for (const log of logs) {
-        if (log.removed) continue;
-        const sent = await client.getTransaction({ hash: log.transactionHash });
-        if (sameAddress(sent.from, account) && sent.nonce === checkpoint.nonce) return sent.hash;
+    const start = BigInt(checkpoint.startedBlock);
+    async function search(head: bigint) {
+      for (let fromBlock = start; fromBlock <= head; fromBlock += CREATION_LOG_WINDOW) {
+        const toBlock = fromBlock + CREATION_LOG_WINDOW - 1n < head ? fromBlock + CREATION_LOG_WINDOW - 1n : head;
+        const logs = await client.getLogs({ address: manifest.address, event: RAFFLE_CREATED, args: { seller: account }, fromBlock, toBlock, strict: true });
+        for (const log of logs) {
+          if (log.removed) continue;
+          const sent = await client.getTransaction({ hash: log.transactionHash });
+          // The exact call identifies the draft, not the nonce: a wallet may send the request at a nonce of its own.
+          if (sameAddress(sent.from, account) && sent.to !== null && transactionIntent({ to: sent.to, data: sent.input, value: sent.value }) === checkpoint.intentHash) return sent.hash;
+        }
       }
+      return null;
     }
-    return null;
+    const first = await client.getBlockNumber({ cacheTime: 0 });
+    const found = await search(first);
+    if (found) return found;
+    let head = first;
+    const deadline = Date.now() + 60_000;
+    while (head < first + CREATION_RECHECK_BLOCKS) {
+      if (Date.now() >= deadline) throw new Error("Creation stopped. The network hasn't caught up yet. Click Create again in a moment.");
+      await new Promise(resolve => setTimeout(resolve, 2_000));
+      head = await client.getBlockNumber({ cacheTime: 0 });
+    }
+    return search(head);
   }
 
   async function validateReceipt(receipt: TransactionReceipt, account: Address): Promise<CanonicalReceipt> {

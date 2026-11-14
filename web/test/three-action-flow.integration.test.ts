@@ -268,6 +268,21 @@ run("one-intent creation and capability-owned owner requests", () => {
     expect(await raffles()).toBe(1n);
   });
 
+  it("finds the draft when the first creation-log search comes from a node behind the nonce reads, and makes no second draft", async () => {
+    const { flow, pending, requested } = await lostStep("createDraft", true);
+    await c.mine(); await c.mine();
+    expect(await c.service.settlePending({ wallet: flow.wallet.session, expected: pending })).toEqual({ kind: "spent" });
+    // The node that answers the first log search has not seen the draft's block yet.
+    const getLogs = c.client.getLogs.bind(c.client);
+    let searches = 0;
+    vi.spyOn(c.client, "getLogs").mockImplementation((async (input: Parameters<typeof getLogs>[0]) => ++searches === 1 ? [] : getLogs(input)) as typeof getLogs);
+    const blocks = setInterval(() => void c.mine().catch(() => {}), 200);
+    try { expect((await flow.execute()).raffle.escrowed).toBe(true); } finally { clearInterval(blocks); }
+    expect(searches).toBeGreaterThan(1);
+    expect(requested).toEqual(["createDraft", "approvePrize", "escrow"]);
+    expect(await raffles()).toBe(1n);
+  }, 30_000);
+
   it.each([true, false])("continues past an NFT approval whose record was cleared elsewhere, sending it again only if it never landed (landed: %s)", async landed => {
     const { flow, pending, requested } = await lostStep("approvePrize", landed);
     if (landed) { await c.mine(); await c.mine(); }
@@ -335,11 +350,14 @@ run("one-intent creation and capability-owned owner requests", () => {
 
   it.each(["cancel", "expired"] as const)("sends the draft again once when its saved hash never landed (%s)", async mode => {
     const flow = await lostHash(mode);
-    expect((await flow.execute()).raffle.escrowed).toBe(true);
+    // The chain keeps making blocks, as a live one does: after a cancel, Create searches for the draft again two blocks later
+    // before it sends another.
+    const blocks = setInterval(() => void c.mine().catch(() => {}), 200);
+    try { expect((await flow.execute()).raffle.escrowed).toBe(true); } finally { clearInterval(blocks); }
     expect(flow.sent).toEqual(["createDraft", "approvePrize", "escrow"]);
     expect(await raffles()).toBe(1n);
     expect(flow.record()).toMatchObject({ id: "1", pending: null });
-  });
+  }, 30_000);
 
   it("finishes a draft that a wallet sent at a nonce of its own", async () => {
     const journal = memoryPendingJournal(); c.service = createRaffleService(c.client, c.manifest, journal);

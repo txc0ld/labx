@@ -56,6 +56,7 @@ const checkpoint = {
 function snapshot(): RaffleSnapshot {
   return {
     id: 9n,
+    block: { number: receipt.blockNumber, hash: hash("block-12"), timestamp: 1_800_000_000n },
     packs: draft.packs,
     raffle: {
       seller,

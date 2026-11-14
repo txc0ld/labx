@@ -319,7 +319,7 @@ function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActio
   const chainId = browser.service.manifest.chainId;
   const edits = draftEdits.current?.id === snapshot.id ? draftEdits.current.form : undefined;
   const editDraft = mode === "seller" && seller && phase === 0 && saveCommitment && writesEnabled
-    ? <details className="workflow-details" open={edits !== undefined || undefined}><summary>Edit draft</summary><SellerDraftForm service={browser.service} wallet={browser.wallet} saveCommitment={saveCommitment} existing={snapshot} edits={edits} onEdit={form => { draftEdits.current = { id: snapshot.id, form }; }} onConfirmed={async () => { draftEdits.current = null; await reload(); }} /></details>
+    ? <details className="workflow-details" open={edits !== undefined || undefined}><summary>Edit draft</summary><SellerDraftForm service={browser.service} wallet={browser.wallet} saveCommitment={saveCommitment} existing={snapshot} edits={edits} onEdit={form => { draftEdits.current = { id: snapshot.id, form }; }} onConfirmed={async confirmation => { draftEdits.current = null; await reload(confirmation); }} /></details>
     : null;
 
   return (

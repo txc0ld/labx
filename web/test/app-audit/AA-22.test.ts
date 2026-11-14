@@ -40,9 +40,10 @@ type NftRead = "ownerOf" | "getApproved" | "isApprovedForAll";
 /**
  * How the RPC answers an NFT read. "429": HTTP 429 with a plain-text body, as a rate limiter in front of a node answers.
  * "429-json": HTTP 429 with a JSON-RPC limit error. "header-not-found": a load-balanced backend that is behind the read's
- * block. "revert": the collection's own revert, which is a chain answer.
+ * block. "revert": the collection's own revert, which is a chain answer, as are "revert-no-data", geth's answer to a revert
+ * without return data, and "empty", a call that returns no data.
  */
-type Fault = "429" | "429-json" | "header-not-found" | "revert";
+type Fault = "429" | "429-json" | "header-not-found" | "revert" | "revert-no-data" | "empty";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The reader over the browser's read transport
@@ -138,6 +139,8 @@ const stub = createServer((request, response) => {
         case "429-json": return rpc({ error: { code: -32005, message: "Too Many Requests" } }, 429);
         case "header-not-found": return rpc({ error: { code: -32000, message: "header not found" } });
         case "revert": return rpc({ error: { code: 3, message: "execution reverted", data: "0x" } });
+        case "revert-no-data": return rpc({ error: { code: -32000, message: "execution reverted" } });
+        case "empty": return rpc({ result: "0x" });
         default: return rpc({ result: nftResult(data) });
       }
     } catch (error) {
@@ -190,6 +193,12 @@ describe("AA-22: readAccount's NFT reads over the browser read transport", () =>
   ] as const)("control: a collection that reverts $reads keeps the read's default", async ({ reads, view }) => {
     for (const read of reads) faults.set(read, "revert");
     expect(await sellerView()).toEqual(view);
+  });
+
+  it.each(["revert-no-data", "empty"] as const)("control: a collection's %s answer to getApproved and isApprovedForAll keeps the read's default", async fault => {
+    faults.set("getApproved", fault);
+    faults.set("isApprovedForAll", fault);
+    expect(await sellerView()).toEqual({ nftOwner: SELLER, nftApproved: false, approveNft: true, lockNft: false });
   });
 
   it.each(["429", "429-json", "header-not-found"] as const)("fails the read, instead of reporting the approval missing, when the RPC answers %s to getApproved and isApprovedForAll", async fault => {

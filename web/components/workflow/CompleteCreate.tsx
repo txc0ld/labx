@@ -10,7 +10,7 @@ import { createStepMessage, unnumberedStep } from "./create-progress";
 import { useWalletSnapshot } from "./WalletGate";
 
 export function CompleteCreate({ service, wallet, snapshot, disabled, onConfirmed }: {
-  service: RaffleService; wallet: WalletSessionPort; snapshot: RaffleSnapshot; disabled: boolean; onConfirmed: () => Promise<void>;
+  service: RaffleService; wallet: WalletSessionPort; snapshot: RaffleSnapshot; disabled: boolean; onConfirmed: (confirmation?: { blockNumber: bigint }) => Promise<void>;
 }) {
   const session = useWalletSnapshot(wallet);
   const [state, setState] = useState<{ kind: "idle" } | { kind: "busy" | "error"; message: string }>({ kind: "idle" });
@@ -46,7 +46,8 @@ export function CompleteCreate({ service, wallet, snapshot, disabled, onConfirme
         if (completed?.kind !== "draft") throw new Error("Creation recovery changed.");
         retireCompletedCreate(localStorage, key, completed, result.id);
         setState({ kind: "idle" });
-        await onConfirmed();
+        // The page reads from the block that showed the NFT locked, not from a node still behind it.
+        await onConfirmed({ blockNumber: result.block.number });
       });
     } catch (error) {
       if (lifetime.current.mounted && generation === lifetime.current.generation) setState({ kind: "error", message: error instanceof Error ? error.message : "Creation stopped. Recover this stage before continuing." });
