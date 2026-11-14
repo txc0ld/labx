@@ -54,7 +54,13 @@ function reverted(error: unknown) {
 export function historyClient(historyRpc: string) {
   return createPublicClient({ ccipRead: false, transport: http(historyRpc, { timeout: 8_000, retryCount: 0 }) });
 }
-export async function serverWorkflow() {
+/** A check serverWorkflow runs with the configured context and the node's signature check, before the deployment attestation's reads. */
+export type WorkflowPrecheck = (configured: { context: WorkflowContext; verify: SignatureVerifier }) => Promise<void>;
+/**
+ * A signed route passes a precheck that throws for a request no wallet signed, so such a request costs at most the node's
+ * signature check. The route's signed step still checks the signature against the attested deployment.
+ */
+export async function serverWorkflow(precheck?: WorkflowPrecheck) {
   const chainId = configuredChainId();
   let manifest = APPROVED_DEPLOYMENTS.find(item => item.chainId === chainId && process.env.NEXT_PUBLIC_RAFFLE_ADDRESS && sameAddress(item.address, process.env.NEXT_PUBLIC_RAFFLE_ADDRESS));
   let rpc = process.env.NEXT_PUBLIC_RPC_URL || NETWORKS[chainId].rpc;
@@ -71,12 +77,21 @@ export async function serverWorkflow() {
   }
   if (!manifest) throw new Error("A reviewed raffle deployment is not configured.");
   const client = serverClient(rpc);
+  const context: WorkflowContext = { origin, chainId: manifest.chainId, contract: manifest.address, termsHash: PUBLISHED_TERMS_HASH, termsVersion: TERMS_VERSION };
+  await precheck?.({ context, verify: signatureVerifier(client) });
   const attested = await attestDeployment(client, manifest);
   if (attested.kind !== "verified") throw new Error(attested.reason);
-  const context: WorkflowContext = { origin, chainId: manifest.chainId, contract: manifest.address, termsHash: PUBLISHED_TERMS_HASH, termsVersion: TERMS_VERSION };
   const fullHistory = NETWORKS[manifest.chainId].history;
   const history = fullHistory ? historyClient(fullHistory.rpc) : null;
   return { context, manifest, client, history, block: attested.block };
+}
+/**
+ * The precheck for a signed workflow request: it throws the WorkflowRefusal for an expired or refused signature. A node that
+ * gives no verdict is left to the signed step, so the request then fails as it did before the precheck.
+ */
+export function refuseUnsigned(operation: Parameters<typeof workflowMessage>[0], request: { address: Address; input: unknown; deadline: string; signature: Hex }): WorkflowPrecheck {
+  return ({ context, verify }) => verifyWorkflowAuthorization({ operation, context, account: request.address, input: request.input, deadline: request.deadline, signature: request.signature, verify })
+    .then(() => undefined, (error: unknown) => { if (error instanceof WorkflowRefusal) throw error; });
 }
 export async function verifyWorkflowAuthorization(args: {
   operation: Parameters<typeof workflowMessage>[0]; context: WorkflowContext; account: Address; input: unknown; deadline: string; signature: Hex;

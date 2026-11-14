@@ -38,7 +38,8 @@ function reader(): PurchaseReader {
       topics: encodeEventTopics({ abi: [purchaseEvent], eventName: "PackPurchased", args: { id: 1n, buyer: account.address } }) as Hex[],
       data: encodeAbiParameters(parseAbiParameters("uint8, uint32, uint32, uint256, uint256, bool"), [0, 2, 2, 50_000_001n, 10_000_000n, false])
     }] })),
-    getBlock: vi.fn(async args => ({ number: "blockTag" in args ? 101n : args.blockNumber, hash: blockHash }))
+    getBlock: vi.fn(async args => ({ number: "blockTag" in args ? 101n : args.blockNumber, hash: blockHash })),
+    readContract: vi.fn(async () => ({ name: "Entry" }))
   };
 }
 
@@ -125,7 +126,7 @@ describe("verified purchase receipts", () => {
     // An address the provider already accepted can be followed by another, signed by the buyer.
     expect(await deliverPurchaseReceipt(store, await receipt({ to: "work@example.com" }, context, now + 3_000), context, reader(), send, from, transport, now + 3_000)).toEqual({ delivered: true, repeated: false });
     expect(keys.at(-1)).toBe(`work@example.com ${first}:2`);
-    await expect(deliverPurchaseReceipt(store, await receipt({ to: "fourth@example.com" }, context, now + 4_000), context, reader(), send, from, transport, now + 4_000)).rejects.toThrow("Receipt already went to three addresses.");
+    await expect(deliverPurchaseReceipt(store, await receipt({ to: "fourth@example.com" }, context, now + 4_000), context, reader(), send, from, transport, now + 4_000)).rejects.toThrow("Receipt was already requested for three addresses.");
     expect(send.mock.calls.length).toBe(sendsBefore + 1);
     expect(keys[0]).toBe(`buyer@exmaple.com ${first}`);
     expect([...store.map.keys()].sort()).toEqual([first, `${first}:1`, `${first}:1:sent`, `${first}:2`, `${first}:2:sent`]);

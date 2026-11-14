@@ -20,6 +20,9 @@ export type ReserveRecord = {
 
 export type PublicReserve = Omit<ReserveRecord, "salt" | "privateHash">;
 
+/** No draw setup is saved under the commitment. */
+export class UnknownCommitment extends Error {}
+
 const REVEAL_WINDOW = 10n * 60n;
 
 export function saltedPrivateHash(salt: Hex, plaintext: string): Hex {
@@ -124,7 +127,7 @@ export function publishedReserve(record: ReserveRecord): PublicReserve {
 export async function readReserveRecord(store: Store, commit: Hex): Promise<ReserveRecord> {
   if (!isHex(commit, { strict: true }) || commit.length !== 66) throw new Error("Invalid commitment hash.");
   const raw = await store.get(`reserve:${commit}`);
-  if (!raw) throw new Error("Unknown commitment.");
+  if (!raw) throw new UnknownCommitment("Unknown commitment.");
   const parsed: unknown = JSON.parse(raw);
   if (!parsed || typeof parsed !== "object") throw new Error("Commitment record is invalid.");
   const text = (key: string) => {

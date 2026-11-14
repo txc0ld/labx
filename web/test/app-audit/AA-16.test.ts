@@ -17,6 +17,8 @@ import type { WorkflowContext } from "@/lib/chain/api-types";
 import { workflowMessage } from "@/lib/chain/messages";
 import { agreementMessage } from "@/lib/agreement-record";
 import { receiptAuthorizationMessage } from "@/lib/receipt-delivery";
+import { createNotificationsHandler } from "@/lib/notifications/http";
+import { readRecentNotificationsCached } from "@/lib/notifications/public-feed";
 import { PUBLISHED_TERMS_HASH, TERMS_VERSION } from "@/lib/published-terms";
 import { POST as agreementsRoute } from "@/app/api/agreements/route";
 import { POST as receiptRoute } from "@/app/api/email/receipt/route";
@@ -46,6 +48,8 @@ const CLIENT = { "x-vercel-forwarded-for": "203.0.113.7", "x-forwarded-for": "20
 // ---------------------------------------------------------------------------------------------------------------------
 // Counting JSON-RPC node. Each request is recorded as a label, such as "eth_getCode" or "eth_call:usdc".
 const rpc: string[] = [];
+/** How the node answers a signature check: the claimed wallet's contract accepts it, refuses it, or the call fails. */
+let validator: "valid" | "invalid" | "unanswered" = "invalid";
 type JsonRpcRequest = { id: number | string; method: string; params?: readonly unknown[] };
 const blockHash = (n: bigint) => keccak256(toBytes(`aa16-block-${n}`));
 const emptyRoot = "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421";
@@ -84,8 +88,11 @@ function answer(method: string, params: readonly unknown[]): unknown {
     case "eth_getLogs": return [];
     case "eth_call": {
       const call = callOf(params);
-      // The validator's verdict: this is not the claimed wallet's signature.
-      if (!call.to) return "0x00";
+      // The validator's verdict: by default, this is not the claimed wallet's signature.
+      if (!call.to) {
+        if (validator === "unanswered") throw new Error("validator unavailable");
+        return validator === "valid" ? "0x01" : "0x00";
+      }
       if (call.to.toLowerCase() !== RAFFLE.toLowerCase() || !call.data) throw new Error("unexpected call target");
       const { functionName } = decodeFunctionData({ abi: raffleAbi, data: call.data });
       if (functionName === "contractVersion") return encodeFunctionResult({ abi: raffleAbi, functionName: "contractVersion", result: 3n });
@@ -231,6 +238,38 @@ describe("AA-16: signed routes check the signature before reading the chain", ()
     expect({ status: result.status, error: result.error, rpc: result.rpc })
       .toEqual({ status: signedRoutes[name]!.refused, error: signedRoutes[name]!.refusal, rpc: ["eth_call:signature check"] });
   });
+
+  it("lets a contract wallet's signature through to the signed step, which checks it again after the deployment check", async () => {
+    validator = "valid";
+    try {
+      const result = await post("POST /api/records", `0x${"12".repeat(66)}`);
+      expect({ status: result.status, rpc: result.rpc }).toEqual({
+        status: 200,
+        rpc: ["eth_call:signature check", "eth_getBlockByNumber:latest", "eth_chainId", "eth_getCode", "eth_call:contractVersion", "eth_call:usdc", "eth_call:signature check"]
+      });
+    } finally { validator = "invalid"; }
+  });
+
+  it("leaves a signature check the node could not answer to the signed step, which answers 503 as before", async () => {
+    validator = "unanswered";
+    const log = vi.mocked(console.error);
+    log.mockClear();
+    try {
+      const result = await post("POST /api/records", `0x${"12".repeat(66)}`);
+      expect({ status: result.status, error: result.error, logs: log.mock.calls }).toEqual({
+        status: 503, error: "Private records couldn't be loaded right now. Try again in a minute.", logs: [["workflow-request records 503 records-unavailable"]]
+      });
+    } finally { validator = "invalid"; }
+  });
+
+  it.each([
+    ["POST /api/email/receipt", receiptRoute, {}, "Receipt request is invalid."],
+    ["POST /api/agreements", agreementsRoute, { pieceId: "1", address: seller.address, terms: true, rules: true, age: true, termsHash: PUBLISHED_TERMS_HASH }, "Agreement was not saved. Verify the published terms, wallet authorization and persistent storage."]
+  ] as const)("%s refuses a body without its signed fields before any RPC read (P7)", async (name, handler, body, error) => {
+    const before = rpc.length;
+    const response = await handler(new Request(`${SITE}${name.slice(5)}`, { method: "POST", headers: { "content-type": "application/json", ...CLIENT }, body: JSON.stringify(body) }));
+    expect({ status: response.status, body: await response.json(), rpc: rpc.slice(before) }).toEqual({ status: 400, body: { ok: false, error }, rpc: [] });
+  });
 });
 
 /** One GET of the public feed from the client, with the RPC requests the server made for it. */
@@ -256,5 +295,25 @@ describe("AA-16: the public feed bounds what one client's distinct cursors cost"
     const reads = pages.reduce((total, page) => total + page.reads, 0);
     expect(pages.map(page => page.status)).not.toContain(503);
     expect(scans, `${scans} of 100 requests read the chain, ${reads} RPC requests in all`).toBeLessThan(100);
+  }, 60_000);
+
+  it("on Vercel, answers one client's new cursors with a fixed 429 and no read once it reaches the limit, and still serves it cached pages", async () => {
+    const vercelFeed = createNotificationsHandler({ read: readRecentNotificationsCached, trustedVercel: true });
+    const headers = { "x-vercel-forwarded-for": "198.51.100.23" };
+    let served = "", limited: { status: number; body: unknown; reads: number } | null = null;
+    for (let index = 0; index < 100 && !limited; index++) {
+      const cursor = `before.${70_000 - index}`, before = rpc.length;
+      const response = await vercelFeed(new Request(`${SITE}/api/notifications?cursor=${cursor}`, { headers }));
+      if (response.status === 429) limited = { status: 429, body: await response.json(), reads: rpc.length - before };
+      else served = cursor;
+    }
+    expect(limited).toEqual({
+      status: 429,
+      body: { ok: false, kind: "unavailable", items: [], range: null, fresh: false, error: "Finalized raffle activity requests are temporarily limited. Try again in a minute." },
+      reads: 0
+    });
+    const before = rpc.length;
+    const cached = await vercelFeed(new Request(`${SITE}/api/notifications?cursor=${served}`, { headers }));
+    expect({ status: cached.status, ok: (await cached.json() as { ok: boolean }).ok, reads: rpc.length - before }).toEqual({ status: 200, ok: true, reads: 0 });
   }, 60_000);
 });

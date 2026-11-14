@@ -312,7 +312,10 @@ async function redisRequest(url: string, init: RequestInit): Promise<unknown> {
 }
 
 async function redisResult(response: Response): Promise<unknown> {
-  if (!response.ok) throw new Error("Store request failed.");
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error("Store request failed.");
+  }
   let body: unknown;
   try {
     body = await response.json();

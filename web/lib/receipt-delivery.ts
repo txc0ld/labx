@@ -49,7 +49,7 @@ export async function deliverPurchaseReceipt(store: Store, input: ReceiptRequest
     if (stored.version !== 2 || stored.identity !== identity || stored.address !== input.address.toLowerCase() || typeof stored.to !== "string" || stored.payload?.to !== stored.to || !Number.isFinite(stored.createdAt) || typeof stored.payload.from !== "string" || typeof stored.payload.subject !== "string" || typeof stored.payload.html !== "string" || typeof stored.payload.text !== "string") throw new Error("Receipt is already bound to another request or its record is invalid.");
     if (sameRecipient(stored.to, input.to)) delivery = stored;
   }
-  if (!delivery) throw new Error("Receipt already went to three addresses.");
+  if (!delivery) throw new Error("Receipt was already requested for three addresses.");
   const sent = await store.get(`${slot}:sent`);
   if (sent === "delivered") return { delivered: true, repeated: true };
   if (sent !== null) throw new Error("Receipt delivery record is invalid.");
@@ -103,7 +103,10 @@ export function resendSender(apiKey: string): MailSender {
       method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(payload), signal: AbortSignal.timeout(10_000)
     });
-    if (!response.ok) return false;
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return false;
+    }
     let result: unknown;
     try { result = await response.json(); } catch { return false; }
     return !!result && typeof result === "object" && "id" in result && typeof result.id === "string" && !!result.id;

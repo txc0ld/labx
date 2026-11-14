@@ -124,18 +124,20 @@ export async function readFinalizedEvents(args: {
   toBlock: bigint;
   workflow?: () => Promise<NotificationWorkflow>;
   budget?: NotificationReadBudget;
+  /** A finalized head the caller read after checking the chain ID, and checks with verifyFinalizedHead after its last range. */
+  head?: BlockRef;
 }): Promise<VerifiedEventPage> {
   const budget = args.budget ?? createNotificationReadBudget();
   const workflow = await rpcRead(budget, args.workflow ?? defaultWorkflow);
   requireApprovedWorkflow(workflow);
-  if (await rpcRead(budget, () => workflow.client.getChainId()) !== workflow.manifest.chainId) throw new Error("Notification RPC network is invalid.");
+  if (!args.head && await rpcRead(budget, () => workflow.client.getChainId()) !== workflow.manifest.chainId) throw new Error("Notification RPC network is invalid.");
   if (
     args.fromBlock < workflow.manifest.deploymentBlock
     || args.toBlock < args.fromBlock
     || args.toBlock - args.fromBlock + 1n > MAX_BLOCK_RANGE
   ) throw new Error("Notification block range is invalid or too large.");
 
-  const finalized = await readBlock(workflow.client, { blockTag: "finalized" }, budget);
+  const finalized = args.head ?? await readBlock(workflow.client, { blockTag: "finalized" }, budget);
   if (args.toBlock > finalized.number) {
     throw new Error("Notification range is not finalized.");
   }
@@ -169,20 +171,12 @@ export async function readFinalizedEvents(args: {
     return { log, eventName: decodedLog.eventName, id, timestamp: canonical.timestamp };
   });
 
-  const pinnedFinalized = await readBlock(workflow.client, { blockNumber: finalized.number }, budget);
-  if (!sameHex(pinnedFinalized.hash, finalized.hash)) {
-    throw new Error("The pinned finalized head changed during the notification read.");
-  }
-  const recheckedFinalized = await readBlock(workflow.client, { blockTag: "finalized" }, budget);
-  if (
-    recheckedFinalized.number < finalized.number
-    || recheckedFinalized.number === finalized.number && !sameHex(recheckedFinalized.hash, finalized.hash)
-  ) throw new Error("The pinned finalized head changed during the notification read.");
+  const pinnedFinalized = args.head ? undefined : await verifyFinalizedHead(workflow.client, finalized, budget);
 
   let singleBlock: VerifiedEventPage["singleBlock"];
   if (args.fromBlock === args.toBlock) {
     const canonical = blocks.get(args.fromBlock) ?? pinnedFinalized;
-    if (canonical.number !== args.fromBlock || canonical.gasLimit === undefined || canonical.gasLimit <= 0n) {
+    if (!canonical || canonical.number !== args.fromBlock || canonical.gasLimit === undefined || canonical.gasLimit <= 0n) {
       throw new Error("Notification block gas limit is unavailable.");
     }
     const maximumLogs = 5n * canonical.gasLimit / (4n * MIN_NOTIFICATION_LOG_GAS);
@@ -201,6 +195,20 @@ export async function readFinalizedEvents(args: {
     finalized,
     ...(singleBlock ? { singleBlock } : {})
   };
+}
+
+/** Checks that `finalized` is still the canonical block at its height and that the finalized head has not moved below it. */
+export async function verifyFinalizedHead(client: NotificationChainReader, finalized: BlockRef, budget: NotificationReadBudget): Promise<BlockRef & { gasLimit?: bigint }> {
+  const pinnedFinalized = await readBlock(client, { blockNumber: finalized.number }, budget);
+  if (!sameHex(pinnedFinalized.hash, finalized.hash)) {
+    throw new Error("The pinned finalized head changed during the notification read.");
+  }
+  const recheckedFinalized = await readBlock(client, { blockTag: "finalized" }, budget);
+  if (
+    recheckedFinalized.number < finalized.number
+    || recheckedFinalized.number === finalized.number && !sameHex(recheckedFinalized.hash, finalized.hash)
+  ) throw new Error("The pinned finalized head changed during the notification read.");
+  return pinnedFinalized;
 }
 
 async function defaultWorkflow(): Promise<NotificationWorkflow> {

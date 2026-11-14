@@ -140,6 +140,8 @@ describe("AA-18 notification cron 503s and their trace", () => {
     expect(dependencies.store).not.toHaveBeenCalled();
     // Expected: a sanitized line, so an RPC failure shows in the logs.
     expect(logged).toContainEqual(refusalLine(INCOMPLETE));
+    // The line names the step that failed, so it reads apart from a store outage.
+    expect(logged).toContainEqual(["notification-cron", { ok: false, error: INCOMPLETE, stage: "source" }]);
     expect(JSON.stringify(logged)).not.toContain("private rpc detail");
   });
 
@@ -156,6 +158,7 @@ describe("AA-18 notification cron 503s and their trace", () => {
     expect(sender).not.toHaveBeenCalled();
     // Expected: a sanitized line, so a durable-store outage shows in the logs (LAUNCH.md:76).
     expect(logged).toContainEqual(refusalLine(INCOMPLETE));
+    expect(logged).toContainEqual(["notification-cron", { ok: false, error: INCOMPLETE, stage: "processing" }]);
     expect(JSON.stringify(logged)).not.toContain("private store detail");
   });
 
@@ -189,5 +192,9 @@ describe("AA-18 notification cron 503s and their trace", () => {
     expect(runs.stopped.status).toBe(503);
     // Expected: after the run that stopped at the malformed proof, the status no longer reports that healthy state.
     expect(JSON.parse((await runs.store.get(`${prefix}:ingestion-status`))!)).not.toMatchObject({ state: "advanced" });
+    // The stop is recorded as a blocked ingestion from the last verified start, and as the latest incident.
+    const stop = { version: 1, kind: "ingestion", reason: "progress-unverified", fromBlock: "101" };
+    expect(JSON.parse((await runs.store.get(`${prefix}:ingestion-status`))!)).toMatchObject(stop);
+    expect(JSON.parse((await runs.store.get(`${prefix}:latest-incident`))!)).toEqual({ version: 1, id: `${prefix}:incident:ingestion:101`, kind: "ingestion", reason: "progress-unverified" });
   });
 });
