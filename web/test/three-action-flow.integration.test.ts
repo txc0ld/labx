@@ -335,11 +335,14 @@ run("one-intent creation and capability-owned owner requests", () => {
 
   it.each(["cancel", "expired"] as const)("sends the draft again once when its saved hash never landed (%s)", async mode => {
     const flow = await lostHash(mode);
-    expect((await flow.execute()).raffle.escrowed).toBe(true);
+    // The chain keeps making blocks, as a live one does: after a cancel, Create searches for the draft again two blocks later
+    // before it sends another.
+    const blocks = setInterval(() => void c.mine().catch(() => {}), 200);
+    try { expect((await flow.execute()).raffle.escrowed).toBe(true); } finally { clearInterval(blocks); }
     expect(flow.sent).toEqual(["createDraft", "approvePrize", "escrow"]);
     expect(await raffles()).toBe(1n);
     expect(flow.record()).toMatchObject({ id: "1", pending: null });
-  });
+  }, 30_000);
 
   it("finishes a draft that a wallet sent at a nonce of its own", async () => {
     const journal = memoryPendingJournal(); c.service = createRaffleService(c.client, c.manifest, journal);
