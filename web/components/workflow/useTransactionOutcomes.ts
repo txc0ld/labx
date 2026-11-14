@@ -98,7 +98,7 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
       if (inspection.kind === "pending") {
         failures = 0;
         if (now() - started >= SAVED_HASH_ATTENTION_MS) attention();
-        else if (!stopped) onChecking?.();
+        else onChecking?.();
       } else if (inspection.kind === "unknown") {
         const settled = await owner.settlePending({ wallet, expected: pending });
         if (stopped) return;
