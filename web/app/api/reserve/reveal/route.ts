@@ -19,7 +19,8 @@ export async function POST(request: Request) {
     return workflowFailure("reserve/reveal", stage, error, {
       invalid: "The draw setup request was invalid.",
       refused: "The signature wasn't accepted. Use the seller wallet and try again.",
-      unavailable: "The draw setup couldn't be loaded right now. Try again in a minute."
+      unavailable: "The draw setup couldn't be loaded right now. Try again in a minute.",
+      missing: "This raffle's draw setup wasn't saved on this site, so the draw can't be confirmed here. The raffle can still finish 7 days after the draw."
     });
   }
 }
