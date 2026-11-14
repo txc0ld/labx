@@ -125,7 +125,8 @@ export function SellerDraftForm({ service, wallet, saveCommitment, existing, edi
   edits?: FormDraft;
   /** Reports every change to the form's values. */
   onEdit?: (form: FormDraft) => void;
-  onConfirmed?: () => void | Promise<void>;
+  /** A confirmed draft edit passes its confirmation, so the page reads from its block. */
+  onConfirmed?: (confirmation?: { blockNumber: bigint }) => void | Promise<void>;
   /** Reports whether a Create activation is running or has just finished. */
   onCreatingChange?: (creating: boolean) => void;
 }) {
