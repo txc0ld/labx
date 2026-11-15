@@ -3,11 +3,15 @@
  * was before that transaction. A load-balanced RPC can answer "latest" from a node behind the head, and a page that trusts
  * that read offers the confirmed step again.
  *
- * FU-3: Create finishes in the studio and opens the raffle's own page, which starts with no minimum block.
+ * FU-3: Create finishes in the studio and opens the raffle's own page, which started with no minimum block.
+ * FU-4: the raffle page's recovery confirms a send saved before a reload and re-reads the page without that send's block.
+ * FU-11: the studio scans the seller's raffles from latest right after Create, and the owner review page, mounted again
+ * after its approval was confirmed, started with no minimum block and offered Approve again.
  *
- * The pages render in a React root over the fake DOM with the real raffle service and wallet session. The RPC, the wallet
- * and the clock are fakes. Create's sends are faked at the service's prepare, submit and confirm, as in AA-02; its reads
- * use the real service. Each test has its own deployment, so a block one test confirms never reaches another.
+ * The pages render in a React root over the fake DOM with the real raffle service, wallet session and outcome owner. The
+ * RPC, the wallet and the clock are fakes. Create's sends are faked at the service's prepare, submit and confirm, as in
+ * AA-02, and the Safe execution check at its discovery and confirmation; every read uses the real service. Each test has
+ * its own deployment, so a block one test confirms never reaches another.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
@@ -17,7 +21,6 @@ import { encodeDraft, finishCreate } from "../../lib/chain/create-flow";
 import { serializeOwnerExecutionIntent } from "../../lib/chain/owner-execution";
 import { memoryPendingJournal, transactionIntent } from "../../lib/chain/pending-journal";
 import { createRaffleService } from "../../lib/chain/service";
-import type { RaffleService } from "../../lib/chain/ports";
 import type { CanonicalReceipt, DeploymentManifest, DraftInput, OwnerExecutionIntent, WalletProvider } from "../../lib/chain/types";
 import { WalletSession } from "../../lib/chain/wallet-session";
 import { availableActions } from "../../lib/chain/workflow";
