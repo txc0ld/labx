@@ -292,7 +292,7 @@ test_harness_interrupted_removes_the_running_tests_tree() {
 # Every test, or only the ones named after DRIVER.
 tests=$(declare -F | awk '{print $3}' | grep '^test_')
 if [ "$#" -gt 1 ]; then
-  for t in "${@:2}"; do grep -qx -- "$t" <<< "$tests" || { echo "no test named $t"; exit 2; }; done
+  for t in "${@:2}"; do grep -qxF -- "$t" <<< "$tests" || { echo "no test named $t"; exit 2; }; done
   tests=${*:2}
 fi
 for t in $tests; do run "$t"; done
