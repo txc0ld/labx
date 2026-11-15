@@ -8,7 +8,10 @@
  * "advanced" record that docs/build/raffle-notification-review-repair-20261009.md tells operators to inspect.
  * Assertions marked as controls hold today. The rest state the expected behavior and fail while the defect exists.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createPublicClient, http } from "viem";
 import { createDrawCronHandler } from "@/lib/draw-runner/http";
 import { ADMIN_NOTIFICATION_RECIPIENT, type NotificationEvent } from "@/lib/notifications/delivery";
 import { createNotificationCronHandler } from "@/lib/notifications/http";
@@ -141,7 +144,7 @@ describe("AA-18 notification cron 503s and their trace", () => {
     // Expected: a sanitized line, so an RPC failure shows in the logs.
     expect(logged).toContainEqual(refusalLine(INCOMPLETE));
     // The line names the step that failed, so it reads apart from a store outage.
-    expect(logged).toContainEqual(["notification-cron", { ok: false, error: INCOMPLETE, stage: "source" }]);
+    expect(logged).toContainEqual(["notification-cron", { ok: false, error: INCOMPLETE, stage: "source", category: "other" }]);
     expect(JSON.stringify(logged)).not.toContain("private rpc detail");
   });
 
@@ -158,7 +161,7 @@ describe("AA-18 notification cron 503s and their trace", () => {
     expect(sender).not.toHaveBeenCalled();
     // Expected: a sanitized line, so a durable-store outage shows in the logs (LAUNCH.md:76).
     expect(logged).toContainEqual(refusalLine(INCOMPLETE));
-    expect(logged).toContainEqual(["notification-cron", { ok: false, error: INCOMPLETE, stage: "processing" }]);
+    expect(logged).toContainEqual(["notification-cron", { ok: false, error: INCOMPLETE, stage: "processing", category: "store" }]);
     expect(JSON.stringify(logged)).not.toContain("private store detail");
   });
 
@@ -196,5 +199,75 @@ describe("AA-18 notification cron 503s and their trace", () => {
     const stop = { version: 1, kind: "ingestion", reason: "progress-unverified", fromBlock: "101" };
     expect(JSON.parse((await runs.store.get(`${prefix}:ingestion-status`))!)).toMatchObject(stop);
     expect(JSON.parse((await runs.store.get(`${prefix}:latest-incident`))!)).toEqual({ version: 1, id: `${prefix}:incident:ingestion:101`, kind: "ingestion", reason: "progress-unverified" });
+  });
+});
+
+/**
+ * FU-10: the 503 line names the kind of failure with a fixed category, never the error's text, so a store outage, an RPC
+ * failure, a read that did not answer in time and the fail-closed proof stop read apart.
+ */
+describe("FU-10 notification cron failure categories", () => {
+  /** An RPC provider that answers every request with HTTP 502, as during an outage. */
+  let provider: Server, providerUrl = "";
+  beforeAll(async () => {
+    provider = createServer((_, response) => { response.statusCode = 502; response.end("Bad gateway"); });
+    await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
+    providerUrl = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => { await new Promise(resolve => provider.close(resolve)); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const failureLine = (stage: string, category: string) => ["notification-cron", { ok: false, error: INCOMPLETE, stage, category }];
+  /** A viem client for that provider, as serverWorkflow and notificationProcessorSource read the chain. */
+  const client = () => createPublicClient({ transport: http(providerUrl, { retryCount: 0 }) });
+  const finalizedFromProvider: NotificationProcessorSource["finalized"] = async () => {
+    const block = await client().getBlock({ blockTag: "finalized" });
+    return { number: block.number, hash: block.hash, timestamp: block.timestamp };
+  };
+  /** Two runs on one store: the first only records the activation, so the second is the first to read the finalized head. */
+  async function secondRun(finalized: NotificationProcessorSource["finalized"], wait?: number) {
+    const store = new MemoryStore();
+    const source: NotificationProcessorSource = { ...chain([]).source, finalized };
+    const handler = createNotificationCronHandler({ store: () => store, source: async () => source, sender: () => vi.fn(async () => true) });
+    expect(await (await handler(request())).json()).toMatchObject({ ok: true, status: "activated" });
+    logged = [];
+    const pending = handler(request());
+    if (wait !== undefined) await vi.advanceTimersByTimeAsync(wait);
+    return pending;
+  }
+
+  it("names an RPC failure while the deployment is checked", async () => {
+    // The deployment check's first read fails at the provider.
+    const source = async () => { await client().getBlock({ blockTag: "latest" }); return chain([]).source; };
+    const response = await createNotificationCronHandler({ store: vi.fn(), source, sender: vi.fn() })(request());
+    expect(response.status).toBe(503);
+    expect(logged).toContainEqual(failureLine("source", "rpc"));
+  });
+
+  it("names an RPC failure after the deployment check", async () => {
+    const response = await secondRun(finalizedFromProvider);
+    expect(response.status).toBe(503);
+    expect(logged).toContainEqual(failureLine("processing", "rpc"));
+  });
+
+  it("names a deployment check that does not answer within its 12 seconds as a timeout", async () => {
+    vi.useFakeTimers();
+    const pending = createNotificationCronHandler({ store: vi.fn(), source: () => new Promise<never>(() => {}), sender: vi.fn() })(request());
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect((await pending).status).toBe(503);
+    expect(logged).toContainEqual(failureLine("source", "timeout"));
+  });
+
+  it("names a finalized-head read that does not answer within its 6 seconds as a timeout", async () => {
+    vi.useFakeTimers();
+    const response = await secondRun(() => new Promise<never>(() => {}), 6_000);
+    expect(response.status).toBe(503);
+    expect(logged).toContainEqual(failureLine("processing", "timeout"));
+  });
+
+  it("names the fail-closed proof stop as other, apart from a store or RPC failure", async () => {
+    const runs = await failClosedRuns();
+    expect(runs.stopped.status).toBe(503);
+    expect(runs.stopped.lines).toContainEqual(failureLine("processing", "other"));
   });
 });
