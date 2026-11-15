@@ -5,8 +5,9 @@
  * confirmed Create (LiveSeller.tsx), replaces the catalog with a fresh first page, so that failure no longer applies.
  *
  * The real BenchProvider renders in a React root over the fake DOM, with the real raffle service over a fake RPC holding
- * 13 raffles, one more than a catalog page. A probe uses the provider as its callers do: it shows the banner as LiveExplore
- * does, and calls loadMoreCatalog as Explore's Load more and refreshCatalog as the studio does.
+ * 13 raffles, one more than a catalog page. A probe uses the provider as its callers do: it starts the catalog read when it
+ * mounts and shows the banner as LiveExplore does, and calls loadMoreCatalog as Explore's Load more and refreshCatalog as the
+ * studio does.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPublicClient, http, HttpRequestError, keccak256, toBytes, zeroAddress, zeroHash, type Address, type Hex } from "viem";
@@ -79,11 +80,12 @@ describe("AA-29 the catalog's load-more failure", () => {
     const { container } = installFakeDom();
     const service = createRaffleService(chain.client, manifest, memoryPendingJournal());
     vi.mocked(configuredBrowserService).mockReturnValue({ kind: "configured", service, wallet: new WalletSession(undefined, 31337) });
-    const { act, createElement } = await import("react");
+    const { act, createElement, useEffect } = await import("react");
     const { createRoot } = await import("react-dom/client");
     const { BenchProvider, useBench } = await import("../../lib/bench");
     function Catalog() {
       const bench = useBench();
+      useEffect(() => { if (bench.catalog.kind === "idle") void bench.refreshCatalog(); }, [bench.catalog.kind, bench.refreshCatalog]);
       return createElement("div", null,
         bench.banner ? createElement("p", { role: "status" }, bench.banner.text) : null,
         createElement("p", null, bench.catalog.kind === "ready" ? `${bench.catalog.items.length} raffles` : bench.catalog.kind),

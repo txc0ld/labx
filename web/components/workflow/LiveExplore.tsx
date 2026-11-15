@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { useBench } from "@/lib/bench";
 import { RaffleCatalogView, type CatalogState } from "./RaffleCatalog";
 import { ResolvedTitle } from "@/components/ResolvedTitle";
 
 export function LiveExplore() {
   const bench = useBench();
+  useEffect(() => { if (bench.catalog.kind === "idle") void bench.refreshCatalog(); }, [bench.catalog.kind, bench.refreshCatalog]);
   const catalog: CatalogState = bench.catalog.kind === "ready"
     ? { kind: "ready", items: bench.catalog.items, nextCursor: bench.catalog.nextCursor, loadingMore: false }
-    : bench.catalog.kind === "loading"
+    : bench.catalog.kind === "idle" || bench.catalog.kind === "loading"
       ? { kind: "loading" }
       : { kind: bench.catalog.kind, message: bench.catalog.reason };
   return (
