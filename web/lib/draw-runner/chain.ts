@@ -1,5 +1,5 @@
 import {
-  decodeFunctionResult, encodeFunctionData, keccak256, parseAbi, toHex, TransactionNotFoundError, zeroAddress,
+  decodeFunctionResult, encodeFunctionData, keccak256, NonceTooLowError, parseAbi, toHex, TransactionNotFoundError, zeroAddress,
   type Address, type Hex, type PrivateKeyAccount, type PublicClient
 } from "viem";
 import { raffleAbi } from "../chain/abi";
@@ -140,12 +140,14 @@ export function createDrawChain({ client, manifest, account }: { client: PublicC
         throw error;
       }
     },
-    async send(prepared, nonce, quote, timeoutMs) {
+    async sign(prepared, nonce, quote) {
       const serializedTransaction = await account.signTransaction({
         type: "eip1559", chainId: manifest.chainId, to: prepared.to, data: prepared.data, value: 0n, nonce,
         gas: quote.gasLimit, maxFeePerGas: quote.maxFeePerGas, maxPriorityFeePerGas: quote.maxPriorityFeePerGas
       });
-      const hash = keccak256(serializedTransaction);
+      return { hash: keccak256(serializedTransaction), serializedTransaction };
+    },
+    async broadcast({ hash, serializedTransaction }, timeoutMs) {
       try {
         await within(client.sendRawTransaction({ serializedTransaction }), timeoutMs);
         return { kind: "sent", hash };
@@ -155,6 +157,9 @@ export function createDrawChain({ client, manifest, account }: { client: PublicC
     },
     async wait(hash, timeoutMs) {
       const receipt = await within(client.waitForTransactionReceipt({ hash, timeout: timeoutMs }), timeoutMs);
+      // Once another runner transaction at the same nonce is mined, viem answers with that one's receipt. It may carry a
+      // different step, so its status says nothing about this send.
+      if (receipt.transactionHash.toLowerCase() !== hash.toLowerCase()) throw new NonceTooLowError();
       return receipt.status === "success" ? "succeeded" : "reverted";
     }
   };

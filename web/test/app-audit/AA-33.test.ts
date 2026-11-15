@@ -72,7 +72,7 @@ function prepared(action: RunnerAction): PreparedAction {
 
 type ChainOptions = { quote?: Quote; pending?: number };
 
-/** One raffle in `phase`. Every broadcast attempt is recorded and refused; none is expected. */
+/** One raffle in `phase`. Every transaction the runner signs is recorded, and its broadcast refused; none is expected. */
 function fakeChain(phase: number, options: ChainOptions = {}) {
   const attempts: string[] = [];
   const chain: DrawChain = {
@@ -92,7 +92,8 @@ function fakeChain(phase: number, options: ChainOptions = {}) {
     async nonces() { return { latest: 0, pending: options.pending ?? 0 }; },
     async quote() { return options.quote ?? cheap; },
     async pendingAt() { return false; },
-    async send(call) { attempts.push((call.action as RunnerAction).kind); return { kind: "refused", error: "Other" }; },
+    async sign(call) { attempts.push((call.action as RunnerAction).kind); return { hash: zeroHash, serializedTransaction: call.data }; },
+    async broadcast() { return { kind: "refused", error: "Other" }; },
     async wait() { return "succeeded"; }
   };
   return { chain, attempts };

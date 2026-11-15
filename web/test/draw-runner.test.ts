@@ -422,6 +422,7 @@ function fakeChain(raffles: Record<string, FakeRaffle>, options: FakeOptions = {
   const sent: { id: string; action: RunnerAction["kind"]; nonce: number }[] = [];
   const attempts: string[] = [];
   const scanned: bigint[] = [];
+  const signed = new Map<Hex, { call: PreparedAction; at: number }>();
   let nonce = 0;
   function current(id: bigint): RaffleSnapshot {
     const r = raffles[id.toString()];
@@ -457,7 +458,13 @@ function fakeChain(raffles: Record<string, FakeRaffle>, options: FakeOptions = {
       if (result instanceof Error) throw result;
       return result;
     },
-    async send(call, at) {
+    async sign(call, at) {
+      const hash = pad(toHex(signed.size + 1), { size: 32 });
+      signed.set(hash, { call, at });
+      return { hash, serializedTransaction: hash };
+    },
+    async broadcast({ hash }) {
+      const { call, at } = signed.get(hash)!;
       const action = call.action as RunnerAction;
       attempts.push(`${action.id}:${action.kind}`);
       const override = options.send?.(action);
@@ -466,7 +473,7 @@ function fakeChain(raffles: Record<string, FakeRaffle>, options: FakeOptions = {
       sent.push({ id: action.id.toString(), action: action.kind, nonce: at });
       nonce++;
       if ((options.wait ?? "succeeded") === "succeeded") advance(raffles[action.id.toString()], action.kind, action.kind === "snapshot" ? action.maxSteps : undefined);
-      return { kind: "sent", hash: pad(toHex(sent.length), { size: 32 }) };
+      return { kind: "sent", hash };
     },
     async wait() {
       const wait = options.wait ?? "succeeded";
@@ -985,11 +992,11 @@ describe("draw runner cron handler", () => {
   ] as const)("does not send %s again when the read after its confirmed send comes from a node one block behind", async (step, raffle) => {
     const store = new MemoryStore();
     const { chain, sent } = fakeChain({ 1: raffle(), 2: drawn() });
-    const read = chain.read, send = chain.send;
+    const read = chain.read, broadcast = chain.broadcast;
     let before: RaffleSnapshot | null = null, lag = 0;
     // The first read after the first send returns the state from before that send, as a load-balanced node can.
     chain.read = async id => { if (lag === 1 && before) { lag = 2; return before; } return before = await read(id); };
-    chain.send = async (...args) => { const result = await send(...args); if (lag === 0) lag = 1; return result; };
+    chain.broadcast = async (...args) => { const result = await broadcast(...args); if (lag === 0) lag = 1; return result; };
     const { body } = await call(chain, store);
     expect(sent.map(item => `${item.id}:${item.action}:${item.nonce}`)).toEqual([`1:${step}:0`, "2:settle:1"]);
     expect(outcomes(body)).toEqual([`1:${step}:succeeded:null`, `1:${step}:skipped:null`, "2:settle:succeeded:null"]);
@@ -1208,7 +1215,10 @@ describe("draw runner chain errors", () => {
     return createDrawChain({ client, manifest, account });
   }
   const call = prepared({ kind: "close", id: 7n });
-  const sendWith = (answer: Answer, timeoutMs = 1_000) => rpcChain(method => method === "eth_sendRawTransaction" ? answer : { result: "0x1" }).send(call, 0, cheap, timeoutMs);
+  const sendWith = async (answer: Answer, timeoutMs = 1_000) => {
+    const chain = rpcChain(method => method === "eth_sendRawTransaction" ? answer : { result: "0x1" });
+    return chain.broadcast(await chain.sign(call, 0, cheap), timeoutMs);
+  };
 
   // Chain-1 RPCs answered eth_maxPriorityFeePerGas with 0x0 and 0x2453 (9,299 wei) during the November 2026 mainnet rehearsal.
   const baseFee = parseGwei("0.15");
@@ -1357,11 +1367,17 @@ describe("draw runner stuck transaction replacement", () => {
       return state.quote;
     };
     chain.pendingAt = async (hash, nonce) => hash === state.pendingHash && nonce === state.latest && state.pending === state.latest + 1;
-    chain.send = async (prepared, nonce, quote) => {
+    const signed = new Map<Hex, { prepared: PreparedAction; nonce: number; quote: Quote }>();
+    chain.sign = async (prepared, nonce, quote) => {
+      const hash = pad(toHex(signed.size + 1), { size: 32 });
+      signed.set(hash, { prepared, nonce, quote });
+      return { hash, serializedTransaction: hash };
+    };
+    chain.broadcast = async ({ hash }) => {
+      const { prepared, nonce, quote } = signed.get(hash)!;
       const action = prepared.action as RunnerAction;
       if (state.mineBeforeNextSend) { state.mineBeforeNextSend = false; state.latest = state.pending; advance(raffle, "close"); }
       sends.push(`${action.kind}:${nonce}:${quote.maxFeePerGas}:${quote.maxPriorityFeePerGas}`);
-      const hash = pad(toHex(sends.length), { size: 32 });
       if (nonce < state.latest) return { kind: "unknown", hash, error: "NonceTooLow" };
       // The node takes the broadcast into its pool, and its answer is lost in transit.
       if (state.acceptNextSendSilently) { state.acceptNextSendSilently = false; state.pending = nonce + 1; state.pendingHash = hash; return { kind: "unknown", hash, error: "Timeout" }; }
@@ -1381,7 +1397,7 @@ describe("draw runner stuck transaction replacement", () => {
     const store = new MemoryStore();
     const { state, sends, run } = stuckChain(store);
     expect(await run(START)).toMatchObject({ ok: false, status: "pending-transaction", sends: 1 });
-    expect(await record(store)).toEqual({ runner, nonce: 0, hash: pad(toHex(1), { size: 32 }), maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() });
+    expect(await record(store)).toEqual({ runner, nonce: 0, sends: [{ hash: pad(toHex(1), { size: 32 }), maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() }] });
 
     state.quote = fees("20");
     state.mine = true;
@@ -1395,7 +1411,7 @@ describe("draw runner stuck transaction replacement", () => {
       `requestRandomness:2:${parseGwei("20")}:${parseGwei("1")}`
     ]);
     expect(outcomes(body)).toEqual(["1:close:succeeded:null", "1:snapshot:succeeded:null", "1:requestRandomness:succeeded:null"]);
-    expect(await record(store)).toMatchObject({ nonce: 2, maxFeePerGas: parseGwei("20").toString() });
+    expect(await record(store)).toMatchObject({ nonce: 2, sends: [{ maxFeePerGas: parseGwei("20").toString() }] });
   });
 
   it("keeps waiting while suggested fees have not risen or the pending transaction is not the one it recorded", async () => {
@@ -1436,7 +1452,7 @@ describe("draw runner stuck transaction replacement", () => {
     expect(sends).toHaveLength(1);
   });
 
-  it("waits for a pending transaction whose record was never written, as after a kill between the broadcast and the store write", async () => {
+  it("broadcasts nothing while the record of the transaction it signed cannot be written", async () => {
     const memory = new MemoryStore();
     const store: Store = {
       get: key => memory.get(key),
@@ -1444,11 +1460,11 @@ describe("draw runner stuck transaction replacement", () => {
       setIfAbsent: entries => memory.setIfAbsent(entries)
     };
     const { state, sends, run } = stuckChain(store);
-    await run(START);
+    expect(await run(START)).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
     expect(await memory.get("draw-runner:last-send")).toBeNull();
     state.quote = fees("20");
-    expect(await run(LATER)).toMatchObject({ ok: false, status: "pending-transaction", sends: 0, nextCursor: "1" });
-    expect(sends).toHaveLength(1);
+    expect(await run(LATER)).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
+    expect(sends).toHaveLength(0);
   });
 
   it("stops at the 50 gwei fee cap instead of replacing above it", async () => {
@@ -1460,7 +1476,7 @@ describe("draw runner stuck transaction replacement", () => {
     state.quote = fees("48");
     expect(await run(LATER)).toMatchObject({ ok: false, status: "fee-cap", sends: 0, nextCursor: "1" });
     expect(sends).toHaveLength(1);
-    expect(await record(store)).toMatchObject({ nonce: 0, maxFeePerGas: parseGwei("46").toString() });
+    expect(await record(store)).toMatchObject({ nonce: 0, sends: [{ maxFeePerGas: parseGwei("46").toString() }] });
   });
 
   it("moves on from the next step when the stuck transaction is mined just before its replacement", async () => {
@@ -1497,8 +1513,11 @@ describe("draw runner stuck transaction replacement", () => {
     state.quote = fees("20");
     state.acceptNextSendSilently = true;
     expect(await run(LATER)).toMatchObject({ ok: false, status: "pending-transaction", sends: 1 });
-    // The pool now holds the replacement, and the record names it.
-    expect(await record(store)).toEqual({ runner, nonce: 0, hash: pad(toHex(2), { size: 32 }), maxFeePerGas: parseGwei("20").toString(), maxPriorityFeePerGas: parseGwei("1.1").toString() });
+    // The pool now holds the replacement, and the record lists it after the close it replaced.
+    expect(await record(store)).toEqual({ runner, nonce: 0, sends: [
+      { hash: pad(toHex(1), { size: 32 }), maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() },
+      { hash: pad(toHex(2), { size: 32 }), maxFeePerGas: parseGwei("20").toString(), maxPriorityFeePerGas: parseGwei("1.1").toString() }
+    ] });
 
     state.quote = fees("25");
     state.mine = true;
@@ -1529,6 +1548,6 @@ describe("draw runner stuck transaction replacement", () => {
     expect(await run(LATER)).toMatchObject({ ok: true, status: "busy", sends: 0, items: [] });
     expect(state.nonceReads).toBe(reads);
     expect(sends).toHaveLength(1);
-    expect(await record(store)).toMatchObject({ nonce: 0, maxFeePerGas: parseGwei("2").toString() });
+    expect(await record(store)).toMatchObject({ nonce: 0, sends: [{ maxFeePerGas: parseGwei("2").toString() }] });
   });
 });

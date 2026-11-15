@@ -476,7 +476,7 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
       ms: number; scanMs: number; scanReads: number; scanIds: { first: number | null; last: number | null; count: number; wrapped: boolean };
       log: RunLog; rpc: Summary; phases: ReturnType<typeof byPhase>; store: StoreTake; gasUsed: string[];
     };
-    type Method = "privilegedAddresses" | "scan" | "read" | "prepare" | "balance" | "nonces" | "quote" | "pendingAt" | "send" | "wait";
+    type Method = "privilegedAddresses" | "scan" | "read" | "prepare" | "balance" | "nonces" | "quote" | "pendingAt" | "sign" | "broadcast" | "wait";
 
     /** Wraps every DrawChain method so the proxy attributes each request to the method that made it. */
     function tagged(real: DrawChain, log: RunLog): DrawChain {
@@ -512,7 +512,7 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
       return {
         runner: real.runner, contract: real.contract,
         privilegedAddresses: wrap("privilegedAddresses"), scan: wrap("scan"), read: wrap("read"), prepare: wrap("prepare"), balance: wrap("balance"),
-        nonces: wrap("nonces"), quote: wrap("quote"), pendingAt: wrap("pendingAt"), send: wrap("send"), wait: wrap("wait")
+        nonces: wrap("nonces"), quote: wrap("quote"), pendingAt: wrap("pendingAt"), sign: wrap("sign"), broadcast: wrap("broadcast"), wait: wrap("wait")
       };
     }
 
@@ -570,9 +570,9 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
       requestsByPhase: Object.fromEntries(Object.entries(run.phases).map(([phase, value]) => [phase, value.requests])),
       methodCalls: run.log.calls, quotes: run.log.quotes, store: run.store, gasUsed: run.gasUsed
     });
-    /** Requests per draw step attempt: read, prepare, the two nonce reads, quote, balance, send and wait, divided by quote calls. */
+    /** Requests per draw step attempt: read, prepare, the two nonce reads, quote, balance, broadcast and wait, divided by quote calls. */
     function perStep(runs: readonly RunRecord[]) {
-      const phases = ["read", "prepare", "nonces", "quote", "balance", "send", "wait"];
+      const phases = ["read", "prepare", "nonces", "quote", "balance", "broadcast", "wait"];
       const totals: Record<string, number> = {};
       let attempts = 0;
       for (const run of runs) {

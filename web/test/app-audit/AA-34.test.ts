@@ -202,11 +202,11 @@ describe("DrawChain.wait when its send is replaced at the same nonce (AA-34)", (
     const node = fakeNode();
     const chain = createDrawChain({ client: node.client, manifest, account: runnerAccount(runnerKey)! });
     // A: the runner's earlier close, pending at nonce 5. Control: the node holds it as the runner's own unmined send.
-    const a = sentHash(await chain.send(prepared({ kind: "close", id: 1n }), NONCE, fees("2", "1"), 1_000));
+    const a = sentHash(await chain.broadcast(await chain.sign(prepared({ kind: "close", id: 1n }), NONCE, fees("2", "1")), 1_000));
     expect(await chain.pendingAt(a, NONCE)).toBe(true);
     // B: the step the raffle needs now, at A's nonce with fees bumped past A's, as run.ts:204-216 sends it. A builder mines A.
     node.builderMines(a, status);
-    const b = sentHash(await chain.send(prepared({ kind: "snapshot", id: 1n, maxSteps: 100n }), NONCE, fees("19", "1.1"), 1_000));
+    const b = sentHash(await chain.broadcast(await chain.sign(prepared({ kind: "snapshot", id: 1n, maxSteps: 100n }), NONCE, fees("19", "1.1")), 1_000));
     const outcome = await chain.wait(b, 2_000).then(value => value, () => "no receipt");
     node.releaseBuilder();
 
@@ -242,7 +242,7 @@ describe("draw runner report when its replacement loses to its stuck send (AA-34
     const first = await cron(node, store, START);
     const a = keccak256(node.broadcasts[0]);
     expect(first).toMatchObject({ ok: false, status: "pending-transaction", sends: 1, items: [{ id: "1", action: "close", hash: a, outcome: "unknown", error: "Rpc" }] });
-    expect(JSON.parse((await store.get("draw-runner:last-send"))!)).toEqual({ runner, nonce: NONCE, hash: a, maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() });
+    expect(JSON.parse((await store.get("draw-runner:last-send"))!)).toEqual({ runner, nonce: NONCE, sends: [{ hash: a, maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() }] });
 
     // Someone else closes raffle 1 and fees rise. A builder still holds A, whose close now reverts.
     node.closeRaffle();
