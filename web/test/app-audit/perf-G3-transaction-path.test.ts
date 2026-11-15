@@ -574,7 +574,8 @@ describe.runIf(enabled)("G3 transaction path performance (app audit)", () => {
     }
     if (!QUICK) for (let rep = 1; rep <= REPS; rep++) results.recovery.push(await recoveryLoad(`recover-100-100ms-interval12s-r${rep}`, recoveryHashes.slice(0, 100), 100, 12));
     results.overflow = await recoveryLoad("recover-101-0ms", recoveryHashes.slice(0, 101), 0, null);
-    expect(results.overflow.outcomeKinds.overflow).toBe(1);
+    // Confirmed receipts do not count toward the 100 checkpoints one load reads, so the 101st is read too and nothing blocks.
+    expect(results.overflow.outcomeKinds).toEqual({ terminal: 101 });
   }, 3_600_000);
 });
 

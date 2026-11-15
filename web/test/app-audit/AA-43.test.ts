@@ -5,6 +5,8 @@
  * until someone pressed Dismiss in the collapsed Activity list, so about 50 purchases filled the 100 checkpoints a page
  * load reads, and the overflow row then disabled every control, the automatic purchase included. Once its purchase is
  * confirmed, an approval's receipt has nothing to recover: the allowance is on chain and the purchase has its own receipt.
+ * The purchase's receipt stays saved until Buy again or Dismiss, so buying on about 100 raffles filled a load the same
+ * way. A receipt the load has confirmed no longer counts toward the 100 it reads; unresolved checkpoints still do.
  *
  * The outcome owner is the real one. The chain service is a fake that answers like the real one: canonical receipts,
  * and acknowledgment under the journal lock.
@@ -112,14 +114,34 @@ describe("AA-43 saved outcome checkpoints of ordinary purchases", () => {
     expect([...side.map.values()]).toEqual([bought.kind === "terminal" ? bought.submitted.hash : null]);
   });
 
-  it("still blocks actions while saved receipts it cannot read yet could hide a purchase", async () => {
+  it("leaves actions enabled and the automatic purchase running after a page load that finds more confirmed purchases than one load reads", async () => {
     const side = buyerSide();
+    // 101 purchases confirmed on earlier visits, each receipt kept until Buy again or Dismiss.
     for (let index = 1; index <= 101; index++) {
       side.chain.set(hashOf(index), { ...purchase(), nonce: index });
       side.map.set(checkpointKey(hashOf(index)), hashOf(index));
     }
     await side.owner.recover(BUYER);
-    expect(side.owner.getSnapshot(BUYER).filter(blocksActions).map(item => item.kind)).toEqual(["overflow"]);
+    expect(side.service.inspectOutcome).toHaveBeenCalledTimes(101);
+    expect(side.owner.getSnapshot(BUYER).filter(blocksActions)).toEqual([]);
+    // The next purchase on another raffle: its exact approval confirms, and nothing blocks the purchase that opens next.
+    expect(await side.owner.submit(side.prepare(approval(12_500_000n), "approveUsdc"), side.wallet)).toMatchObject({ kind: "terminal", confirmation: { kind: "confirmed" } });
+    expect(side.owner.getSnapshot(BUYER).filter(blocksActions)).toEqual([]);
+    expect(await side.owner.submit(side.prepare(purchase(), "buyMembership"), side.wallet)).toMatchObject({ kind: "terminal", confirmation: { kind: "confirmed" }, submitted: { to: RAFFLE } });
+    expect(side.map.size).toBe(102);
+  });
+
+  it("still blocks actions while more unresolved saved transactions than one load reads could hide a purchase", async () => {
+    const side = buyerSide();
+    for (let index = 1; index <= 101; index++) {
+      side.chain.set(hashOf(index), { ...purchase(), nonce: index });
+      side.map.set(checkpointKey(hashOf(index)), hashOf(index));
+    }
+    // None of them is mined yet, so no receipt can be checked.
+    side.service.inspectOutcome.mockImplementation(async ({ hash }) => ({ kind: "pending", hash, reason: "unmined", transaction: { hash, account: BUYER, chainId: 31337, ...purchase(), value: 0n, nonce: side.chain.get(hash)?.nonce ?? 0 } }));
+    await side.owner.recover(BUYER);
+    expect(side.service.inspectOutcome).toHaveBeenCalledTimes(100);
+    expect(side.owner.getSnapshot(BUYER).some(item => item.kind === "overflow")).toBe(true);
     expect(side.map.size).toBe(101);
   });
 });

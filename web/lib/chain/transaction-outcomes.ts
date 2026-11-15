@@ -192,8 +192,11 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
     try {
       const hints = stored(account);
       loaded.add(key);
-      for (const hint of hints.slice(0, 100)) observeHint(account, hint);
-      if (hints.length > 100) put({ id: "overflow", account, kind: "overflow", message: "More saved transactions need verification. Acknowledge verified receipts to load the next batch before submitting another action." });
+      // A receipt confirmed here has nothing left to verify, so only the other saved checkpoints count toward one load.
+      const confirmed = new Set(getSnapshot(account).flatMap(item => item.kind === "terminal" && item.confirmation.kind === "confirmed" ? [`${item.id}:${item.submitted.hash.toLowerCase()}`] : []));
+      const open = hints.filter(hint => !confirmed.has(`${hint.id}:${hint.hash}`));
+      for (const hint of open.slice(0, 100)) observeHint(account, hint);
+      if (open.length > 100) put({ id: "overflow", account, kind: "overflow", message: "More saved transactions need verification. Acknowledge verified receipts to load the next batch before submitting another action." });
       else if (getSnapshot(account).some(item => item.kind === "overflow")) {
         records.set(key, getSnapshot(account).filter(item => item.kind !== "overflow")); notify();
       }
@@ -300,10 +303,16 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
       do {
         rescan.delete(key); hydrate(account);
         const queue = getSnapshot(account).filter(item => item.kind === "recovery").slice(0, 100);
+        const read = new Map(queue.map(item => [item.id, outcomeHash(item)?.toLowerCase()]));
         async function work() {
           for (let item = queue.shift(); item; item = queue.shift()) if (item.kind === "recovery") await inspect(account, item.hash, item.id);
         }
         await Promise.all([work(), work()]);
+        // A load over the limit reads the next saved checkpoints once this batch confirmed some of the ones it read.
+        const current = getSnapshot(account);
+        if (current.some(item => item.kind === "overflow") && current.some(item => item.kind === "terminal" && item.confirmation.kind === "confirmed" && read.get(item.id) === item.submitted.hash.toLowerCase())) {
+          loaded.delete(key); rescan.add(key);
+        }
       } while (rescan.has(key));
       const wallet = observerWallets.get(key);
       if (wallet) void settleUnfinished(account, wallet);

@@ -358,7 +358,11 @@ describe("operation ownership beyond transaction controls", () => {
       const hint = `0x${index.toString(16).padStart(64, "0")}`;
       f.map.set(`labx:outcome:v1:31337:${contract}:${hash}:${account}:${hint}`, hint);
     }
-    f.service.inspectOutcome.mockImplementation(async ({ hash: hint }) => ({ ...confirmed, hash: hint, receipt: { ...receipt, hash: hint } }));
+    // Reverted receipts still count toward one load; confirmed ones would not.
+    const hidden = `0x${(101).toString(16).padStart(64, "0")}`;
+    f.service.inspectOutcome.mockImplementation(async ({ hash: hint }) => hint === hidden
+      ? { ...confirmed, hash: hint, receipt: { ...receipt, hash: hint } }
+      : { kind: "reverted", hash: hint, reason: "The transaction reverted. No successful action was recorded.", receipt: { ...receipt, hash: hint, status: "reverted" } });
     const owner = createTransactionOutcomes(f.service, () => f.storage);
     await owner.recover(account);
     expect(f.service.inspectOutcome).toHaveBeenCalledTimes(100);
