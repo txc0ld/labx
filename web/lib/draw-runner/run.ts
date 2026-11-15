@@ -66,7 +66,7 @@ export type DrawChain = {
   pendingAt(hash: Hex, nonce: number): Promise<boolean>;
   /** Signs with the quote and broadcasts, waiting at most timeoutMs for the node. */
   send(prepared: PreparedAction, nonce: number, quote: Quote, timeoutMs: number): Promise<SendResult>;
-  /** Throws when no receipt arrives within timeoutMs. */
+  /** Throws when no receipt arrives within timeoutMs, or when another transaction took the nonce. */
   wait(hash: Hex, timeoutMs: number): Promise<"succeeded" | "reverted">;
 };
 
