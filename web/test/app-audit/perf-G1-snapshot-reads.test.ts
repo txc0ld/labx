@@ -550,8 +550,8 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
           totalRequests: total(item => item.requests), totalResponseBytes: total(item => item.responseBytes), totalGetCodeBytes: total(item => item.getCodeBytes),
           perVisibleHourExtrapolated: { requests: total(item => item.requests) * 6, responseBytes: total(item => item.responseBytes) * 6, getCodeBytes: total(item => item.getCodeBytes) * 6, note: "linear: every tick costs the same; 240 ticks per hour" }
         };
-        check(`N=${n} poll tick with a new block`, ticks[0].requests, 30);
-        check(`N=${n} poll tick getCode`, ticks[0].byMethod.eth_getCode ?? 0, 2);
+        check(`N=${n} poll tick with a new block`, ticks[0].requests, 25);
+        check(`N=${n} poll tick getCode`, ticks[0].byMethod.eth_getCode ?? 0, 1);
         const tickSetup = async () => { await chain.mine(); return service; };
         poll.tickNewBlockTimed = strip(await lab.measure(tickSetup, current => pollTick(current, endedId), { latency: true, pad: true }));
         poll.tickSameBlock = strip(await lab.measure(async () => { await pollTick(service, endedId); return service; }, current => pollTick(current, endedId), { latency: true }));

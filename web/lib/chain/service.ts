@@ -3,7 +3,6 @@ import { decodeEventLog, encodeFunctionData, getAbiItem, BaseError, HttpRequestE
 import { EarlierSendError, NotSentError, SubmissionNotDispatchedError } from "./submission-errors";
 import { checkNetworkFee } from "./network-fee";
 import { raffleAbi } from "./abi";
-import { attestDeployment } from "./deployment";
 import { createReader } from "./reader";
 import { createSellerReader } from "./seller-reader";
 import { ownerExecutionConfirmer } from "./owner-execution";
@@ -507,6 +506,6 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     if (current && expectedIntent && current.intentHash !== expectedIntent) throw new Error("Recover the unrelated wallet transaction before continuing this creation.");
     return current ? { id: current.id, hash: current.hash, nonce: current.nonce, ...(expectedIntent ? { checkpoint: { id: current.id, intentHash: current.intentHash, nonce: current.nonce, startedBlock: current.startedBlock } } : {}) } : null;
   }
-  return { manifest, pending, captureOutcomeLineage, retainOutcome, acknowledgeOutcome, attest: () => attestDeployment(client, manifest), ...reader, ...sellerReader, inspectOutcome, prepare, exportOwnerExecution, requestOwnerExecution, resolveCreatedDraft,
+  return { manifest, pending, captureOutcomeLineage, retainOutcome, acknowledgeOutcome, ...reader, ...sellerReader, inspectOutcome, prepare, exportOwnerExecution, requestOwnerExecution, resolveCreatedDraft,
     discoverOwnerExecutions: ownerExecutionDiscoverer(client, manifest, reader), confirmOwnerExecution: ownerExecutionConfirmer(client, manifest, reader), submit, confirm, resume, settlePending, settleCheckpoint, findCreation, hashReplaced };
 }

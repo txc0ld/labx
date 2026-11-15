@@ -5,7 +5,7 @@ import { buyerFee } from "./fees";
 import { requirePublishedTerms } from "../published-terms";
 import { raffleAbi } from "./abi";
 import { attestDeployment, blockRef } from "./deployment";
-import type { ActionTrustInput, AccountRaffleState, AdmissionReview, AdmissionStatus, BlockRef, DeploymentManifest, HistoryItem, MembershipQuote, Page, Raffle, RafflePolicy, RaffleSnapshot } from "./types";
+import type { ActionTrustInput, AccountRaffleState, AdmissionReview, AdmissionStatus, BlockRef, DeploymentManifest, DeploymentStatus, HistoryItem, MembershipQuote, Page, Raffle, RafflePolicy, RaffleSnapshot } from "./types";
 import { readDrawFunding } from "./vrf-funding";
 import { CATALOG_PAGE_LIMIT } from "./types";
 import { boundedNumber, positiveId, sameAddress } from "./validation";
@@ -42,6 +42,12 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     }
     if (await client.getChainId() !== manifest.chainId) throw new Error("RPC network changed.");
     return at;
+  }
+  /** Attests the latest block. A verified block is recorded, so reads at it do not attest it again. */
+  async function attest(): Promise<DeploymentStatus> {
+    const status = await attestDeployment(client, manifest);
+    if (status.kind === "verified") verified = status.block;
+    return status;
   }
 
   type PageGlobals = Pick<RaffleSnapshot, "paused" | "owner" | "ethEnabled" | "drawStartGrace" | "randomnessGrace" | "revealGrace">;
@@ -290,5 +296,5 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     await checkedBlock(snapshot.block);
     return { ...basic, eth };
   }
-  return { checkedBlock, assertActionTrust, readOwner, readNftOwner, readAdmission, listOwnerQueue, readRaffle, readArtwork, listRaffles, readAccount, listLots, history, readRevealTime, drawFunding, openingPolicy, quoteMembership };
+  return { attest, checkedBlock, assertActionTrust, readOwner, readNftOwner, readAdmission, listOwnerQueue, readRaffle, readArtwork, listRaffles, readAccount, listLots, history, readRevealTime, drawFunding, openingPolicy, quoteMembership };
 }
