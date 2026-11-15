@@ -281,9 +281,9 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
       ownerGeneration, openingPolicyGeneration, nftCodeHash: code && code !== "0x" ? keccak256(code) : null,
       custody: custodyOwner === null ? { kind: "unknown" } : { kind: sameAddress(custodyOwner, manifest.address) ? "held" : "not-held", owner: custodyOwner } };
   }
-  async function assertActionTrust(input: ActionTrustInput): Promise<void> {
-    positiveId(input.id);
-    const at = await checkedBlock(input.block), base = baseAt(at);
+  /** The trust checks at block `at`, which the caller checks before and after them. */
+  async function requireActionTrust(input: ActionTrustInput, at: BlockRef): Promise<void> {
+    const base = baseAt(at);
     const [owner, pendingOwner] = await Promise.all([
       read({ ...base, functionName: "owner" }),
       read({ ...base, functionName: "pendingOwner" })
@@ -305,13 +305,19 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
       if (!admission.approvedAtOpening || !sameAddress(admission.approvedBy, manifest.expectedOwner)) throw new Error("Membership purchases are unavailable: this raffle was not opened with approval from the reviewed owner.");
       requireExpectedPolicy(policy, manifest.expectedPolicy);
     }
+  }
+  async function assertActionTrust(input: ActionTrustInput): Promise<void> {
+    positiveId(input.id);
+    const at = await checkedBlock(input.block);
+    await requireActionTrust(input, at);
     await checkedBlock(at);
   }
   async function quoteMembership({ id, packId, quantity, slippageBps = 100 }: { id: bigint; packId: number; quantity: number; slippageBps?: number }): Promise<MembershipQuote> {
     const snapshot = await readRaffle({ id }); boundedNumber(packId, 0, snapshot.packs.length - 1); boundedNumber(quantity, 1, 20); boundedNumber(slippageBps, 0, 1000);
     if (snapshot.raffle.phase !== 1 || snapshot.paused || snapshot.block.timestamp >= snapshot.raffle.salesEnd) throw new Error("Membership sales are not open.");
     requirePublishedTerms(snapshot.policy.termsHash);
-    await assertActionTrust({ kind: "membership", id, block: snapshot.block });
+    // readRaffle has just checked this block, and the check after the ETH quote rejects it if it was replaced since.
+    await requireActionTrust({ kind: "membership", id }, snapshot.block);
     const pack = snapshot.packs[packId];
     if (!pack.active || pack.maxSupply - pack.sold < quantity) throw new Error("This membership quantity is unavailable.");
     const principal = pack.priceUsdc * BigInt(quantity), fee = buyerFee(principal, snapshot.policy.buyerFeeBps, snapshot.policy.minBuyerFeeUsdc), totalUsdc = principal + fee;

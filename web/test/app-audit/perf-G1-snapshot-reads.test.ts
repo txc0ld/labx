@@ -433,9 +433,9 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
         check("assertActionTrust membership", units.assertActionTrustMembership.requests, 7);
         check("assertActionTrust opening", units.assertActionTrustOpening.requests, 22);
         check("openingPolicy warm", units.openingPolicyWarm.requests, 16);
-        // The fixture deployment enables the ETH path, so each quote adds quoteEthForUsdc; with it off the counts are 26 and 32.
-        check("quoteMembership warm, ETH path on", units.quoteMembershipWarm.requests, 27);
-        check("quoteMembership after a new block, ETH path on", units.quoteMembershipNewBlock.requests, 33);
+        // The fixture deployment enables the ETH path, so each quote adds quoteEthForUsdc; with it off the counts are 22 and 28.
+        check("quoteMembership warm, ETH path on", units.quoteMembershipWarm.requests, 23);
+        check("quoteMembership after a new block, ETH path on", units.quoteMembershipNewBlock.requests, 29);
       }, 900_000);
 
       it("catalog: first page (L = 12, 24), Load more and the full walk", async () => {
