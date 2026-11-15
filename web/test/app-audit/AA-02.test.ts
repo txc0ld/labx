@@ -291,9 +291,10 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
   /**
    * The seller's Create on the studio, through the real service and wallet session. Once the `behindAt` step is mined, the
    * RPC answers "latest" with the block before it until the test clears `lag.behind`, as lagLatest does in
-   * frontend-consistency.browser.test.ts. `prompts` lists each call the seller's wallet is asked to send.
+   * frontend-consistency.browser.test.ts. `prompts` lists each call the seller's wallet is asked to send. With `lost`, the
+   * wallet sends the `behindAt` step but its answer never reaches LABx.
    */
-  async function setup(behindAt: "approvePrize" | "escrow") {
+  async function setup(behindAt: "approvePrize" | "escrow", lost = false) {
     const wallet = c.wallet(c.seller);
     await wallet.session.connect();
     const chainDraft: DraftInput = { ...draft, nft: c.nft.address, tokenId: 1n, salesEnd: (await c.client.getBlock()).timestamp + 86_400n };
@@ -307,9 +308,14 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
     const prompts: string[] = [];
     const mined: string[] = [];
     const requestTransaction = wallet.session.requestTransaction.bind(wallet.session);
-    vi.spyOn(wallet.session, "requestTransaction").mockImplementation((expected, transaction, beforeRequest, onProviderRequest) => {
+    let answerLost = false;
+    vi.spyOn(wallet.session, "requestTransaction").mockImplementation(async (expected, transaction, beforeRequest, onProviderRequest) => {
       prompts.push(walletCall(transaction.data));
-      return requestTransaction(expected, transaction, beforeRequest, onProviderRequest);
+      const sent = await requestTransaction(expected, transaction, beforeRequest, onProviderRequest);
+      if (!lost || answerLost || walletCall(transaction.data) !== (behindAt === "escrow" ? "escrow" : "approve")) return sent;
+      answerLost = true;
+      lag.behind = (await c.client.waitForTransactionReceipt({ hash: sent })).blockNumber - 1n;
+      throw new Error("The wallet stopped answering.");
     });
     const submit = c.service.submit;
     vi.spyOn(c.service, "submit").mockImplementation(async input => {
@@ -323,7 +329,7 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
     });
     const press = () => finishCreate({ service: c.service, wallet: wallet.session, draft: chainDraft, record, save: next => { record = next; }, assertIntent: () => undefined, onStep: () => undefined })
       .then(() => "completed", (error: unknown) => error instanceof Error ? error.message : String(error));
-    return { lag, prompts, mined, press };
+    return { lag, prompts, mined, press, wallet: wallet.session };
   }
   function walletCall(data: Hex) {
     try { return decodeFunctionData({ abi: raffleAbi, data }).functionName; }
@@ -348,6 +354,26 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
     const flow = await setup("escrow");
     // Two presses while the node is behind the escrow, then one after it has caught up.
     const results = [await flow.press(), await flow.press()];
+    flow.lag.behind = null;
+    results.push(await flow.press());
+
+    expect(flow.lag.staleReads).toBeGreaterThan(0);
+    expect(flow.prompts, `press results: ${JSON.stringify(results)}; mined: ${JSON.stringify(flow.mined)}`).toEqual(["createRaffle", "approve", "escrow"]);
+    expect(await nftOwner()).toBe(c.raffle.address);
+    expect(results.at(-1)).toBe("completed");
+  }, 90_000);
+
+  it("asks the wallet for the escrow once when its answer was lost and the reads after it come from a node behind it", async () => {
+    const flow = await setup("escrow", true);
+    const results = [await flow.press()];
+    expect(results).toEqual([LOST]);
+    // The page's pending-send check clears the record from the nonces once the escrow is two blocks deep.
+    await c.mine();
+    const pending = await c.service.pending({ wallet: flow.wallet });
+    expect(pending).toMatchObject({ hash: null });
+    expect(await c.service.settlePending({ wallet: flow.wallet, expected: pending! })).toEqual({ kind: "spent" });
+    // One press while the node is behind the escrow, then one after it has caught up.
+    results.push(await flow.press());
     flow.lag.behind = null;
     results.push(await flow.press());
 
