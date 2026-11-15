@@ -164,8 +164,9 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
   async function listRaffles(input: { cursor?: bigint; limit?: number; block?: BlockRef; seller?: Address } = {}) {
     return paginateRaffles(input);
   }
-  async function readAccount({ id, account, block }: { id: bigint; account: Address; block?: BlockRef }): Promise<AccountRaffleState> {
-    const snapshot = await readRaffle({ id, block }); const at = snapshot.block.number;
+  /** A `snapshot` of raffle `id` already read at `block` is used instead of reading the raffle again. */
+  async function readAccount({ id, account, block, snapshot: known }: { id: bigint; account: Address; block?: BlockRef; snapshot?: RaffleSnapshot }): Promise<AccountRaffleState> {
+    const snapshot = known?.id === id && known.block.hash === block?.hash ? known : await readRaffle({ id, block }); const at = snapshot.block.number;
     const base = { address: manifest.address, abi: raffleAbi, blockNumber: at };
     // Only a draft's NFT steps use the NFT's owner and approval, so a raffle past its draft does not read them.
     const draft = snapshot.raffle.phase === 0;
