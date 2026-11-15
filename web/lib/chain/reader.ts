@@ -167,14 +167,16 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
   async function readAccount({ id, account, block }: { id: bigint; account: Address; block?: BlockRef }): Promise<AccountRaffleState> {
     const snapshot = await readRaffle({ id, block }); const at = snapshot.block.number;
     const base = { address: manifest.address, abi: raffleAbi, blockNumber: at };
+    // Only a draft's NFT steps use the NFT's owner and approval, so a raffle past its draft does not read them.
+    const draft = snapshot.raffle.phase === 0;
     const [principal, fee, usdcBalance, usdcAllowance, nftOwner, approved, operatorApproved] = await Promise.all([
       read({ ...base, functionName: "principalOf", args: [id, account] }),
       read({ ...base, functionName: "feeOf", args: [id, account] }),
       read({ address: manifest.usdc, abi: erc20Abi, functionName: "balanceOf", args: [account], blockNumber: at }),
       read({ address: manifest.usdc, abi: erc20Abi, functionName: "allowance", args: [account, manifest.address], blockNumber: at }),
-      read({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "ownerOf", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(null)),
-      read({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "getApproved", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(zeroAddress)),
-      read({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "isApprovedForAll", args: [account, manifest.address], blockNumber: at }).catch(collectionDefault(false))
+      draft ? read({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "ownerOf", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(null)) : null,
+      draft ? read({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "getApproved", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(zeroAddress)) : zeroAddress,
+      draft ? read({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "isApprovedForAll", args: [account, manifest.address], blockNumber: at }).catch(collectionDefault(false)) : false
     ]);
     return { account, snapshot, principal, fee, usdcBalance, usdcAllowance, nftOwner, nftApproved: sameAddress(approved, manifest.address) || operatorApproved };
   }

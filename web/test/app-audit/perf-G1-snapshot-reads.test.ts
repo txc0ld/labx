@@ -429,7 +429,7 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
         check("readRaffle warm (P=5)", units.readRaffleWarm.requests, 19);
         check("readRaffle draft warm (P=5, D=1)", units.readRaffleDraftWarm.requests, 20);
         check("readArtwork warm", units.readArtworkWarm.requests, 6);
-        check("readAccount warm (P=5)", units.readAccountWarm.requests, 26);
+        check("readAccount warm (P=5)", units.readAccountWarm.requests, 23);
         check("assertActionTrust membership", units.assertActionTrustMembership.requests, 7);
         check("assertActionTrust opening", units.assertActionTrustOpening.requests, 22);
         check("openingPolicy warm", units.openingPolicyWarm.requests, 16);
@@ -512,10 +512,10 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
           const fan = await lab.measure(async () => { const service = lab.service(); const { block } = await service.readOwner(); return { service, block }; },
             ({ service, block }) => Promise.all(ids.map(id => service.readAccount({ id, account: chain.buyer, block }))), { latency: true, http1: r > 1 });
           profile[`R${r}`] = { ...fan.m, raffles: ids.length, ethCallsPerRaffle: (fan.m.byMethod.eth_call ?? 0) / ids.length };
-          // Per raffle: its tuple, policy, lot count, accounting, 5 packs, admission, principal, fee, NFT owner and approval. Once
-          // for all: paused, ethPathEnabled, the 3 grace periods, the USDC balance and allowance and the operator approval. The
-          // setup's readOwner already read owner at the block.
-          check(`N=${n} readAccount fan-out R=${r}: eth_call = 14R + 8`, fan.m.byMethod.eth_call ?? 0, 14 * r + 8);
+          // Per raffle: its tuple, policy, lot count, accounting, 5 packs, admission, principal and fee. Once for all: paused,
+          // ethPathEnabled, the 3 grace periods and the USDC balance and allowance. No bought raffle is a draft, so none reads the
+          // NFT. The setup's readOwner already read owner at the block.
+          check(`N=${n} readAccount fan-out R=${r}: eth_call = 12R + 7`, fan.m.byMethod.eth_call ?? 0, 12 * r + 7);
         }
         out.profileFanOut = profile;
       }, 900_000);

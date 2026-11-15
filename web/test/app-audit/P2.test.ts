@@ -108,12 +108,12 @@ describe("P2 contract reads at one block", () => {
     node.calls = {}; node.keys = [];
     const accounts = await Promise.all(ids.map(id => service.readAccount({ id, account: BUYER, block })));
     expect(accounts.map(item => [item.snapshot.id, item.snapshot.raffle.title, item.principal, item.fee, item.usdcBalance, item.nftOwner])).toEqual(
-      ids.map(id => [id, `Raffle ${id}`, id * 1_000_000n, id * 10_000n, 50_000_000n, LABX]));
+      ids.map(id => [id, `Raffle ${id}`, id * 1_000_000n, id * 10_000n, 50_000_000n, null]));
     expect(node.calls).toEqual({
       "raffle.paused": 1, "raffle.owner": 1, "raffle.ethPathEnabled": 1, "raffle.DRAW_START_GRACE": 1, "raffle.VRF_ABORT_AFTER": 1, "raffle.REVEAL_GRACE": 1,
-      "usdc.balanceOf": 1, "usdc.allowance": 1, "nft.isApprovedForAll": 1,
+      "usdc.balanceOf": 1, "usdc.allowance": 1,
       "raffle.getRaffle": 30, "raffle.getRafflePolicy": 30, "raffle.lotCount": 30, "raffle.getRaffleAccounting": 30, "raffle.getPack": 150, "raffle.getRaffleAdmission": 30,
-      "raffle.principalOf": 30, "raffle.feeOf": 30, "nft.ownerOf": 30, "nft.getApproved": 30
+      "raffle.principalOf": 30, "raffle.feeOf": 30
     });
     expect(repeats(node.keys)).toBe(0);
   });
@@ -132,13 +132,13 @@ describe("P2 contract reads at one block", () => {
     ]);
     expect(artwork).toEqual({ title: "Raffle 7", description: "", image: "https://example.com/art/7.png" });
     expect(quote).toMatchObject({ principal: 5_000_000n, fee: 2_500_000n, totalUsdc: 7_500_000n, block: snapshot.block, eth: { kind: "available", requiredEth: 2_000_000_000_000_000n } });
-    expect(account).toMatchObject({ principal: 7_000_000n, fee: 70_000n, usdcBalance: 50_000_000n, usdcAllowance: 0n, nftOwner: LABX, nftApproved: false, snapshot: { block: snapshot.block } });
+    expect(account).toMatchObject({ principal: 7_000_000n, fee: 70_000n, usdcBalance: 50_000_000n, usdcAllowance: 0n, nftOwner: null, nftApproved: false, snapshot: { block: snapshot.block } });
     expect(node.calls).toEqual({
       "raffle.contractVersion": 1, "raffle.usdc": 1,
       "raffle.getRaffle": 1, "raffle.paused": 1, "raffle.owner": 1, "raffle.ethPathEnabled": 1, "raffle.DRAW_START_GRACE": 1, "raffle.VRF_ABORT_AFTER": 1, "raffle.REVEAL_GRACE": 1,
       "raffle.getRafflePolicy": 1, "raffle.lotCount": 1, "raffle.getRaffleAccounting": 1, "raffle.getPack": 5, "raffle.getRaffleAdmission": 1,
       "nft.tokenURI": 1, "raffle.pendingOwner": 1, "raffle.quoteEthForUsdc": 1,
-      "raffle.principalOf": 1, "raffle.feeOf": 1, "usdc.balanceOf": 1, "usdc.allowance": 1, "nft.ownerOf": 1, "nft.getApproved": 1, "nft.isApprovedForAll": 1
+      "raffle.principalOf": 1, "raffle.feeOf": 1, "usdc.balanceOf": 1, "usdc.allowance": 1
     });
     expect(repeats(node.keys)).toBe(0);
   });

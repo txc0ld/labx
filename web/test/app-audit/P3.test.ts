@@ -165,7 +165,7 @@ describe("P3 the build before each wallet prompt", () => {
       "eth_getTransactionCount pending": 1
     });
     // Prepare's build, then the submit.
-    expect([run.prepareRequests, run.submitRequests.length]).toEqual([42, 8]);
+    expect([run.prepareRequests, run.submitRequests.length]).toEqual([39, 8]);
     const fresh = await freshBuild(client);
     expect(fresh.block).toEqual({ number: 100n, hash: blockHash(100n), timestamp: blockTime(100n) });
     expect(fresh).toEqual(run.prepared);
