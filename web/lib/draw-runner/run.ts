@@ -130,11 +130,12 @@ function recordedSends(raw: string | null, runner: Address, nonce: number): Reco
 /**
  * Fees that replace `held`, the recorded send the node holds, once the suggested max fee has risen past its own. Null
  * before. They outbid every recorded send the suggestion has passed, so a node holding any of those takes the
- * replacement. A send still priced at or above the suggestion may yet be mined, so it is not outbid.
+ * replacement. A send still priced at or above the suggestion may yet be mined, so it is not outbid. Nor is a send other
+ * than `held` that only a max fee over the cap would outbid, so that send cannot keep `held` from being replaced.
  */
 function replacementQuote(sends: readonly RecordedSend[], held: RecordedSend, quote: Quote): Quote | null {
   if (quote.maxFeePerGas <= held.maxFeePerGas) return null;
-  const passed = sends.filter(send => send.maxFeePerGas < quote.maxFeePerGas);
+  const passed = sends.filter(send => send.maxFeePerGas < quote.maxFeePerGas && (send === held || bumped(send.maxFeePerGas) <= MAX_FEE_PER_GAS));
   const highest = (fee: "maxFeePerGas" | "maxPriorityFeePerGas") => passed.reduce((top, send) => larger(top, send[fee]), 0n);
   return { gasLimit: quote.gasLimit, maxFeePerGas: larger(quote.maxFeePerGas, bumped(highest("maxFeePerGas"))), maxPriorityFeePerGas: larger(quote.maxPriorityFeePerGas, bumped(highest("maxPriorityFeePerGas"))) };
 }

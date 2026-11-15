@@ -283,6 +283,51 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
     expect(await run(chain, store, at(4))).toMatchObject({ ok: true, status: "complete", sends: 3 });
     expect(broadcasts).toEqual(["close:0:2:1", "close:0:20:1.1", "close:0:10:1.1", "close:0:25:1.21", "snapshot:1:25:1", "requestRandomness:2:25:1"]);
   });
+
+  it.each([
+    ["was refused", "refused", ["close:0:30:1", "close:0:48:1.1", "close:0:49:1.1", "snapshot:1:49:1", "requestRandomness:2:49:1"]],
+    ["was stored but never broadcast", "killed before broadcast", ["close:0:30:1", "close:0:49:1.1", "snapshot:1:49:1", "requestRandomness:2:49:1"]]
+  ] as const)("replaces the transaction the node holds under the fee cap when a 48 gwei replacement %s", async (_, delivery, expected) => {
+    const store = new MemoryStore(), { chain, state, broadcasts, broadcastCalls } = poolChain();
+    state.quote = fees("30", "1");
+    await run(chain, store, at(0));
+    state.quote = fees("48", "1");
+    state.deliveries.push(delivery);
+    if (delivery === "refused") expect(await run(chain, store, at(1))).toMatchObject({ ok: false, status: "send-failed", sends: 0 });
+    else { void run(chain, store, at(1)); await vi.waitFor(() => expect(broadcastCalls()).toBe(2)); }
+    // Outbidding the 48 gwei send would take 52.8 gwei, over the cap, and no node holds it.
+    state.quote = fees("49", "1");
+    state.mine = true;
+    expect(await run(chain, store, at(2))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts).toEqual(expected);
+  });
+
+  it("replaces the transaction the node holds under the fee cap when an earlier 48 gwei send at its nonce was lost in transit", async () => {
+    const store = new MemoryStore(), { chain, state, broadcasts } = poolChain();
+    state.quote = fees("48", "1");
+    state.deliveries.push("lost in transit");
+    expect(await run(chain, store, at(0))).toMatchObject({ ...waiting, sends: 1 });
+    // The node never saw the 48 gwei close, so the next run sends the close afresh at the lower suggestion.
+    state.quote = fees("30", "1");
+    expect(await run(chain, store, at(1))).toMatchObject({ ...waiting, sends: 1 });
+    state.quote = fees("49", "1");
+    state.mine = true;
+    expect(await run(chain, store, at(2))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts).toEqual(["close:0:48:1", "close:0:30:1", "close:0:49:1.1", "snapshot:1:49:1", "requestRandomness:2:49:1"]);
+  });
+
+  it("guard: still outbids a send the node does not hold when that fits under the fee cap", async () => {
+    const store = new MemoryStore(), { chain, state, broadcasts } = poolChain();
+    state.quote = fees("30", "1");
+    await run(chain, store, at(0));
+    state.quote = fees("40", "1");
+    state.deliveries.push("refused");
+    await run(chain, store, at(1));
+    state.quote = fees("42", "1");
+    state.mine = true;
+    expect(await run(chain, store, at(2))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts).toEqual(["close:0:30:1", "close:0:40:1.1", "close:0:44:1.21", "snapshot:1:42:1", "requestRandomness:2:42:1"]);
+  });
 });
 
 describe("draw runner record written before the broadcast (state-machines.md known limit 3)", () => {
