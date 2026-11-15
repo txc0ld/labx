@@ -12,7 +12,11 @@ type ActivityState =
   | { kind: "error"; items: readonly SellerRaffleActivity[]; block: BlockRef | null; nextCursor: bigint | null; message: string }
   | { kind: "ready"; items: readonly SellerRaffleActivity[]; block: BlockRef; nextCursor: bigint | null; loadingMore: boolean };
 
-/** "Sales and payouts" list for one raffle. `refreshKey` reloads it whenever the raffle snapshot refreshes. */
+/**
+ * "Sales and payouts" list for one raffle. A change of `refreshKey` reloads it. The raffle page keys it on the lot count and both
+ * escrows, which every listed event changes: a purchase adds a lot, a refund or proceeds claim lowers the principal escrow and a
+ * fee claim empties the fee escrow.
+ */
 export function SellerActivity({ service, id, refreshKey }: { service: RaffleService; id: bigint; refreshKey?: string }) {
   const [state, setState] = useState<ActivityState>({ kind: "loading" });
   const request = useRef(0);

@@ -350,7 +350,7 @@ function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActio
           {mode === "seller" && phase >= 1 ? <SellerProgress snapshot={snapshot} /> : null}
           {mode === "seller" && phase >= 1 ? <details className="workflow-details"><summary>Earnings</summary><SellerEarnings snapshot={snapshot} /></details> : null}
           {phase >= 1 ? <DrawProgress service={browser.service} snapshot={snapshot} /> : null}
-          {mode === "seller" && phase >= 1 ? <details className="workflow-details"><summary>Sales and payouts</summary><SellerActivity service={browser.service} id={snapshot.id} refreshKey={snapshot.block.hash} /></details> : null}
+          {mode === "seller" && phase >= 1 ? <details className="workflow-details"><summary>Sales and payouts</summary><SellerActivity service={browser.service} id={snapshot.id} refreshKey={`${snapshot.lotCount}:${r.principalEscrow}:${r.feeEscrow}`} /></details> : null}
           <details className="workflow-details"><summary>Contract and review details</summary><dl className="review-list">
             <div><dt>Seller</dt><dd className="hash">{r.seller}</dd></div>
             <div><dt>Prize</dt><dd>{prize.detail}</dd></div>
