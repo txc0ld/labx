@@ -53,11 +53,11 @@ function chain(purchase: Purchase): PurchaseReader {
 }
 
 /** Sends the buyer's signed receipt request and returns the email handed to the mail provider. */
-async function emailFor(purchase: Purchase): Promise<MailPayload> {
+async function emailFor(purchase: Purchase, reader = chain(purchase)): Promise<MailPayload> {
   const input: ReceiptRequest = { address: buyer.address, to: "buyer@example.com", transactionHash, logIndex: 3, deadline: String(Math.floor(now / 1000) + 60), signature: "0x" };
   input.signature = await buyer.signMessage({ message: receiptAuthorizationMessage(input, context) });
   const send = vi.fn(async (_payload: MailPayload, _key: string) => true);
-  await expect(deliverPurchaseReceipt(new MemoryStore(), input, context, chain(purchase), send, from, transport, now)).resolves.toEqual({ delivered: true, repeated: false });
+  await expect(deliverPurchaseReceipt(new MemoryStore(), input, context, reader, send, from, transport, now)).resolves.toEqual({ delivered: true, repeated: false });
   expect(send).toHaveBeenCalledOnce();
   return send.mock.calls[0][0];
 }
@@ -96,5 +96,31 @@ describe("AA-07 purchase receipt wording", () => {
       expect(body).toMatch(new RegExp(`${tier}\\s*[x×]\\s*2|2\\s*[x×]\\s*${tier}`));
       expect(body).not.toMatch(/Pack #\d/);
     }
+  });
+});
+
+/**
+ * FU-7: a pack name is any 1 to 32 bytes the seller chose, and the plain-text part puts one fact on each line. A line break
+ * in the name would add a line of the seller's text to the buyer's receipt.
+ */
+describe("FU-7 seller-chosen pack name in the receipt", () => {
+  it.each([
+    ["CR LF", "Entry\r\nRefunds: email seller", "Entry  Refunds: email seller"],
+    ["a next-line control (U+0085)", "Entry\u0085Refunds: email seller", "Entry Refunds: email seller"],
+    ["a line separator (U+2028)", "Entry\u2028Refunds: email seller", "Entry Refunds: email seller"]
+  ])("shows %s in the name as spaces in the subject, text and HTML", async (_, name, shown) => {
+    const email = await emailFor(twoEntry, { ...chain(twoEntry), readContract: async () => ({ name }) });
+    expect(email.subject).toBe("LABx membership pack — Raffle #1");
+    expect(email.text.split("\n")).toEqual([
+      `Membership pack: 2 × ${shown}`,
+      "Piece: Raffle #1",
+      "Bonus entries: 2",
+      "Pack price: 50.00 USDC",
+      "Nonrefundable processing fee: 2.50 USDC",
+      "If this raffle is cancelled, only the pack price is refundable.",
+      "Bonus entries expire 12 months after they are recorded.",
+      "This note is a membership receipt."
+    ]);
+    expect(email.html).toContain(`<p>Your <strong>2 × ${shown}</strong> membership pack for <strong>Raffle #1</strong> is recorded.</p>`);
   });
 });
