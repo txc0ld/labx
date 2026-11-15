@@ -42,6 +42,7 @@ function fixture() {
     manifest, submit: vi.fn(async () => submitted),
     pending: vi.fn(async (): ReturnType<RaffleService["pending"]> => null),
     settlePending: vi.fn(async (_input: Parameters<RaffleService["settlePending"]>[0]): ReturnType<RaffleService["settlePending"]> => ({ kind: "changed" })),
+    hashReplaced: vi.fn(async (_input: Parameters<RaffleService["hashReplaced"]>[0]): ReturnType<RaffleService["hashReplaced"]> => false),
     inspectOutcome: vi.fn(async (_input: Parameters<RaffleService["inspectOutcome"]>[0]): Promise<OutcomeInspection> => confirmed),
     resume: vi.fn(async (input: Parameters<RaffleService["resume"]>[0]) => { input.beforeJournalUpdate?.({ transaction: submitted, nonce: 1, pending: { id: "test-journal", hash, nonce: 1 } }); return submitted; }),
     confirm: async (input: Parameters<RaffleService["confirm"]>[0]): Promise<Confirmation> => {
@@ -357,7 +358,11 @@ describe("operation ownership beyond transaction controls", () => {
       const hint = `0x${index.toString(16).padStart(64, "0")}`;
       f.map.set(`labx:outcome:v1:31337:${contract}:${hash}:${account}:${hint}`, hint);
     }
-    f.service.inspectOutcome.mockImplementation(async ({ hash: hint }) => ({ ...confirmed, hash: hint, receipt: { ...receipt, hash: hint } }));
+    // Reverted receipts still count toward one load; confirmed ones would not.
+    const hidden = `0x${(101).toString(16).padStart(64, "0")}`;
+    f.service.inspectOutcome.mockImplementation(async ({ hash: hint }) => hint === hidden
+      ? { ...confirmed, hash: hint, receipt: { ...receipt, hash: hint } }
+      : { kind: "reverted", hash: hint, reason: "The transaction reverted. No successful action was recorded.", receipt: { ...receipt, hash: hint, status: "reverted" } });
     const owner = createTransactionOutcomes(f.service, () => f.storage);
     await owner.recover(account);
     expect(f.service.inspectOutcome).toHaveBeenCalledTimes(100);

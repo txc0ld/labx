@@ -329,6 +329,12 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     return search(head);
   }
 
+  async function hashReplaced({ wallet, checkpoint, hash: txHash }: Parameters<RaffleService["hashReplaced"]>[0]) {
+    const session = connected(wallet, manifest.chainId); await wallet.assertCurrent(session);
+    if (await knownTransaction(txHash) || await nonceState(session.account, { ...checkpoint, hash: null }) !== "spent") return false;
+    return !await knownTransaction(txHash);
+  }
+
   async function validateReceipt(receipt: TransactionReceipt, account: Address): Promise<CanonicalReceipt> {
     const [actual, block, latest] = await Promise.all([
       client.getTransaction({ hash: receipt.transactionHash }),
@@ -502,5 +508,5 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     return current ? { id: current.id, hash: current.hash, nonce: current.nonce, ...(expectedIntent ? { checkpoint: { id: current.id, intentHash: current.intentHash, nonce: current.nonce, startedBlock: current.startedBlock } } : {}) } : null;
   }
   return { manifest, pending, captureOutcomeLineage, retainOutcome, acknowledgeOutcome, attest: () => attestDeployment(client, manifest), ...reader, ...sellerReader, inspectOutcome, prepare, exportOwnerExecution, requestOwnerExecution, resolveCreatedDraft,
-    discoverOwnerExecutions: ownerExecutionDiscoverer(client, manifest, reader), confirmOwnerExecution: ownerExecutionConfirmer(client, manifest, reader), submit, confirm, resume, settlePending, settleCheckpoint, findCreation };
+    discoverOwnerExecutions: ownerExecutionDiscoverer(client, manifest, reader), confirmOwnerExecution: ownerExecutionConfirmer(client, manifest, reader), submit, confirm, resume, settlePending, settleCheckpoint, findCreation, hashReplaced };
 }

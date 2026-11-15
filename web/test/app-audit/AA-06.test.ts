@@ -182,8 +182,9 @@ describe("AA-06 the outcome checkpoint of a replaced draft send", () => {
       await expect(press()).rejects.toThrow("Expected one canonical creation event.");
       expect(record.pending).toMatchObject({ step: "createDraft", hash: SPEED_UP });
     } else chain.speedUp();
-    // The page's automatic saved-hash check runs next. It clears the record from the nonces unless Create already did.
-    expect(await savedHashCheck(owner, service, wallet)).toBe(clearer === "Create's own watch" ? "settled" : "replaced");
+    // The page's automatic saved-hash check runs next. It clears the record from the nonces unless Create already did, and
+    // either way the nonces show STUCK replaced.
+    expect(await savedHashCheck(owner, service, wallet)).toBe("replaced");
     expect(journal.read(SELLER)).toBeNull();
 
     // A reload rebuilds the wallet's rows from the saved checkpoints. The seller then uses what the page offers on a row

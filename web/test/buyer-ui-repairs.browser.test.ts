@@ -170,8 +170,9 @@ run("buyer UI repair invariants in a rendered browser", () => {
     await expect.poll(() => fixture.page.getByText("You’re in", { exact: true }).count(), { timeout: 10_000 }).toBe(0);
     expect(await quantity.inputValue()).toBe("1");
     expect(await fixture.page.locator(".agreements input[type=checkbox]").isChecked()).toBe(false);
-    await openWalletActivity(fixture.page);
-    for (const dismiss of await fixture.page.getByRole("button", { name: "Dismiss receipt", exact: true }).all()) await dismiss.click();
+    // Buy again acknowledged the purchase's receipt, and the approval's checkpoint went when the purchase confirmed, so the
+    // reloaded page has no receipt left to dismiss.
+    expect(await fixture.page.locator(".resume-transaction details").filter({ has: fixture.page.locator("summary").filter({ hasText: /^Activity \(/ }) }).count()).toBe(0);
   }, 90_000);
 
   it("explains a sold-out selection change and lets an unavailable ETH choice return to USDC", async () => {

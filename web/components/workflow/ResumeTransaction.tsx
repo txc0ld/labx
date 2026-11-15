@@ -52,12 +52,17 @@ function ConfiguredResume({ browser, onConfirmed, pendingOnly = false, scope = "
   // control that stopped, so the line stays here, above the page, until the next send or another wallet.
   const [earlierStop, setEarlierStop] = useState(false);
   const notedEarlierSends = useRef(earlierSends);
-  // The line for a saved transaction the wallet replaced or dropped, kept the same way.
+  // The line for a saved transaction the wallet replaced or dropped, kept the same way. It counts from the wallet session's
+  // start, so another account's earlier count shows nothing.
+  const getReplacedSends = useCallback(() => wallet.kind === "connected" ? owner.replacedSendCount(wallet.account) : 0, [owner, wallet]);
+  const replacedSends = useSyncExternalStore(owner.subscribe, getReplacedSends, getReplacedSends);
   const [replacedStop, setReplacedStop] = useState(false);
+  const notedReplacedSends = useRef(replacedSends), seenReplacedSends = useRef(replacedSends);
 
   useEffect(() => {
     const version = ++generation.current;
     inFlight.current = null; editedHash.current = false;
+    notedReplacedSends.current = seenReplacedSends.current = replacedSends;
     setChecking(false); setError(""); setHash(""); setPending(null); setEarlierStop(false); setReplacedStop(false);
     return () => { if (generation.current === version) generation.current++; };
   }, [browser.service, browser.wallet, wallet]);
@@ -87,16 +92,21 @@ function ConfiguredResume({ browser, onConfirmed, pendingOnly = false, scope = "
     notedEarlierSends.current = earlierSends;
     setEarlierStop(true);
   }, [earlierSends]);
-  useEffect(() => { if (ownRequestOpen) { setEarlierStop(false); setReplacedStop(false); } }, [ownRequestOpen]);
-  useEffect(() => { if (savedCheck === "replaced") setReplacedStop(true); }, [savedCheck]);
   useEffect(() => {
-    if (pendingSend.status !== "spent" && savedCheck !== "replaced" && !earlierSendSeen || deferRefresh || !callback.current) return;
-    seenEarlierSends.current = earlierSends;
+    if (replacedSends === notedReplacedSends.current) return;
+    notedReplacedSends.current = replacedSends;
+    setReplacedStop(true);
+  }, [replacedSends]);
+  useEffect(() => { if (ownRequestOpen) { setEarlierStop(false); setReplacedStop(false); } }, [ownRequestOpen]);
+  useEffect(() => {
+    const replacedSendSeen = replacedSends !== seenReplacedSends.current;
+    if (pendingSend.status !== "spent" && !replacedSendSeen && !earlierSendSeen || deferRefresh || !callback.current) return;
+    seenEarlierSends.current = earlierSends; seenReplacedSends.current = replacedSends;
     const version = generation.current;
     void Promise.resolve(callback.current()).catch(reason => {
       if (version === generation.current) setError(reason instanceof Error ? reason.message : "Refresh the current state before another action.");
     });
-  }, [pendingSend.status, savedCheck, earlierSendSeen, earlierSends, deferRefresh]);
+  }, [pendingSend.status, replacedSends, earlierSendSeen, earlierSends, deferRefresh]);
 
   useEffect(() => {
     if (!connected || wallet.kind !== "connected" || !callback.current || deferRefresh) return;

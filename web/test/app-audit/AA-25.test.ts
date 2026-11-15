@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { HttpRequestError, keccak256, type Address, type Hex, type PublicClient } from "viem";
-import { useSavedHashCheck, type SavedHashCheck } from "../../components/workflow/useTransactionOutcomes";
+import { SAVED_HASH_ATTENTION_MS, useSavedHashCheck, type SavedHashCheck } from "../../components/workflow/useTransactionOutcomes";
 import { memoryPendingJournal } from "../../lib/chain/pending-journal";
 import { createRaffleService } from "../../lib/chain/service";
 import type { RaffleService, WalletSessionPort } from "../../lib/chain/ports";
@@ -142,5 +142,19 @@ describe("AA-25 a saved-hash check after the RPC recovers", () => {
     expect(journal.read(ACCOUNT)?.hash).toBe(SAVED);
     // Expected: "checking" for the new page's healthy check.
     expect(second.status()).toBe("checking");
+  });
+
+  it("keeps asking for a person on a later page once the send has been pending for three minutes", async () => {
+    const { chain, journal, service, wallet } = savedPurchase();
+    chain.state.up = true;
+    const first = await openPage(service, wallet);
+    await elapse(SAVED_HASH_ATTENTION_MS + 20_000);
+    expect(first.status()).toBe("attention");
+    await first.close();
+    // The send is still pending, so the next page's check keeps the manual panel instead of waiting three more minutes.
+    const second = await openPage(service, wallet);
+    await elapse(30_000);
+    expect(journal.read(ACCOUNT)?.hash).toBe(SAVED);
+    expect(second.seen.filter(status => status !== "attention")).toEqual([]);
   });
 });

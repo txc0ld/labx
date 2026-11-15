@@ -442,4 +442,23 @@ run("frontend consistency sequences", () => {
       await fixture.page.unroute(`${chain.url}/`);
     }
   }, 150_000);
+
+  it("keeps the raffle's artwork through a refresh instead of loading it again", async () => {
+    await openPiece(1n, chain.treasury);
+    const artwork = fixture.page.locator(".piece-visual [data-artwork]");
+    await expect.poll(() => artwork.getAttribute("data-artwork"), { timeout: 20_000 }).not.toBe("loading");
+    // Every state the artwork shows from here on.
+    await fixture.page.evaluate(() => {
+      const shown: string[] = [];
+      Object.assign(window, { __artworkStates: shown });
+      new MutationObserver(() => shown.push(document.querySelector(".piece-visual [data-artwork]")?.getAttribute("data-artwork") ?? "none"))
+        .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-artwork"] });
+    });
+    const before = await stateBlock();
+    await chain.mine();
+    await fixture.page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect.poll(stateBlock, { timeout: 20_000 }).toBeGreaterThan(before);
+    await fixture.page.waitForTimeout(1_000);
+    expect(await fixture.page.evaluate(() => (window as unknown as { __artworkStates: string[] }).__artworkStates)).not.toContain("loading");
+  }, 60_000);
 });
