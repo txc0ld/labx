@@ -20,7 +20,7 @@ export function isTransactionHistory(outcome: TransactionOutcome, journalClear: 
  * is checked. Pages whose own transaction controls show that wait turn it off. A record without a hash always shows its
  * chain check here, unless a visible TransactionFlow on the page already shows it.
  */
-type Props = { browser: BrowserService; onConfirmed?: () => void | Promise<void>; pendingOnly?: boolean; scope?: string; confirmedThroughBlock?: bigint; deferRefresh?: boolean; showWait?: boolean };
+type Props = { browser: BrowserService; onConfirmed?: (minBlock?: bigint) => void | Promise<void>; pendingOnly?: boolean; scope?: string; confirmedThroughBlock?: bigint; deferRefresh?: boolean; showWait?: boolean };
 export function ResumeTransaction(props: Props) {
   return props.browser.kind === "configured" ? <ConfiguredResume {...props} browser={props.browser} /> : null;
 }
@@ -114,7 +114,9 @@ function ConfiguredResume({ browser, onConfirmed, pendingOnly = false, scope = "
     const unseen = confirmed.filter(item => owner.claimRefresh(`${scope}:${wallet.account.toLowerCase()}:${wallet.revision}:${item.id}`));
     if (!unseen.length) return;
     const version = generation.current;
-    void Promise.resolve(callback.current()).catch(reason => {
+    // The page reads from the newest confirmed block, not from a node still behind it.
+    const block = unseen.reduce((newest, item) => item.kind === "terminal" && item.confirmation.receipt.blockNumber > newest ? item.confirmation.receipt.blockNumber : newest, 0n);
+    void Promise.resolve(callback.current(block)).catch(reason => {
       if (version === generation.current) setError(reason instanceof Error ? reason.message : "Confirmed transaction retained. Refresh the current state before another action.");
     });
   }, [browser.service, connected, outcomes, owner, scope, wallet, confirmedThroughBlock, deferRefresh]);

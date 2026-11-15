@@ -43,10 +43,10 @@ type Steps = { created: bigint; nftApproved?: bigint; locked?: bigint; reviewed?
 /**
  * The seller's raffle 1 on its own deployment. `steps` holds the block each step of the raffle was mined at. While `lag`
  * lasts on the fake clock, "latest" is answered from `lag.block`, as by a load-balanced node behind the head; reads at a
- * given block and the head's number come from up-to-date nodes.
+ * given block and the head's number come from up-to-date nodes. `mined` holds the seller's sends the RPC knows, by hash.
  */
 function chain(contract: Address, head: bigint, steps: Steps) {
-  const state = { head, steps, lag: null as { block: bigint; until: number } | null };
+  const state = { head, steps, lag: null as { block: bigint; until: number } | null, mined: new Map<Hex, { to: Address; input: Hex; nonce: number; block: bigint }>() };
   const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, version: 3, address: contract, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
   const reached = (step: bigint | undefined, block: bigint) => step !== undefined && block >= step;
   function raffleRead(functionName: string, block: bigint): unknown {
@@ -132,6 +132,17 @@ function chain(contract: Address, head: bigint, steps: Steps) {
         const { to, data } = args[0] as { to: Address; data: Hex };
         return call(to, data, blockOf(args[1]));
       }
+      case "eth_getTransactionByHash":
+      case "eth_getTransactionReceipt": {
+        const hash = args[0] as Hex, sent = state.mined.get(hash);
+        if (!sent) return null;
+        const at = { from: SELLER, to: sent.to, blockNumber: numberToHex(sent.block), blockHash: blockHash(sent.block), transactionIndex: "0x0", type: "0x0" };
+        return method === "eth_getTransactionByHash"
+          ? { ...at, hash, input: sent.input, value: "0x0", nonce: numberToHex(sent.nonce), gas: "0x30000", gasPrice: "0x1", chainId: numberToHex(31337), v: "0x1b", r: "0x1", s: "0x1" }
+          : { ...at, transactionHash: hash, status: "0x1", logs: [], logsBloom: `0x${"0".repeat(512)}`, gasUsed: "0x1", cumulativeGasUsed: "0x1", effectiveGasPrice: "0x1", contractAddress: null };
+      }
+      // The listed raffle has no sales yet.
+      case "eth_getLogs": return [];
       default: throw new Error(`Unexpected RPC request ${method}`);
     }
   } }, { retryCount: 0 }) });
@@ -200,10 +211,21 @@ afterEach(async () => {
 
 /**
  * Renders the component `load` imports in a React root over the fake DOM; react-dom and the component load after the DOM
- * is installed. `settle` runs the fake clock until `ready` holds, for up to ten seconds.
+ * is installed. `saved` seeds the browser storage, which lists its keys as the outcome owner reads saved checkpoints. The
+ * window's interval timers, which a listed raffle's background re-read uses, run on the fake clock. `settle` runs the fake
+ * clock until `ready` holds, for up to ten seconds.
  */
-async function render<P extends object>(load: () => Promise<(props: P) => React.ReactNode>, props: P) {
-  const { container } = installFakeDom();
+async function render<P extends object>(load: () => Promise<(props: P) => React.ReactNode>, props: P, saved: Record<string, string> = {}) {
+  const { container, window } = installFakeDom();
+  const stored = new Map(Object.entries(saved));
+  Object.assign(window, {
+    localStorage: {
+      get length() { return stored.size; }, key: (index: number) => [...stored.keys()][index] ?? null,
+      getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, String(value)); }, removeItem: (key: string) => { stored.delete(key); }
+    },
+    setInterval: (handler: () => void, ms: number) => setInterval(handler, ms),
+    clearInterval: (timer: ReturnType<typeof setInterval>) => clearInterval(timer)
+  });
   const { createRoot } = await import("react-dom/client");
   const component = await load();
   const root = createRoot(container as unknown as Element);
@@ -219,13 +241,13 @@ async function render<P extends object>(load: () => Promise<(props: P) => React.
   };
 }
 
-/** The seller's page for raffle 1, as the studio opens it after Create. */
-async function sellerPage(c: ReturnType<typeof chain>, wallet: WalletSession) {
+/** The seller's page for raffle 1, as the studio opens it, once `ready` holds and no read is running. */
+async function sellerPage(c: ReturnType<typeof chain>, wallet: WalletSession, saved: Record<string, string> = {}, ready = (_text: string) => true) {
   const page = await render(async () => (await import("../../components/workflow/RaffleWorkspace")).RaffleWorkspace, {
     mode: "seller", browser: { kind: "configured", service: c.service, wallet }, id: ID, termsHash: PUBLISHED_TERMS_HASH, availableActions,
     recoverCommitment: async () => { throw new Error("Unexpected commitment recovery"); }
-  });
-  await page.settle(() => !page.text().includes("Loading raffle") && !page.text().includes("Updating"));
+  }, saved);
+  await page.settle(() => ready(page.text()) && !page.text().includes("Loading raffle") && !page.text().includes("Updating"));
   return page;
 }
 
@@ -285,5 +307,24 @@ describe("FU-11 the studio after Create", () => {
     expect(page.text()).not.toContain("No raffles yet");
     expect(page.text()).toContain("1 total");
     expect(page.text()).toContain("Night garden");
+  });
+});
+
+describe("FU-4 the raffle page's refresh after the recovery panel confirms a send", () => {
+  it("reads from the confirmed List's block while the node answering latest is behind it", async () => {
+    vi.useFakeTimers();
+    // LABx approved the draft at 103 and the seller's List was mined at 105, two blocks deep at head 106.
+    const c = chain("0x6666666666666666666666666666666666666604", 106n, { created: 100n, nftApproved: 101n, locked: 102n, reviewed: 103n, opened: 105n });
+    const list = keccak256(toBytes("list raffle 1"));
+    c.state.mined.set(list, { to: c.manifest.address, input: encodeFunctionData({ abi: raffleAbi, functionName: "openWithPolicy", args: [ID, POLICY_HASH] }), nonce: 3, block: 105n });
+    // The seller reloaded while List was confirming, so its outcome checkpoint is saved and the new page's recovery checks it.
+    const saved = { [`labx:outcome:v1:31337:${c.manifest.address.toLowerCase()}:${c.manifest.runtimeCodeHash}:${SELLER.toLowerCase()}:${list}`]: list };
+    const wallet = await sellerWallet();
+    // For the next second, "latest" comes from a node at block 104, before the List.
+    c.state.lag = { block: 104n, until: Date.now() + 1_000 };
+    const page = await sellerPage(c, wallet, saved, text => text.includes("Transaction confirmed"));
+    expect(page.text()).toContain("Raffle #1 · openWithPolicyConfirmed in block 105.");
+    expect(page.text()).not.toContain("List your raffle");
+    expect(page.text()).toContain("State block106");
   });
 });
