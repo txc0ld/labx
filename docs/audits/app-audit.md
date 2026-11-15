@@ -229,3 +229,39 @@ Findings are grouped by root cause into issue-ready entries. Each fix was made i
 
 - AA-37 (bot check-in points): two overlapping check-ins both report +10, and two that straddle UTC midnight lose a day. Not fixed: the bot-token route is legacy (`LAUNCH.md` says not to revive its settings) and points carry no entry privilege. The reproduction stays in `AA-37.test.ts` as `it.fails`, so it starts failing if the behavior changes.
 - AA-26 (notification reads during outages): no established backoff requirement, so the reproduction was removed and the question is listed under ambiguities.
+
+## Ambiguous requirements (questions for the owner)
+
+These were found reachable but the intended behavior is not established by the documents, tests or code, so they were not treated as defects. Each is phrased as the decision needed.
+
+1. Signed request format. LABx signs `LABx <operation> vN` JSON with the origin as a field. That stops cross-deployment replay, but wallets cannot match the origin against the site asking, as they can with EIP-4361 (Sign-In with Ethereum) messages. A third-party site that persuades a user to sign the exact text could read that wallet's receipt emails or send its receipt to an address it chooses. Should signed requests move to EIP-4361 formatting?
+2. Agreements on the receipts page. Since one-click buying (`efc8024`), acceptance is recorded on chain by `buyPack`, `saveAgreement` has no caller, and the receipts page shows "Not recorded" for every newer purchase. Should the page say acceptance is recorded on chain, list only stored agreements, or stay as is? Should `/api/agreements` be retired like `/api/amoe/*`?
+3. Unreviewed drafts in the public catalog. Any address can create a draft whose title, artwork and description then appear on the home page and on a labx.art raffle URL; on-chain titles are not stripped of control or bidirectional-override characters. Should the catalog list only raffles LABx admitted or opened?
+4. One RPC setting for server and browser. The server reads `NEXT_PUBLIC_RPC_URL`, which the client bundle inlines, so a keyed or higher-quota server RPC would be published to every visitor. Should the server get its own setting? The deployed value is UNKNOWN.
+5. Seller revenue. The studio's "Sales" counts principal later refunded on cancelled raffles, so it does not reconcile with "Your share after the 2% fee". Exclude refunds, or add a refunded line?
+6. Entry expiry wording. "12 months" (published terms, receipt email, membership pages) differs from the contract's 365 days by one day across 29 February. No draw is affected. Which wording is authoritative?
+7. Bot check-in day boundary. A check-in signed just before 00:00 UTC that arrives just after is refused. Is a grace window wanted, given the route is legacy?
+8. Email receipt before finalization. The receipts page offers "Email receipt" right after a purchase, but the server needs a finalized block (about 13 minutes) and answers every failure, including RPC errors, with 400 "could not be verified". Should the page wait or explain, and should outages answer 503?
+9. Finalized head disagreement. When two finalized-head reads on a load-balanced RPC disagree, the public feed answers 503 and a cron run degrades; the recheck is deliberately fail-closed. Retry within the request instead?
+10. Failed receipt sends. An unacknowledged send answers `200 {delivered: false}` and nothing logs it; `LAUNCH.md` asks for monitoring of failed receipts. Is a store query enough, or is a log line or status wanted?
+11. Alert subjects. Sepolia and mainnet alerts for the same raffle id have identical subjects. Name the network in the subject?
+12. Pages mounted after a confirmed transaction (AA-24). The studio, profile lists and owner review read the latest block with no minimum on a new mount or reload. The owner review's duplicate Approve request is being fixed as FU-11; whether every list must wait for a block after a confirmation made on another page is open.
+13. List paging after the state window (AA-28). Load more reuses the first page's pinned block, so it fails for good once that block is older than the RPC keeps state for. Re-pin and restart the list, or accept a reload?
+14. Failed gas estimate (AA-21). A transport or rate-limit failure during the estimate ended the automatic purchase with "This transaction would fail on the network". The message is being corrected; whether the automatic purchase should retry is open.
+15. Notification reads during outages (AA-26). Failures are not cached and the bell keeps polling every 60 s per tab. Is negative caching or backoff wanted?
+
+## Intentional behavior confirmed
+
+- Raffles opened before the reviewed owner or opening policy changes can no longer be bought through LABx. This is the documented trust rule (`web/lib/chain/README.md`, handoff section 13), pinned by `activation-trust.integration.test.ts`.
+- Alerts and receipts that exhaust their retry window are terminal; the operator surfaces are one cron log line and a documented read-only SQL query (`docs/build/raffle-notifications-20261009.md`).
+
+## Cleanup and refactoring
+
+On 15 November the owner added a cleanup and refactoring request to the audit. Refactoring runs after the audit's fix branches merge, so the behavior fixes are reviewed on their own and the refactor does not conflict with them. Every refactor unit must leave behavior and every persisted or wire format unchanged (browser storage keys and records, server store keys and records, signed message text, API routes and shapes) and must pass the same suites, browser lanes and performance request counts before and after.
+
+### Repository housekeeping (done)
+
+- Removed 10 stale worktrees under `.claude/worktrees` left by earlier sessions, all on branches already merged into `main` and with no uncommitted changes except one: the 7 November fork rehearsal's manifest entry for a throwaway address, saved as a patch outside the repository before removal.
+- Deleted 81 local branches that were either merged into `origin/main` or identical to their copy on `origin` (the squash-merged audit branches). No commit was lost: each is reachable from `main` or from `origin`.
+- Kept: `main`, the audit branch, the live `app-audit/*` fix branches, and 33 branches checked out in worktrees managed by T3 for earlier threads (`~/.t3/worktrees/labx`) or by another tool (`~/security-audit-skill`). Those belong to their owners' bookkeeping and were not touched.
+- Kept the owner's untracked local files in the main checkout (`CLAUDE.md`, `LOCAL_SETUP.md`, `docs/handoff/`, untracked notes under `docs/build/`, `artifacts/`).
