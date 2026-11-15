@@ -227,8 +227,15 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
         // The second read decides what is sent, so a transaction that reached the pool during the estimate is seen.
         const nonce = await bounded(chain.nonces());
         if (nonce.latest !== before.latest) { stop("pending-transaction", id); break raffles; }
-        // Every transaction the runner signed at this nonce stays its own until the nonce is used. A failed read lists none.
-        const sends = recordedSends(await bounded(store.get(LAST_SEND_KEY)).catch(() => null), chain.runner, nonce.latest);
+        // Every transaction the runner signed at this nonce stays its own until the nonce is used. Without the record, a send
+        // would overwrite it and drop the sends it lists, so a failed read sends nothing.
+        let sends: RecordedSend[];
+        try {
+          sends = recordedSends(await bounded(store.get(LAST_SEND_KEY)), chain.runner, nonce.latest);
+        } catch (error) {
+          record(action, null, "failed", errorCategory(error));
+          stop("interrupted", id); break raffles;
+        }
         if (nonce.pending !== nonce.latest) {
           // Only one of the runner's own recorded sends, alone in the pool, is replaced, and only once fees have risen past
           // it. A transaction that took its place, such as an operator's cancellation, is waited for. So is a failed read.

@@ -408,6 +408,36 @@ describe("draw runner record written before the broadcast (state-machines.md kno
     expect(await run(chain, store, at(1))).toMatchObject({ ok: true, status: "complete", sends: 3 });
     expect(broadcasts).toEqual(["close:0:2:1", "snapshot:1:2:1", "requestRandomness:2:2:1"]);
   });
+
+  it("broadcasts nothing while it cannot read its record, and replaces the close another node holds once it can", async () => {
+    const memory = new MemoryStore();
+    let failing = false;
+    const store: Store = {
+      async get(key) { if (failing && key === RECORD_KEY) throw new Error("store unavailable"); return memory.get(key); },
+      set: (key, value) => memory.set(key, value),
+      setIfAbsent: entries => memory.setIfAbsent(entries)
+    };
+    const { chain, state, broadcasts, versions } = poolChain({ nodes: 2 });
+    // The close goes to the second node, which takes it without answering. Reads come from the first, which holds nothing.
+    state.sendTo = 1;
+    state.deliveries.push("answer lost");
+    expect(await run(chain, store, at(0))).toMatchObject({ ...waiting, sends: 1 });
+    const [close] = versions();
+    failing = true;
+    state.quote = fees("20", "1");
+    state.sendTo = 0;
+    const refused = await run(chain, store, at(1));
+    expect(refused).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
+    expect(outcomes(refused)).toEqual(["1:close:failed:Other"]);
+    expect(broadcasts).toEqual(["close:0:2:1"]);
+    expect(await record(memory)).toEqual({ runner, nonce: 0, sends: [listed(close)] });
+    // Once the record can be read, a run that reads the second node finds the close there and replaces it.
+    failing = false;
+    state.readFrom = state.sendTo = 1;
+    state.mine = true;
+    expect(await run(chain, store, at(2))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts).toEqual(["close:0:2:1", "close:0:20:1.1", "snapshot:1:20:1", "requestRandomness:2:20:1"]);
+  });
 });
 
 describe("draw runner stored record of its sends", () => {
