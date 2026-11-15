@@ -40,8 +40,9 @@ export const RECEIPT_CONFIRMATIONS = 2;
 const CREATION_LOG_WINDOW = 2_000n;
 /**
  * A log read answered by a node behind the one that answered the nonce reads finds nothing in the blocks it has not seen.
- * So findCreation answers that no draft was made only when a second search, once the head is this many blocks past the
- * first search's head, finds none either.
+ * So findCreation answers that no draft was made only when a second search finds none either, once the head is this many
+ * blocks past the first search's head and past the block the nonce reads showed the nonce used by. The head can be read
+ * from a node behind the nonce reads too.
  */
 const CREATION_RECHECK_BLOCKS = 2n;
 const RAFFLE_CREATED = getAbiItem({ abi: raffleAbi, name: "RaffleCreated" });
@@ -307,7 +308,7 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
       return { kind: "spent", block: spentBy };
     });
   }
-  async function findCreation({ account, checkpoint }: Parameters<RaffleService["findCreation"]>[0]) {
+  async function findCreation({ account, checkpoint, spentAt }: Parameters<RaffleService["findCreation"]>[0]) {
     const start = BigInt(checkpoint.startedBlock);
     async function search(head: bigint) {
       for (let fromBlock = start; fromBlock <= head; fromBlock += CREATION_LOG_WINDOW) {
@@ -327,7 +328,7 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     if (found) return found;
     let head = first;
     const deadline = Date.now() + 60_000;
-    while (head < first + CREATION_RECHECK_BLOCKS) {
+    while (head < (first > spentAt ? first : spentAt) + CREATION_RECHECK_BLOCKS) {
       if (Date.now() >= deadline) throw new Error("Creation stopped. The network hasn't caught up yet. Click Create again in a moment.");
       await new Promise(resolve => setTimeout(resolve, 2_000));
       head = await client.getBlockNumber({ cacheTime: 0 });

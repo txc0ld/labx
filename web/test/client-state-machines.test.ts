@@ -179,6 +179,25 @@ describe("Create after the draft step's nonce is used while the node answering l
     expect(flow.requests[1].data).toBe(flow.requests[0].data);
   });
 
+  it("finds the draft and never asks for a second one when the search reads its head from a node behind the nonce reads", async () => {
+    const flow = await nonceUsed({ landed: true });
+    // The draft is in block 102, and the nonce reads at head 104 show nonce 7 used by block 103. For 30 seconds after them,
+    // the search's head reads come from a node five blocks behind, and a log read covers only the blocks it asks for.
+    const start = Date.now();
+    let nonceRead = false;
+    const getTransactionCount = flow.client.getTransactionCount;
+    flow.client.getTransactionCount = (async (args: Parameters<typeof getTransactionCount>[0]) => {
+      if (args.blockNumber !== undefined) nonceRead = true;
+      return getTransactionCount(args);
+    }) as typeof getTransactionCount;
+    flow.client.getBlockNumber = async () => (nonceRead && Date.now() - start < 30_000 ? 99n : 104n) + BigInt(Math.floor((Date.now() - start) / 12_000));
+    flow.client.getLogs = (async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => fromBlock <= 102n && 102n <= toBlock ? [{ removed: false, transactionHash: CREATION }] : []) as unknown as typeof flow.client.getLogs;
+    const outcome = await press(flow);
+    expect(flow.requests.map(request => request.nonce)).toEqual([7]);
+    expect(flow.record().pending).toMatchObject({ step: "createDraft", hash: CREATION });
+    expect(outcome).toMatchObject({ message: STOPPED });
+  });
+
   it("stops without another request and keeps the draft step when no new block comes for the second search", async () => {
     const flow = await nonceUsed({ landed: false, blocks: false });
     const outcome = await press(flow);

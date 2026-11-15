@@ -86,8 +86,13 @@ export interface RaffleService {
    * there.
    */
   settleCheckpoint(input: { wallet: WalletSessionPort; checkpoint: SubmissionCheckpoint; hash?: Hex | null }): Promise<{ kind: "unsent" | "waiting" | "known" } | { kind: "spent"; block: bigint }>;
-  /** The hash of `account`'s createRaffle call at `checkpoint`'s nonce, mined at or after its block, or null when that nonce went to another transaction. */
-  findCreation(input: { account: Address; checkpoint: SubmissionCheckpoint }): Promise<Hex | null>;
+  /**
+   * The hash of `account`'s mined transaction with `checkpoint`'s exact createRaffle call, at any nonce, from `checkpoint`'s
+   * block on, for a draft send whose nonce settleCheckpoint found used by block `spentAt`. It returns null only when a second
+   * search, once the head is two blocks past both the first search's head and `spentAt`, finds none either. It waits at most
+   * a minute for that head, then rejects.
+   */
+  findCreation(input: { account: Address; checkpoint: SubmissionCheckpoint; spentAt: bigint }): Promise<Hex | null>;
 }
 
 export type BrowserService =
