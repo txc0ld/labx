@@ -720,7 +720,7 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
         await revertChain(clean);
         writeResults();
         // P16: smaller batches are quoted on their own, so a run reads and prepares once for each step it sends and once
-        // for the first batch, reads the batch that fits once more, and reads once more where it stops.
+        // for the first batch, and reads once more where it stops.
         expect(modeled.map(run => [run.sends, run.log.calls.read, run.log.calls.prepare]))
           .toEqual(lots === 100 ? [[6, 8, 7], [3, 5, 4]] : [...Array.from({ length: 7 }, () => [6, 8, 7]), [3, 5, 4]]);
       }
