@@ -46,6 +46,11 @@ export interface RaffleService {
   readRaffle(input: { id: bigint; block?: BlockRef }): Promise<RaffleSnapshot>;
   readArtwork(input: { id: bigint; block?: BlockRef }): Promise<ArtworkMetadata>;
   readAccount(input: { id: bigint; account: Address; block?: BlockRef }): Promise<AccountRaffleState>;
+  /**
+   * Whether `account` holds contract code other than an EIP-7702 delegation marker, the rule by which submit refuses a direct
+   * send. Each account's code is read once; a failed read is tried again at the next call. It writes nothing.
+   */
+  contractWallet(input: { account: Address }): Promise<boolean>;
   listLots(input: { id: bigint; cursor?: bigint; limit?: number; block?: BlockRef }): Promise<Page<Lot>>;
   /** Newest first: one 2,000-block page ending at `toBlock`, the latest block by default. */
   history(input: { account: Address; toBlock?: bigint; block?: BlockRef }): Promise<Page<HistoryItem>>;

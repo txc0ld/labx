@@ -1,10 +1,14 @@
 import type { AccountRaffleState, ActionAvailability, ActionKind, RaffleSnapshot } from "./types";
 import { sameAddress } from "./validation";
-export function availableActions(snapshot: RaffleSnapshot, account: AccountRaffleState | null, trustReason: string | null = null): readonly ActionAvailability[] {
+/** contractWallet: the account is a contract wallet (RaffleService.contractWallet), which the page's direct sends refuse. */
+export function availableActions(snapshot: RaffleSnapshot, account: AccountRaffleState | null, trustReason: string | null = null, contractWallet = false): readonly ActionAvailability[] {
   const r = snapshot.raffle, now = snapshot.block.timestamp;
   const seller = !!account && sameAddress(account.account, r.seller);
   const winner = !!account && sameAddress(account.account, r.winner);
   const operator = !!account && sameAddress(account.account, snapshot.owner);
+  // An owner that is a contract wallet, such as LABx's Safe, is not offered the owner's cancel: no LABx send path carries it out.
+  const directOperator = operator && !contractWallet;
+  const contractWalletReason = "This page can’t send from a contract wallet.";
   const actions: ActionAvailability[] = [];
   const add = (kind: ActionKind, label: string, permitted: boolean, reason: string) => actions.push({ kind, label, enabled: !!account && permitted, reason: !account ? "Connect your wallet." : permitted ? "" : reason });
   if (r.phase === 0) {
@@ -17,7 +21,7 @@ export function availableActions(snapshot: RaffleSnapshot, account: AccountRaffl
       add("approvePrize", "Approve NFT", seller && !expired && !!account?.nftOwner && sameAddress(account.nftOwner, r.seller) && !account.nftApproved, expired || "The seller must own this NFT; an existing approval needs no repeat.");
       add("escrow", "Lock NFT", seller && !expired && !!account?.nftApproved, expired || "Approve the NFT before locking it.");
     } else add("open", "List", seller && snapshot.admission.status === "approved" && !snapshot.paused && now < r.salesEnd, "LABx must approve this draft before you can list it.");
-    add("cancel", "Cancel draft", seller || operator, "Only the seller or operator can cancel a draft.");
+    add("cancel", "Cancel draft", seller || directOperator, operator && contractWallet ? contractWalletReason : "Only the seller or operator can cancel a draft.");
   }
   if (r.phase === 1) {
     add("approveUsdc", "Approve exact USDC", !snapshot.paused && now < r.salesEnd && snapshot.packs.some(p => p.active && p.sold < p.maxSupply), "Membership sales are paused, ended or sold out.");
@@ -28,7 +32,10 @@ export function availableActions(snapshot: RaffleSnapshot, account: AccountRaffl
     if (!r.snapshotted) add("snapshot", "Count entries", true, "");
     else add("requestRandomness", "Start draw", r.snapshotTotal > 0n && now < r.salesEnd + snapshot.drawStartGrace, "The draw can start after entries are counted, before the draw-start deadline.");
   }
-  if (r.phase === 1 || r.phase === 2) add("cancel", snapshot.lotCount === 0n ? "Cancel raffle" : "Enable refunds", now >= r.salesEnd + snapshot.drawStartGrace || (seller || operator) && (snapshot.lotCount === 0n || r.phase === 2 && r.snapshotted && r.snapshotTotal === 0n), "Memberships have been sold, so the raffle can’t be cancelled now. Refunds open if the draw hasn’t started by its deadline.");
+  if (r.phase === 1 || r.phase === 2) {
+    const unsold = snapshot.lotCount === 0n || r.phase === 2 && r.snapshotted && r.snapshotTotal === 0n;
+    add("cancel", snapshot.lotCount === 0n ? "Cancel raffle" : "Enable refunds", now >= r.salesEnd + snapshot.drawStartGrace || (seller || directOperator) && unsold, operator && contractWallet && unsold ? contractWalletReason : "Memberships have been sold, so the raffle can’t be cancelled now. Refunds open if the draw hasn’t started by its deadline.");
+  }
   if (r.phase === 3) add("abortDrawing", "Enable refunds", now >= r.vrfRequestedAt + snapshot.randomnessGrace, "Refunds open if the draw result doesn’t arrive by its deadline.");
   if (r.phase >= 1 && r.phase <= 4 && !r.revealed) add("reveal", "Confirm the draw", seller || operator, "Only the seller or LABx can confirm the draw.");
   if (r.phase === 4) add("settle", "Finish raffle", r.revealed || now >= r.drawnAt + snapshot.revealGrace, "The raffle can finish once the seller confirms the draw, or 7 days after the draw.");

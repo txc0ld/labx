@@ -32,7 +32,7 @@ import { RaffleArtwork } from "./RaffleArtwork";
 import { SellerActivity } from "./SellerActivity";
 import checkout from "./BuyerCheckout.module.css";
 
-export type AvailabilityReader = (snapshot: RaffleSnapshot, account: AccountRaffleState | null, trustReason?: string | null) => readonly ActionAvailability[];
+export type AvailabilityReader = (snapshot: RaffleSnapshot, account: AccountRaffleState | null, trustReason?: string | null, contractWallet?: boolean) => readonly ActionAvailability[];
 export type RecoverCommitment = (commit: Hex) => Promise<ReserveRecord>;
 export type RaffleWorkspaceMode = "public" | "seller";
 
@@ -243,6 +243,8 @@ export function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availab
 }) {
   const walletSnapshot = useWalletSnapshot(browser.wallet);
   const [account, setAccount] = useState<AccountRaffleState | null>(null);
+  // Whether that account is the LABx owner and a contract wallet, read with it.
+  const [contractOwner, setContractOwner] = useState(false);
   const [accountState, setAccountState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [accountError, setAccountError] = useState("");
   const accountRequest = useRef(0);
@@ -263,8 +265,12 @@ export function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availab
       return;
     }
     setAccountState("loading");
-    void browser.service.readAccount({ id: snapshot.id, account: walletSnapshot.account, block: snapshot.block }).then((next) => {
-      if (version === accountRequest.current) { setAccount(next); setAccountState("ready"); }
+    const owner = sameAddress(walletSnapshot.account, snapshot.owner);
+    void Promise.all([
+      browser.service.readAccount({ id: snapshot.id, account: walletSnapshot.account, block: snapshot.block }),
+      owner && browser.service.contractWallet({ account: walletSnapshot.account })
+    ]).then(([next, contract]) => {
+      if (version === accountRequest.current) { setAccount(next); setContractOwner(contract); setAccountState("ready"); }
     }).catch((error: unknown) => {
       if (version === accountRequest.current) {
         setAccountError(error instanceof Error ? error.message : "Account state could not be loaded.");
@@ -277,7 +283,8 @@ export function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availab
   const currentAccount = account && account.snapshot.id === snapshot.id && account.snapshot.block.hash === snapshot.block.hash
     && walletSnapshot.kind === "connected" && account.account.toLowerCase() === walletSnapshot.account.toLowerCase() ? account : null;
   const trustReason = useActionTrust(browser.service, snapshot);
-  const rawAvailability = availableActions(snapshot, currentAccount, trustReason);
+  const contractWalletOwner = currentAccount !== null && contractOwner;
+  const rawAvailability = availableActions(snapshot, currentAccount, trustReason, contractWalletOwner);
   const availability = mode === "seller" ? sellerPortalActions(rawAvailability) : rawAvailability;
   const r = snapshot.raffle, now = snapshot.block.timestamp;
   const phase = Number(r.phase);
@@ -360,6 +367,7 @@ export function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availab
           </header>
           {accountState === "loading" ? <p className="notice" role="status">Loading your account state…</p> : null}
           {accountState === "error" ? <p className="notice error" role="alert">{accountError}</p> : null}
+          {mode === "public" && contractWalletOwner ? <p className="notice" role="status">This page can’t send from a contract wallet, so owner controls stay hidden. Use the <Link href={`/review/${snapshot.id.toString()}`}>review page</Link>.</p> : null}
           {mode === "seller"
             ? <SellerActions browser={browser} snapshot={snapshot} revealedAt={revealedAt} account={currentAccount} availability={availability} recoverCommitment={recoverCommitment} onConfirmed={reload} onUnavailable={recheck} reloadFailed={refreshState.kind === "error" || accountState === "error"} writesEnabled={writesEnabled} writeDisabledReason={writeDisabledReason} editDraft={editDraft} />
             : <BuyerActions browser={browser} snapshot={snapshot} account={currentAccount} availability={availability} termsHash={termsHash} onConfirmed={reload} reloadFailed={refreshState.kind === "error" || accountState === "error"} writesEnabled={writesEnabled} writeDisabledReason={writeDisabledReason} updating={refreshState.kind === "loading" || accountState === "loading" || trustReason === CHECKING_TRUST} />}

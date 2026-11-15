@@ -6,6 +6,7 @@ import type { RaffleService } from "../../lib/chain/ports";
 import { createRaffleService } from "../../lib/chain/service";
 import type { PreparedAction, WalletProvider } from "../../lib/chain/types";
 import { WalletSession } from "../../lib/chain/wallet-session";
+import { sameAddress } from "../../lib/chain/validation";
 import { availableActions } from "../../lib/chain/workflow";
 import { localChain, type LocalChain } from "../fixtures/local-chain";
 
@@ -14,8 +15,10 @@ const run = process.env.RUN_CHAIN_INTEGRATION === "1" ? describe : describe.skip
 // AA-13. The public raffle page renders a Cancel control for an enabled "cancel" in availableActions unless the viewer is a
 // seller who cancels from the seller page (RaffleWorkspace.tsx publicRecoveryActions), and availableActions enables it for the
 // LABx owner on an empty draft or an Open raffle with no memberships. Both approved manifests name a Safe as that owner, and the
-// contract accepts cancel from it. Once LABx offers the Safe that control, one of LABx's send paths has to carry the cancel out.
-run("AA-13: the LABx owner's Safe can carry out the Cancel the public raffle page offers it", () => {
+// contract accepts cancel from it. Whatever LABx offers the Safe, one of LABx's send paths has to carry out. None carries out a
+// cancel from a Safe (a Safe cancel path is out of scope), so the page reads whether the owner is a contract wallet and offers
+// a Safe owner no Cancel.
+run("AA-13: the public raffle page offers the LABx owner's Safe no Cancel that LABx cannot carry out", () => {
   let c: LocalChain;
   let safe: Awaited<ReturnType<LocalChain["deploy"]>>;
   beforeAll(async () => { c = await localChain(); }, 30_000);
@@ -33,10 +36,11 @@ run("AA-13: the LABx owner's Safe can carry out the Cancel the public raffle pag
     await c.write(c.raffle, "escrow", [id], c.seller);
     return id;
   }
-  /** The cancel entry the page's action model gives this account. */
+  /** The cancel entry the page's action model gives this account: its state and, for the LABx owner, whether it is a contract wallet. */
   async function offeredCancel(service: RaffleService, id: bigint, account: Address) {
     const state = await service.readAccount({ id, account });
-    return availableActions(state.snapshot, state).find(action => action.kind === "cancel");
+    const contractOwner = sameAddress(account, state.snapshot.owner) && await service.contractWallet({ account });
+    return availableActions(state.snapshot, state, null, contractOwner).find(action => action.kind === "cancel");
   }
   /** The Safe connected through Safe WalletConnect: the Safe is the account, and a Safe signer executes what it is asked to send. */
   function safeWallet() {
@@ -107,27 +111,27 @@ run("AA-13: the LABx owner's Safe can carry out the Cancel the public raffle pag
       expect((await service.readRaffle({ id })).raffle.phase).toBe(6);
     });
 
-    it("carries out the Cancel draft offered to the Safe owner on an empty draft", async () => {
+    it("offers the Safe owner no Cancel draft on an empty draft, which none of LABx's send paths carries out", async () => {
       const id = await draft("Safe owner draft");
       expect((await service.readOwner()).owner).toBe(safe.address);
-      expect(await offeredCancel(service, id, safe.address)).toEqual({ kind: "cancel", label: "Cancel draft", enabled: true, reason: "" });
+      expect(await offeredCancel(service, id, safe.address)).toEqual({ kind: "cancel", label: "Cancel draft", enabled: false, reason: "This page can’t send from a contract wallet." });
       // LABx's own review simulates the cancel from the Safe, so the contract accepts it from the owner.
       expect(await service.prepare({ action: { kind: "cancel", id }, wallet })).toMatchObject({ account: safe.address, to: c.raffle.address, value: 0n, data: cancelData(id) });
       const outcome = await cancelThroughLabx(service, wallet, id);
-      expect(outcome.phase, outcome.refusals.join("\n")).toBe(6);
+      expect(outcome.phase, outcome.refusals.join("\n")).toBe(0);
     });
 
-    it("carries out the Cancel raffle offered to the Safe owner on an Open raffle with no memberships", async () => {
+    it("offers the Safe owner no Cancel raffle on an Open raffle with no memberships, which none of LABx's send paths carries out", async () => {
       const id = await draft("Safe owner open raffle");
       const reviewHash = await c.client.readContract({ address: c.raffle.address, abi: raffleAbi, functionName: "draftReviewHash", args: [id] });
       await c.write(safe, "execute", [c.raffle.address, encodeFunctionData({ abi: raffleAbi, functionName: "approveRaffle", args: [id, reviewHash] })], c.stranger);
       await c.write(c.raffle, "open", [id], c.seller);
       const snapshot = await service.readRaffle({ id });
       expect({ phase: snapshot.raffle.phase, lotCount: snapshot.lotCount }).toEqual({ phase: 1, lotCount: 0n });
-      expect(await offeredCancel(service, id, safe.address)).toEqual({ kind: "cancel", label: "Cancel raffle", enabled: true, reason: "" });
+      expect(await offeredCancel(service, id, safe.address)).toEqual({ kind: "cancel", label: "Cancel raffle", enabled: false, reason: "This page can’t send from a contract wallet." });
       expect(await service.prepare({ action: { kind: "cancel", id }, wallet })).toMatchObject({ account: safe.address, to: c.raffle.address, value: 0n, data: cancelData(id) });
       const outcome = await cancelThroughLabx(service, wallet, id);
-      expect(outcome.phase, outcome.refusals.join("\n")).toBe(6);
+      expect(outcome.phase, outcome.refusals.join("\n")).toBe(1);
     });
   });
 });

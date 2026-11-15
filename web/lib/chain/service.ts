@@ -22,6 +22,10 @@ function connected(wallet: WalletSessionPort, chainId: number) {
 function sameTransaction(a: { to: Address; data: Hex; value: bigint }, b: { to: Address; data: Hex; value: bigint }) {
   return sameAddress(a.to, b.to) && a.data.toLowerCase() === b.data.toLowerCase() && a.value === b.value;
 }
+/** Account code other than an EIP-7702 delegation marker: a contract wallet, which LABx sends nothing directly from. */
+function contractCode(code: Hex | undefined) {
+  return !!code && code !== "0x" && !/^0xef0100[0-9a-f]{40}$/i.test(code);
+}
 /** Whether a chain read failed because the RPC does not know the transaction hash. */
 export function isTransactionNotFound(error: unknown): boolean {
   const missing = (cause: unknown) => cause instanceof TransactionNotFoundError;
@@ -53,6 +57,7 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
   const submitting = new Set<string>();
   const canonicalReceipts = new WeakMap<CanonicalReceipt, { account: Address; nonce: number }>();
   const outcomeLineages = new WeakMap<OutcomeLineage, { account: Address; journal: Readonly<PendingIntent> }>();
+  const contractWallets = new Map<string, Promise<boolean>>();
   const unresolved = "This wallet has an unresolved transaction. Reconcile its hash before another action.";
   function draftData(draft: DraftInput) {
     return encodeFunctionData({ abi: raffleAbi, functionName: "createRaffle", args: [draft.nft, draft.tokenId, draft.salesEnd, draft.reserveNonce, draft.reserveCommit, draft.title, draft.packs] });
@@ -109,6 +114,14 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
       assertIntent();
     }, () => { assertIntent(); onDispatch(); });
   }
+  function contractWallet({ account }: Parameters<RaffleService["contractWallet"]>[0]) {
+    const key = account.toLowerCase(), known = contractWallets.get(key);
+    if (known) return known;
+    const answer = client.getCode({ address: account }).then(contractCode);
+    contractWallets.set(key, answer);
+    answer.catch(() => { if (contractWallets.get(key) === answer) contractWallets.delete(key); });
+    return answer;
+  }
   async function resolveCreatedDraft({ receipt, draft }: Parameters<RaffleService["resolveCreatedDraft"]>[0]) {
     if (!canonicalReceipts.has(receipt) || receipt.status !== "success" || !receipt.to || !sameAddress(receipt.to, manifest.address) || receipt.value !== 0n) throw new Error("Verify the exact canonical draft transaction first.");
     const data = encodeFunctionData({ abi: raffleAbi, functionName: "createRaffle", args: [draft.nft, draft.tokenId, draft.salesEnd, draft.reserveNonce, draft.reserveCommit, draft.title, draft.packs] });
@@ -144,7 +157,7 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     const account = entry.session.account, key = account.toLowerCase();
     await wallet.assertCurrent(entry.session);
     const accountCode = await client.getCode({ address: account });
-    if (accountCode && accountCode !== "0x" && !/^0xef0100[0-9a-f]{40}$/i.test(accountCode)) {
+    if (contractCode(accountCode)) {
       throw new Error("Direct transactions from contract wallets are unsupported. Owner approval and revocation require the reviewed payload for external execution and its executed Ethereum transaction hash.");
     }
     if (entry.used) throw new Error("This review is invalid or already submitted. Review again.");
@@ -515,5 +528,5 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     return current ? { id: current.id, hash: current.hash, nonce: current.nonce, ...(expectedIntent ? { checkpoint: { id: current.id, intentHash: current.intentHash, nonce: current.nonce, startedBlock: current.startedBlock } } : {}) } : null;
   }
   return { manifest, pending, captureOutcomeLineage, retainOutcome, acknowledgeOutcome, attest: () => attestDeployment(client, manifest), ...reader, ...sellerReader, inspectOutcome, prepare, exportOwnerExecution, requestOwnerExecution, resolveCreatedDraft,
-    discoverOwnerExecutions: ownerExecutionDiscoverer(client, manifest, reader), confirmOwnerExecution: ownerExecutionConfirmer(client, manifest, reader), submit, confirm, resume, settlePending, settleCheckpoint, findCreation, hashReplaced };
+    discoverOwnerExecutions: ownerExecutionDiscoverer(client, manifest, reader), confirmOwnerExecution: ownerExecutionConfirmer(client, manifest, reader), submit, confirm, resume, settlePending, settleCheckpoint, findCreation, hashReplaced, contractWallet };
 }
