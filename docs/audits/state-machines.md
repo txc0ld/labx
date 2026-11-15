@@ -559,6 +559,7 @@ nonce on chain.
 | `stage1` or `stage2` repeated after success | refused | `test_full_run_records_every_step_and_verifies` |
 
 The driver takes no lock. Two runs at once are held apart by the nonce: both simulate, both send at the same nonce,
+> Update, 16 November 2026: the driver now holds an exclusive lock on `contracts/broadcast/.mainnet-deploy.lock` for the whole run, so a second run in the same checkout waits; separate checkouts are still held apart only by the nonce binding. See `docs/audits/app-audit.md`, issue I-16.
 and a node accepts one. The fake node models that rule and nothing else about a mempool.
 
 ### 11. DeployMainnet fresh, resume and verify (`contracts/script/DeployMainnet.s.sol`)
@@ -742,6 +743,7 @@ Before the fix: 13 passed, 2 failed (these two). After: 15 passed, 0 failed.
   stage 2 hash into the record. No step reads `runs`, so nothing breaks.
 - A5. `verify` is documented as read-only. It reads the chain only, but it rewrites the record through
   `record_create` on every run (`mainnet-deploy.sh:235`, `:185`) and writes `/tmp/mainnet-verify.log` (`:465`).
+> Update, 16 November 2026: verify now writes forge's output to a private temporary file that is removed when verify passes and kept and named when it fails (`docs/audits/app-audit.md`, I-16).
 - A6. `preflight` needs `DEPLOYER_PRIVATE_KEY` (`mainnet-deploy.sh:286`), while the header lists it for `stage1`,
   `stage2` and `resume` only (`:10`). Read from the code.
 - A7. USDC sent to the contract outside `buyPack` can never be paid out. The accounting ignores it
