@@ -15,6 +15,8 @@ export REAL_CAST
 SAFE=0x00000000000000000000000000000000000000a5
 TERMS=0x60b0227346cc2217a96c89385ca06119826c2d8493afe9134974c0324db0c06a
 passed=0 failed=0
+# A ROOT from the caller's environment is no test's tree, so it must not reach the EXIT trap below.
+unset ROOT
 # Removes the running test's tree however the harness ends. Without the INT trap, a Ctrl-C that the driver handles
 # itself would leave the harness running the next test.
 trap 'rm -rf "${ROOT:-}"' EXIT
@@ -319,6 +321,16 @@ test_harness_interrupted_removes_the_running_tests_tree() {
   # timeout passes the INT on to the harness's whole process group, as a terminal does with Ctrl-C.
   kill -INT "$harness"; wait "$harness"; is "harness exit" "$?" 130
   is "trees left" "$(ls -A "$ROOT/trees")" ""
+}
+
+# The caller's ROOT is not a test's tree. A harness that stops before its first test, here on a name that is no test,
+# leaves the directory it names.
+test_harness_leaves_the_directory_that_its_callers_root_names() {
+  ROOT=$(mktemp -d); mkdir "$ROOT/canary"; echo kept > "$ROOT/canary/file"
+  ROOT=$ROOT/canary "$HERE/run.sh" "$DRIVER" test_no_such_test > "$ROOT/out" 2>&1
+  is "harness exit" "$?" 2
+  says "no test named test_no_such_test"
+  is "the file in the caller's ROOT" "$(cat "$ROOT/canary/file" 2> /dev/null)" kept
 }
 
 # Every test, or only the ones named after DRIVER.
