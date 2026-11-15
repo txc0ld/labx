@@ -2,7 +2,8 @@
 # Offline tests for contracts/script/mainnet-deploy.sh. fake.py stands in for cast, forge and node, so nothing here
 # reaches a network or needs a key. Each test runs the driver in its own temporary tree.
 #
-#   contracts/test/mainnet-deploy/run.sh [DRIVER]    DRIVER defaults to contracts/script/mainnet-deploy.sh
+#   contracts/test/mainnet-deploy/run.sh [DRIVER [TEST...]]    DRIVER defaults to contracts/script/mainnet-deploy.sh;
+#                                                              naming TESTs runs only those
 set -uo pipefail
 # The fake node's Python helpers must not leave compiled files in the repository.
 export PYTHONDONTWRITEBYTECODE=1
@@ -14,6 +15,10 @@ export REAL_CAST
 SAFE=0x00000000000000000000000000000000000000a5
 TERMS=0x60b0227346cc2217a96c89385ca06119826c2d8493afe9134974c0324db0c06a
 passed=0 failed=0
+# Removes the running test's tree however the harness ends. Without the INT trap, a Ctrl-C that the driver handles
+# itself would leave the harness running the next test.
+trap 'rm -rf "${ROOT:-}"' EXIT
+trap 'exit 130' INT TERM HUP
 
 # A new tree with the driver, the fakes first on PATH, and a chain where the deployer's next nonce is 18.
 fresh() {
@@ -50,6 +55,14 @@ creates() { python3 -c 'import json,os,sys; print(" ".join(h for h, t in json.lo
 # is WHAT ACTUAL EXPECTED, says OUTPUT-PATTERN: assertions that mark the running test as failed.
 is() { [ "$2" = "$3" ] || { echo "    $1: got '$2', want '$3'"; ok=1; }; }
 says() { grep -q -- "$1" "$ROOT/out" || { echo "    output lacks '$1':"; sed 's/^/      /' "$ROOT/out" | tail -5; ok=1; }; }
+# wait_for FILE: waits up to 10 seconds for FILE to appear, and otherwise marks the running test as failed.
+wait_for() {
+  local deadline=$((SECONDS + 10))
+  until [ -e "$1" ]; do
+    [ "$SECONDS" -lt "$deadline" ] || { echo "    $1 did not appear within 10 seconds; output so far:"; sed 's/^/      /' "$ROOT/out" | tail -5; ok=1; return 1; }
+    sleep 0.1
+  done
+}
 
 run() {
   ok=0
@@ -125,7 +138,8 @@ test_e1_interrupted_stage1_is_recorded_and_forge_is_stopped() {
   fresh; plan hang
   driver stage1 > "$ROOT/out" 2>&1 &
   local job=$!
-  until [ -f "$LATEST" ]; do sleep 0.1; done
+  # Past the deadline, stops the driver (the job's child) if it is still running, so that the test ends.
+  wait_for "$LATEST" || { pkill -P "$job"; wait "$job"; return; }
   # The hangup goes to the driver itself, which is the job's child.
   kill -HUP "$(pgrep -P "$job" -f mainnet-deploy.sh)"; wait "$job"; is "exit after a hangup" "$?" 130
   says "interrupted; forge stopped"
@@ -230,6 +244,39 @@ test_two_stage1_runs_at_once_create_one_subscription() {
   is "stage 1 status" "$(record 'd["stage1"]["status"]')" mined
 }
 
-for t in $(declare -F | awk '{print $3}' | grep '^test_'); do run "$t"; done
+# --- the harness itself: each test runs a nested harness on one test, with the nested trees under $ROOT/trees ---
+
+# A driver that stops before forge writes its run file fails the interrupted stage 1 test instead of hanging it.
+test_harness_fails_a_driver_that_stops_before_forge_writes_its_run_file() {
+  ROOT=$(mktemp -d); mkdir "$ROOT/trees"
+  echo 'exit 3' > "$ROOT/exits.sh"
+  TMPDIR=$ROOT/trees timeout 30 "$HERE/run.sh" "$ROOT/exits.sh" test_e1_interrupted_stage1_is_recorded_and_forge_is_stopped > "$ROOT/out" 2>&1
+  is "harness exit" "$?" 1
+  says "FAIL test_e1_interrupted_stage1_is_recorded_and_forge_is_stopped"
+  says "run-latest.json did not appear within 10 seconds"
+  says "0 passed, 1 failed"
+  is "trees left" "$(ls -A "$ROOT/trees")" ""
+}
+
+# Ctrl-C stops the harness and removes the running test's tree.
+test_harness_interrupted_removes_the_running_tests_tree() {
+  ROOT=$(mktemp -d); mkdir "$ROOT/trees"
+  # The driver's PATH puts the fake sleep first, which returns at once, so this driver names the real one.
+  printf 'touch "$STARTED"; exec %q 30\n' "$(command -v sleep)" > "$ROOT/blocks.sh"
+  STARTED=$ROOT/started TMPDIR=$ROOT/trees timeout 30 "$HERE/run.sh" "$ROOT/blocks.sh" test_full_run_records_every_step_and_verifies > "$ROOT/out" 2>&1 &
+  local harness=$!
+  wait_for "$ROOT/started" || { kill "$harness"; wait "$harness"; return; }
+  # timeout passes the INT on to the harness's whole process group, as a terminal does with Ctrl-C.
+  kill -INT "$harness"; wait "$harness"; is "harness exit" "$?" 130
+  is "trees left" "$(ls -A "$ROOT/trees")" ""
+}
+
+# Every test, or only the ones named after DRIVER.
+tests=$(declare -F | awk '{print $3}' | grep '^test_')
+if [ "$#" -gt 1 ]; then
+  for t in "${@:2}"; do grep -qx -- "$t" <<< "$tests" || { echo "no test named $t"; exit 2; }; done
+  tests=${*:2}
+fi
+for t in $tests; do run "$t"; done
 echo "$passed passed, $failed failed"
 [ "$failed" = 0 ]
