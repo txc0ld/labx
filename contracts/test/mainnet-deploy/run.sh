@@ -23,7 +23,7 @@ trap 'exit 130' INT TERM HUP
 # A new tree with the driver, the fakes first on PATH, and a chain where the deployer's next nonce is 18.
 fresh() {
   ROOT=$(mktemp -d)
-  mkdir -p "$ROOT/contracts/script" "$ROOT/bin" "$ROOT/deployments"
+  mkdir -p "$ROOT/contracts/script" "$ROOT/bin" "$ROOT/deployments" "$ROOT/tmp"
   cp "$DRIVER" "$ROOT/contracts/script/mainnet-deploy.sh"
   for tool in cast forge node sleep; do ln -s "$HERE/fake.py" "$ROOT/bin/$tool"; done
   export FAKE_CHAIN=$ROOT/chain.json RECORD=$ROOT/deployments/mainnet.json
@@ -34,11 +34,12 @@ fresh() {
 JSON
 }
 
-# driver COMMAND...: the driver with the fakes first on PATH. drive runs it with its output in $ROOT/out and its exit
-# status in $status; the braces keep bash's own "Killed" notice for a killed driver out of the test output.
+# driver COMMAND...: the driver with the fakes first on PATH and TMPDIR in the tree. drive runs it with its output in
+# $ROOT/out and its exit status in $status; the braces keep bash's own "Killed" notice for a killed driver out of the
+# test output.
 driver() {
-  env PATH="$ROOT/bin:$PATH" RPC_URL=http://fake.invalid DEPLOYER_PRIVATE_KEY=fake SAFE_ADDRESS=$SAFE TERMS_HASH=$TERMS \
-    FUND_TARGET_WEI=0 RECEIPT_TIMEOUT=2 bash "$ROOT/contracts/script/mainnet-deploy.sh" "$@"
+  env PATH="$ROOT/bin:$PATH" TMPDIR="$ROOT/tmp" RPC_URL=http://fake.invalid DEPLOYER_PRIVATE_KEY=fake SAFE_ADDRESS=$SAFE \
+    TERMS_HASH=$TERMS FUND_TARGET_WEI=0 RECEIPT_TIMEOUT=2 bash "$ROOT/contracts/script/mainnet-deploy.sh" "$@"
 }
 drive() {
   { driver "$@" > "$ROOT/out" 2>&1; status=$?; } 2> /dev/null
@@ -91,6 +92,21 @@ test_full_run_records_every_step_and_verifies() {
   drive verify; is "verify exit" "$status" 0
   is "createSubscription broadcasts" "$(sends CreateMainnetSubscription)" 1
   is "subscriptions created" "$(subscriptions)" 1
+}
+
+# forge's verify output goes to a file of the run's own under TMPDIR: named and kept when verify fails, removed when it
+# passes.
+test_verify_keeps_forges_output_in_its_own_file_only_when_it_fails() {
+  stage1_done; plan fail
+  drive stage2; is "stage2" "$status" 1
+  drive verify; is "verify of an unfinished deployment" "$status" 1
+  says "verify() reverted: 4 of 4 stage 2 steps are not mined"
+  local kept; kept=$(ls "$ROOT/tmp")
+  is "verify outputs kept" "$(ls "$ROOT/tmp" | grep -c '^mainnet-verify\.')" 1
+  says "forge's whole output is in $ROOT/tmp/$kept"
+  is "the kept output" "$(cat "$ROOT/tmp/$kept" 2> /dev/null)" "verify() reverted: 4 of 4 stage 2 steps are not mined"
+  drive resume; is "resume, which ends in a passing verify" "$status" 0
+  is "TMPDIR after the passing verify" "$(ls "$ROOT/tmp")" "$kept"
 }
 
 # --- E1: a stage 1 transaction is recorded before anything waits for it ---

@@ -172,7 +172,8 @@ def forge(args):
     target = next(a for a in args if ":" in a).split(":")[1]
     if "--sig" in args:  # verify(): passes once every stage 2 step is mined
         with State() as state:
-            sys.exit(0 if all(s in state["done"] for s in STEPS) else 1)
+            missing = [s for s in STEPS if s not in state["done"]]
+        sys.exit(f"verify() reverted: {len(missing)} of {len(STEPS)} stage 2 steps are not mined" if missing else 0)
     with State() as state:
         mode = state["plan"].pop(0) if state["plan"] else "ok"
         state["sent"].append(f"{target} {mode}")

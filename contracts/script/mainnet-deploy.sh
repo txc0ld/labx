@@ -458,12 +458,15 @@ verify() {
   [ -f "$RECORD" ] || die "no record"
   ! stage1_pending || die "stage 1 has not finished; rerun stage1, which waits for its recorded transaction"
   reconcile_create
-  local raffle block owner pending paused terms codehash
+  local raffle block owner pending paused terms codehash log
   raffle=$(record_get create.address); block=$(record_get create.block)
   stage_env
+  # forge's output goes to a new file of this run's own (mktemp: unique name, mode 0600), kept only when verify fails.
+  log=$(mktemp "${TMPDIR:-/tmp}/mainnet-verify.XXXXXX")
   DEPLOYER_ADDRESS=$(record_get deployer) RAFFLE_ADDRESS=$raffle \
-    forge script "$SCRIPT:DeployMainnet" --sig "verify()" --root contracts --rpc-url "$RPC_URL" > /tmp/mainnet-verify.log 2>&1 \
-    || { tail -20 /tmp/mainnet-verify.log >&2; die "the deployment does not verify; the reason is above"; }
+    forge script "$SCRIPT:DeployMainnet" --sig "verify()" --root contracts --rpc-url "$RPC_URL" > "$log" 2>&1 \
+    || { tail -20 "$log" >&2; die "the deployment does not verify; the reason is above, and forge's whole output is in $log"; }
+  rm -f "$log"
   owner=$(read_chain "the raffle owner" cast call "$raffle" "owner()(address)" --rpc-url "$RPC_URL")
   pending=$(read_chain "the raffle pending owner" cast call "$raffle" "pendingOwner()(address)" --rpc-url "$RPC_URL")
   paused=$(read_chain "the raffle pause flag" cast call "$raffle" "paused()(bool)" --rpc-url "$RPC_URL")
