@@ -4,6 +4,7 @@ import { MemoryStore } from "@/lib/store";
 import type { Store } from "@/lib/points";
 import { processNotifications, type NotificationProcessorSource } from "@/lib/notifications/processor";
 import { deliverNotification, type NotificationEvent } from "@/lib/notifications/delivery";
+import { NotificationRangeTooDenseError } from "@/lib/notifications/events";
 
 const activationHash = `0x${"11".repeat(32)}` as const;
 const finalizedHash = `0x${"22".repeat(32)}` as const;
@@ -663,5 +664,33 @@ describe("notification processor", () => {
     const report = await processNotifications({ store, source: input, sender, ...config, now: 4_000 });
     expect(report.retryNextBlock).toBe("102");
     expect(sender).not.toHaveBeenCalled();
+  });
+
+  it("goes on after a page shortened by a dense range, up to two pages a run, with the same pages in the same order", async () => {
+    const store = new MemoryStore();
+    const input = source();
+    const finalized = { number: 1_000n, hash: finalizedHash, timestamp: 2n };
+    input.finalized = async () => finalized;
+    // The node refuses any range of more than 40 blocks, so every 250-block page is halved three times, to 32 blocks.
+    const reads: string[] = [];
+    input.events = async (fromBlock, toBlock) => {
+      reads.push(`${fromBlock}-${toBlock}`);
+      if (toBlock - fromBlock + 1n > 40n) throw new NotificationRangeTooDenseError();
+      return { events: [], range: { fromBlock, toBlock }, finalized };
+    };
+    await processNotifications({ store, source: input, sender: async () => true, ...config, now: 1_000 });
+    const runs = [];
+    for (const now of [2_000, 3_000]) runs.push(await processNotifications({ store, source: input, sender: async () => true, ...config, now }));
+    expect(runs.map(report => [report.status, report.ingestedPages, report.ingestion.fromBlock, report.ingestion.toBlock, report.ingestionNextBlock])).toEqual([
+      ["ok", 2, "133", "164", "165"],
+      ["ok", 2, "197", "228", "229"]
+    ]);
+    expect(reads).toEqual([
+      "101-350", "101-225", "101-163", "101-132", "133-382", "133-257", "133-195", "133-164",
+      "165-414", "165-289", "165-227", "165-196", "197-446", "197-321", "197-259", "197-228"
+    ]);
+    const prefix = `raffle-notifications:v1:${input.deployment}`;
+    const pages = await Promise.all(["101", "133", "165", "197"].map(async start => JSON.parse((await store.get(`${prefix}:page:${start}`))!).actualEnd));
+    expect(pages).toEqual(["132", "164", "196", "228"]);
   });
 });
