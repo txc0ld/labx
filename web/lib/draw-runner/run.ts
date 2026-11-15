@@ -1,5 +1,6 @@
-import { parseEther, parseGwei, type Address, type Hex } from "viem";
+import { encodeFunctionData, parseEther, parseGwei, type Address, type Hex } from "viem";
 import type { Store } from "../points";
+import { raffleAbi } from "../chain/abi";
 import type { PreparedAction, RaffleSnapshot } from "../chain/types";
 import { assertRunnerCall, nextRunnerAction, SNAPSHOT_BATCH, type RunnerAction, type ScanResult } from "./decide";
 import { errorCategory, within, type ErrorCategory } from "./errors";
@@ -234,7 +235,16 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
         }
         if (quote.maxFeePerGas > MAX_FEE_PER_GAS) { stop("fee-cap", id); break raffles; }
         if (quote.gasLimit > GAS_CAP[action.kind]) {
-          if (action.kind === "snapshot" && batch > 1n) { batch /= 2n; continue; }
+          if (action.kind === "snapshot" && batch > 1n) {
+            // Each smaller batch is quoted on its own until one fits or one lot is left, and only that batch is read,
+            // prepared and checked again before it is sent. A quote that fails ends the halving there.
+            for (batch /= 2n; batch > 1n; batch /= 2n) {
+              const smaller: PreparedAction = { ...prepared, action: { ...action, maxSteps: batch }, data: encodeFunctionData({ abi: raffleAbi, functionName: "snapshot", args: [action.id, batch] }) };
+              const next = await bounded(chain.quote(smaller)).catch(() => null);
+              if (!next || next.gasLimit <= GAS_CAP.snapshot) break;
+            }
+            continue;
+          }
           record(action, null, "gas-cap", null); break;
         }
         // An unaffordable step is left for a later run. Cheaper steps on later raffles still go ahead.

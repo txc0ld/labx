@@ -927,6 +927,43 @@ describe("draw runner cron handler", () => {
     expect(sent.filter(item => item.action === "snapshot")).toHaveLength(3);
     expect(body).toMatchObject({ ok: true, status: "complete" });
   });
+  it("quotes each smaller count batch on its own, then reads, prepares and sends only the batch that fits", async () => {
+    const perLot = 230_000n * 6n / 5n;
+    const quoted: bigint[] = [], calls: string[] = [];
+    const { chain } = fakeChain({ 1: { ...closed(60n) } }, {
+      quote: action => {
+        if (action.kind !== "snapshot") return undefined;
+        quoted.push(action.maxSteps);
+        return { ...cheap, gasLimit: action.maxSteps * perLot };
+      }
+    });
+    const step = (action: RunnerAction) => action.kind === "snapshot" ? `snapshot ${action.maxSteps}` : action.kind;
+    const { read, prepare, sign } = chain;
+    chain.read = id => { calls.push("read"); return read(id); };
+    chain.prepare = action => { calls.push(`prepare ${step(action)}`); return prepare(action); };
+    chain.sign = (call, nonce, quote) => { calls.push(`sign ${step(call.action as RunnerAction)}`); return sign(call, nonce, quote); };
+    const { body } = await call(chain);
+    expect(outcomes(body)).toEqual(["1:snapshot:succeeded:null", "1:snapshot:succeeded:null", "1:snapshot:succeeded:null", "1:requestRandomness:succeeded:null"]);
+    expect(body).toMatchObject({ ok: true, status: "complete", sends: 4 });
+    expect(quoted).toEqual([100n, 50n, 25n, 25n, 25n, 25n]);
+    expect(calls).toEqual([
+      "read", "prepare snapshot 100", "read", "prepare snapshot 25", "sign snapshot 25", "read", "prepare snapshot 25", "sign snapshot 25",
+      "read", "prepare snapshot 25", "sign snapshot 25", "read", "prepare requestRandomness", "sign requestRandomness", "read"
+    ]);
+  });
+  it("runs the full checks on a smaller count batch whose own quote fails, and skips it as before", async () => {
+    const perLot = 230_000n * 6n / 5n;
+    const { chain, sent } = fakeChain({ 1: { ...closed(60n) } }, {
+      quote: action => action.kind !== "snapshot" ? undefined : action.maxSteps === 50n ? revert() : { ...cheap, gasLimit: action.maxSteps * perLot }
+    });
+    const prepare = chain.prepare, prepares: bigint[] = [];
+    chain.prepare = action => { if (action.kind === "snapshot") prepares.push(action.maxSteps); return prepare(action); };
+    const { body } = await call(chain);
+    expect(outcomes(body)).toEqual(["1:snapshot:skipped:EstimateGasRevert"]);
+    expect(body).toMatchObject({ ok: true, status: "complete", sends: 0, nextCursor: "1" });
+    expect(prepares).toEqual([100n, 50n]);
+    expect(sent).toEqual([]);
+  });
 
   it("reports gas-cap when even one lot is over the cap", async () => {
     const { chain, sent } = fakeChain({ 1: closed() }, { quote: action => action.kind === "snapshot" ? { ...cheap, gasLimit: GAS_CAP.snapshot + 1n } : undefined });
