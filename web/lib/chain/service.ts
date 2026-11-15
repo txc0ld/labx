@@ -244,9 +244,10 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
    * P == N, so every earlier nonce is mined and nothing is pending at N; "expired" once 25 blocks have also passed since the
    * record started. "spent": N and every later mined nonce have the receipt's confirmation depth, and nothing is pending.
    * Anything else is "waiting": something is pending, a mined nonce is not yet that deep, or a gap below N (L < N or P < N)
-   * can hold the send in the node's queue until the gap fills.
+   * can hold the send in the node's queue until the gap fills. For "spent", `onSpent` receives the block that depth was
+   * read at: whatever used N was mined at or before it.
    */
-  async function nonceState(account: Address, entry: Readonly<PendingIntent>) {
+  async function nonceState(account: Address, entry: Readonly<PendingIntent>, onSpent?: (block: bigint) => void) {
     const [latest, pendingNonce, block] = await Promise.all([
       client.getTransactionCount({ address: account, blockTag: "latest" }),
       client.getTransactionCount({ address: account, blockTag: "pending" }),
@@ -255,8 +256,11 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     if (pendingNonce < latest) throw new Error("The network returned inconsistent nonces. Check again.");
     if (latest === entry.nonce && pendingNonce === entry.nonce) return block >= BigInt(entry.startedBlock) + UNSENT_CLEAR_BLOCKS ? "expired" : "unsent";
     if (latest <= entry.nonce || pendingNonce > latest) return "waiting";
-    const deep = await client.getTransactionCount({ address: account, blockNumber: block - BigInt(RECEIPT_CONFIRMATIONS - 1) });
-    return deep === latest ? "spent" : "waiting";
+    const pinned = block - BigInt(RECEIPT_CONFIRMATIONS - 1);
+    const deep = await client.getTransactionCount({ address: account, blockNumber: pinned });
+    if (deep !== latest) return "waiting";
+    onSpent?.(pinned);
+    return "spent";
   }
   /** Whether the chain knows the transaction, mined or pending. Read failures other than "not found" are thrown. */
   async function knownTransaction(txHash: Hex) {
@@ -292,13 +296,15 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
   async function settleCheckpoint({ wallet, checkpoint, hash: txHash = null }: Parameters<RaffleService["settleCheckpoint"]>[0]) {
     const session = connected(wallet, manifest.chainId); await wallet.assertCurrent(session);
     const account = session.account;
-    return journal.exclusive(account, async (): Promise<"unsent" | "spent" | "waiting" | "known"> => {
-      if (journal.read(account)) return "waiting";
-      if (txHash !== null && await knownTransaction(txHash)) return "known";
-      if (submitting.has(account.toLowerCase()) || await journal.requestOpen(account)) return "waiting";
-      const state = await nonceState(account, { ...checkpoint, hash: null });
-      if (state === "spent" && journal.readCleared(account)?.nonce === checkpoint.nonce) journal.writeCleared(account, null);
-      return state === "expired" ? "unsent" : state;
+    return journal.exclusive(account, async (): ReturnType<RaffleService["settleCheckpoint"]> => {
+      if (journal.read(account)) return { kind: "waiting" };
+      if (txHash !== null && await knownTransaction(txHash)) return { kind: "known" };
+      if (submitting.has(account.toLowerCase()) || await journal.requestOpen(account)) return { kind: "waiting" };
+      let spentBy = 0n;
+      const state = await nonceState(account, { ...checkpoint, hash: null }, block => { spentBy = block; });
+      if (state !== "spent") return { kind: state === "expired" ? "unsent" : state };
+      if (journal.readCleared(account)?.nonce === checkpoint.nonce) journal.writeCleared(account, null);
+      return { kind: "spent", block: spentBy };
     });
   }
   async function findCreation({ account, checkpoint }: Parameters<RaffleService["findCreation"]>[0]) {

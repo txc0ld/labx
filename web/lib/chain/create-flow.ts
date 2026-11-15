@@ -8,7 +8,10 @@ import type { CanonicalReceipt, DraftInput, RaffleSnapshot, SubmissionCheckpoint
 type Step = "createDraft" | "approvePrize" | "escrow";
 type Pending = { step: Step; hash: Hex | null; checkpoint?: SubmissionCheckpoint };
 type Failure = { step: Step; hash: Hex; nonce: number; blockNumber: string };
-/** confirmedBlock is the block of the newest step this Create confirmed. Create acts only on reads at or after it. */
+/**
+ * confirmedBlock is the block of the newest step this Create confirmed, or the block by which a lost custody step's nonce
+ * was mined. Create acts only on reads at or after it.
+ */
 export type CreateRecord =
   | { kind: "preparing"; data: Hex; requestIdentity: Hex | null }
   | { kind: "draft"; data: Hex; creationHash: Hex | null; id: string | null; pending: Pending | null; lastFailure?: Failure; confirmedBlock?: string };
@@ -301,13 +304,15 @@ export async function finishCreate({ service, wallet, draft, record, save, asser
   if (lost?.checkpoint && !await service.pending({ wallet })) {
     const state = await service.settleCheckpoint({ wallet, checkpoint: lost.checkpoint, hash: lost.hash });
     await check();
-    if (state === "waiting") throw new Error("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
-    if (state !== "known") {
-      const found = state === "spent" && lost.step === "createDraft" ? await service.findCreation({ account: session.account, checkpoint: lost.checkpoint }) : null;
+    if (state.kind === "waiting") throw new Error("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
+    if (state.kind !== "known") {
+      const found = state.kind === "spent" && lost.step === "createDraft" ? await service.findCreation({ account: session.account, checkpoint: lost.checkpoint }) : null;
       await check();
+      // Whatever used a lost custody step's nonce was mined by the block the service proved it spent at, so reads start there.
+      const floor = state.kind === "spent" && lost.step !== "createDraft" && BigInt(current.confirmedBlock ?? 0) < state.block ? { confirmedBlock: state.block.toString() } : {};
       // A found draft continues from its receipt. Otherwise nothing of this step can land any more, or nothing is at its nonce
       // yet and the next send uses that nonce, so the steps below send only what the chain still needs.
-      persist({ ...current, pending: found ? { ...lost, hash: found } : null });
+      persist({ ...current, pending: found ? { ...lost, hash: found } : null, ...floor });
     }
   }
   let snapshot: RaffleSnapshot;
