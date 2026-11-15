@@ -135,7 +135,7 @@ run("draw runner on a local chain", () => {
   let first: Awaited<ReturnType<typeof listed>>;
   const measured: string[] = [];
   /** Runs the runner once with a close that stays pending, then calls `then` with its record and a second run at higher fees. */
-  async function stuckClose(then: (saved: { nonce: number; hash: Hex }, rerun: () => ReturnType<typeof runDraw>, store: MemoryStore) => Promise<void>) {
+  async function stuckClose(then: (saved: { nonce: number; sends: { hash: Hex }[] }, rerun: () => ReturnType<typeof runDraw>, store: MemoryStore) => Promise<void>) {
     await isolated(async () => {
       const raffle = await listed(500n, 1); await chain.warp(raffle.salesEnd);
       const drawChain = createDrawChain({ client: chain.client, manifest: chain.manifest, account: privateKeyToAccount(anvilKey(5)) });
@@ -159,9 +159,9 @@ run("draw runner on a local chain", () => {
     await stuckClose(async (saved, rerun, store) => {
       expect(await rerun()).toMatchObject({ sends: 1 });
       const replacement = JSON.parse((await store.get("draw-runner:last-send"))!);
-      expect(replacement).toMatchObject({ nonce: saved.nonce, maxFeePerGas: parseGwei("20").toString() });
-      expect(replacement.hash).not.toBe(saved.hash);
-      const sent = await chain.client.getTransaction({ hash: replacement.hash });
+      expect(replacement).toMatchObject({ nonce: saved.nonce, sends: [saved.sends[0], { maxFeePerGas: parseGwei("20").toString() }] });
+      expect(replacement.sends[1].hash).not.toBe(saved.sends[0].hash);
+      const sent = await chain.client.getTransaction({ hash: replacement.sends[1].hash });
       expect(sent.nonce).toBe(saved.nonce);
       expect(decodeFunctionData({ abi: raffleAbi, data: sent.input }).functionName).toBe("close");
     });

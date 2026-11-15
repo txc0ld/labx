@@ -140,12 +140,14 @@ export function createDrawChain({ client, manifest, account }: { client: PublicC
         throw error;
       }
     },
-    async send(prepared, nonce, quote, timeoutMs) {
+    async sign(prepared, nonce, quote) {
       const serializedTransaction = await account.signTransaction({
         type: "eip1559", chainId: manifest.chainId, to: prepared.to, data: prepared.data, value: 0n, nonce,
         gas: quote.gasLimit, maxFeePerGas: quote.maxFeePerGas, maxPriorityFeePerGas: quote.maxPriorityFeePerGas
       });
-      const hash = keccak256(serializedTransaction);
+      return { hash: keccak256(serializedTransaction), serializedTransaction };
+    },
+    async broadcast({ hash, serializedTransaction }, timeoutMs) {
       try {
         await within(client.sendRawTransaction({ serializedTransaction }), timeoutMs);
         return { kind: "sent", hash };
