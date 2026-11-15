@@ -247,9 +247,10 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
       stop("interrupted", id + 1n); break;
     }
   }
+  // A failed write keeps an earlier stop's status, which is the only trace of a fee-cap or pending-transaction stop.
   try {
     await within(Promise.all([store.set(CURSOR_KEY, nextCursor.toString()), store.set(LOW_WATER_KEY, `${markPrefix}${scan.lowWater}`)]), CURSOR_WRITE_MS);
-  } catch { report.status = "interrupted"; }
+  } catch { if (HEALTHY.has(report.status)) report.status = "interrupted"; }
   // A run that hit its deadline without finishing a single check has stalled, so it is not ok.
   report.ok = HEALTHY.has(report.status) && (report.status !== "deadline" || progressed)
     && report.items.every(item => item.outcome === "succeeded" || (item.outcome === "skipped" && (item.error === null || item.error === "EstimateGasRevert")));
