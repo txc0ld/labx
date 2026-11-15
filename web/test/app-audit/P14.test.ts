@@ -1,10 +1,10 @@
 /**
- * P14 regression: the seller's raffle page reads "Sales and payouts" again only when the raffle shows a new financial event.
- * The list (SellerActivity.tsx) reads the raffle's purchases, refunds, proceeds and fee claims back from the latest block, up
- * to ten 2,000-block windows per load. The page reloaded it with every new raffle snapshot, keyed on the snapshot's block hash,
- * so each Refresh, confirmed step and applied background read repeated the scan (about 49 requests for a raffle whose last sale
- * is 20,000 blocks back) to show the same rows, and reset Load more. Every listed event changes the raffle's lot count,
- * principal escrow or fee escrow.
+ * P14 follow-up: the seller's raffle page reads "Sales and payouts" again at each raffle refresh. P14 (45d4abc) keyed the list
+ * (SellerActivity.tsx) on the raffle's lot count and both escrows, to skip the rescan at new blocks without a financial event.
+ * The page's Refresh then left the list as it was, and the list's pages stayed pinned to the block its first page was read at:
+ * after a reorg replaced that block, Load more kept failing with "Chain state changed. Refresh before continuing."; a list read
+ * answered by a node one block behind kept missing a purchase the page already counted; and Load more after a Refresh still read
+ * the raffle at the old block, whose state a node without full history no longer serves.
  *
  * The seller page (RaffleWorkspace in seller mode, with the props LiveSellerRaffle passes) renders in a React root over the
  * fake DOM, with the real raffle service and wallet session. The RPC and the wallet are fakes.
@@ -26,17 +26,33 @@ const LABX: Address = "0x6666666666666666666666666666666666666666";
 const USDC: Address = "0x7777777777777777777777777777777777777777";
 const NFT: Address = "0x8888888888888888888888888888888888888888";
 const SELLER: Address = "0x4444444444444444444444444444444444444444";
+const BUYER: Address = "0x5555555555555555555555555555555555555555";
 const CODE: Hex = "0x6080604052";
 const ID = 7n;
 const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, version: 3, address: LABX, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
 const PURCHASED = toEventSelector(raffleAbi.find(item => item.type === "event" && item.name === "PackPurchased")!);
-const blockHash = (number: bigint) => keccak256(toBytes(`block ${number}`));
 const blockTime = (number: bigint) => 1_800_000_000n + number * 12n;
 
 /** Raffle 7, sales closed and waiting for its entries to be counted, with one 25 USDC membership per purchase. */
-function chain() {
-  const state = { head: 1_000n, purchases: [{ block: 900n, buyer: "0x5555555555555555555555555555555555555555" as Address }], activityReads: [] as string[] };
+function chain(head: bigint, purchases: bigint[]) {
+  const state = {
+    head,
+    purchases: purchases.map(block => ({ block, buyer: BUYER })),
+    /** A reorg replaced every block from this one on. */
+    forkFrom: null as bigint | null,
+    /** The first "latest" block read after the raffle is read at this block comes from a node one block behind. */
+    lagAfter: null as bigint | null,
+    lagging: false,
+    /** How many blocks back from the head the node serves state; null serves all of it. */
+    stateBlocks: null as bigint | null,
+    activityReads: [] as string[]
+  };
+  const blockHash = (number: bigint) => keccak256(toBytes(state.forkFrom !== null && number >= state.forkFrom ? `fork block ${number}` : `block ${number}`));
   const sold = () => BigInt(state.purchases.length);
+  const blockOf = (block: unknown) => block === "latest" ? state.head : BigInt(block as Hex);
+  function servesState(block: unknown) {
+    if (state.stateBlocks !== null && blockOf(block) + state.stateBlocks <= state.head) throw new Error("missing trie node");
+  }
   function raffleRead(functionName: string): unknown {
     switch (functionName) {
       case "contractVersion": return 3n;
@@ -62,9 +78,14 @@ function chain() {
       default: throw new Error(`Unexpected read ${functionName}`);
     }
   }
-  function call(to: Address, data: Hex): Hex {
+  function call(to: Address, data: Hex, block: Hex): Hex {
+    servesState(block);
     if (to === LABX) {
       const { functionName } = decodeFunctionData({ abi: raffleAbi, data });
+      if (functionName === "getRaffle" && state.lagAfter !== null && blockOf(block) === state.lagAfter) {
+        state.lagAfter = null;
+        state.lagging = true;
+      }
       return encodeFunctionResult({ abi: raffleAbi, functionName, result: raffleRead(functionName) } as never);
     }
     if (to === USDC) {
@@ -82,14 +103,20 @@ function chain() {
     const args = (params ?? []) as readonly unknown[];
     switch (method) {
       case "eth_chainId": return numberToHex(31337);
-      case "eth_getCode": return CODE;
+      case "eth_getCode":
+        servesState(args[1]);
+        return CODE;
       case "eth_getBlockByNumber": {
-        const number = args[0] === "latest" ? state.head : BigInt(args[0] as Hex);
+        let number = args[0] === "latest" ? state.head : BigInt(args[0] as Hex);
+        if (args[0] === "latest" && state.lagging) {
+          state.lagging = false;
+          number -= 1n;
+        }
         return { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
       }
       case "eth_call": {
         const { to, data } = args[0] as { to: Address; data: Hex };
-        return call(to, data);
+        return call(to, data, args[1] as Hex);
       }
       case "eth_getLogs": {
         const { fromBlock, toBlock, topics } = args[0] as { fromBlock: Hex; toBlock: Hex; topics: readonly [readonly Hex[], Hex] };
@@ -115,8 +142,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-/** The seller's page for raffle 7, open in the seller's wallet. */
-async function sellerPage(client: ReturnType<typeof chain>["client"]) {
+/** The seller's page for raffle 7 at block `head`, open in the seller's wallet. */
+async function sellerPage(client: ReturnType<typeof chain>["client"], head: bigint) {
   const { container } = installFakeDom();
   const provider: WalletProvider = { async request({ method }) {
     if (method === "eth_accounts" || method === "eth_requestAccounts") return [SELLER];
@@ -132,49 +159,85 @@ async function sellerPage(client: ReturnType<typeof chain>["client"]) {
   const root = createRoot(container as unknown as Element);
   unmount.push(() => act(async () => { root.unmount(); }));
   const text = () => container.textContent;
+  /** The Sales and payouts section's text. */
+  const sales = () => text().slice(text().indexOf("Sales and payouts"), text().indexOf("Contract and review details"));
   async function until(ready: () => boolean) {
     for (let attempt = 0; attempt < 500 && !ready(); attempt++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     if (!ready()) throw new Error(`The page did not settle: ${text()}`);
     // Lets a list reload that this render starts read its first window.
     for (let tick = 0; tick < 20; tick++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   }
-  const settled = (block: bigint) => () => text().includes(`State block${block}`) && text().includes("Sales and payouts0x") && !text().includes("Updating");
+  const settled = (block: bigint) => () => text().includes(`State block${block}`) && !sales().includes("Loading") && !text().includes("Updating");
   await act(async () => {
     root.render(createElement(RaffleWorkspace, {
       mode: "seller", browser, id: ID, termsHash: PUBLISHED_TERMS_HASH, availableActions,
       saveCommitment: async () => { throw new Error("Unexpected commitment save"); }, recoverCommitment: async () => { throw new Error("Unexpected commitment recovery"); }
     }));
   });
-  await until(settled(1_000n));
+  await until(settled(head));
   return {
-    text,
+    sales,
     async refresh(block: bigint) {
       await act(async () => { click(container, "Refresh"); });
       await until(settled(block));
+    },
+    async loadMore() {
+      await act(async () => { click(container, "Load more"); });
+      await until(() => !sales().includes("Loading"));
     }
   };
 }
 
-const FIRST_SALE = "Sales and payouts0x5555…5555 bought 1 membership25.00 USDC + 2.50 USDC processing feeDetailsBlock 900";
+/** A purchase's row: who bought, what they paid, then its block and transaction under Details. */
+const sale = (block: bigint) => `0x5555…5555 bought 1 membership25.00 USDC + 2.50 USDC processing feeDetailsBlock ${block}${keccak256(toBytes(`purchase ${block}`))}`;
+const FAILED = "Couldn’t load all sales and payouts";
 
 describe("P14 Sales and payouts on the seller's raffle page", () => {
-  it("is read again when a purchase changes the raffle, not at every new block", async () => {
-    const { client, state } = chain();
-    const page = await sellerPage(client);
-    expect(state.activityReads).toEqual(["1-1000"]);
-    expect(page.text()).toContain(FIRST_SALE);
+  it("is read again from the new head on Refresh after a reorg replaced the block its pages were pinned to", async () => {
+    const { client, state } = chain(30_000n, [20_000n, 29_500n]);
+    const page = await sellerPage(client, 30_000n);
+    expect(state.activityReads).toEqual(["28001-30000"]);
+    expect(page.sales()).toBe(`Sales and payouts${sale(29_500n)}Load more`);
 
-    // A new block with no financial event.
-    state.head = 1_001n;
-    await page.refresh(1_001n);
-    expect(state.activityReads).toEqual(["1-1000"]);
-    expect(page.text()).toContain(FIRST_SALE);
+    state.forkFrom = 30_000n;
+    state.head = 30_001n;
+    await page.loadMore();
+    expect(page.sales()).toBe(`Sales and payouts${FAILED}Chain state changed. Refresh before continuing.Try again${sale(29_500n)}`);
 
-    // Control: a purchase in the next block adds a lot and raises both escrows.
-    state.purchases.push({ block: 1_002n, buyer: "0x9999999999999999999999999999999999999999" });
+    await page.refresh(30_001n);
+    expect(state.activityReads).toEqual(["28001-30000", "28002-30001"]);
+    expect(page.sales()).toBe(`Sales and payouts${sale(29_500n)}Load more`);
+  });
+
+  it("is read again on Refresh after its own read came from a node one block behind the page", async () => {
+    const { client, state } = chain(1_000n, [900n]);
+    const page = await sellerPage(client, 1_000n);
+    expect(state.activityReads).toEqual(["1-1000"]);
+
+    // A purchase lands in block 1,002. The page reads the raffle there; the list's next read comes from a node at 1,001.
+    state.purchases.push({ block: 1_002n, buyer: BUYER });
     state.head = 1_002n;
+    state.lagAfter = 1_002n;
     await page.refresh(1_002n);
-    expect(state.activityReads).toEqual(["1-1000", "1-1002"]);
-    expect(page.text()).toContain("Sales and payouts0x9999…9999 bought 1 membership25.00 USDC + 2.50 USDC processing feeDetailsBlock 1002");
+    expect(state.activityReads).toEqual(["1-1000", "1-1001"]);
+    expect(page.sales()).toBe(`Sales and payouts${sale(900n)}`);
+
+    state.head = 1_003n;
+    await page.refresh(1_003n);
+    expect(state.activityReads).toEqual(["1-1000", "1-1001", "1-1003"]);
+    expect(page.sales()).toBe(`Sales and payouts${sale(1_002n)}${sale(900n)}`);
+  });
+
+  it("loads more after a Refresh from a node that keeps the last 128 blocks of state", async () => {
+    const { client, state } = chain(30_000n, [20_000n, 29_500n]);
+    state.stateBlocks = 128n;
+    const page = await sellerPage(client, 30_000n);
+    expect(state.activityReads).toEqual(["28001-30000"]);
+
+    state.head = 30_200n;
+    await page.refresh(30_200n);
+    await page.loadMore();
+    expect(state.activityReads).toEqual(["28001-30000", "28201-30200", "26201-28200", "24201-26200", "22201-24200", "20201-22200", "18201-20200"]);
+    expect(page.sales()).toBe(`Sales and payouts${sale(29_500n)}${sale(20_000n)}Load more`);
   });
 });
