@@ -154,8 +154,9 @@ test_e1_interrupted_stage1_is_recorded_and_forge_is_stopped() {
   fresh; plan hang
   driver stage1 > "$ROOT/out" 2>&1 &
   local job=$!
-  # Past the deadline, stops the driver (the job's child) if it is still running, so that the test ends.
-  wait_for "$LATEST" || { pkill -P "$job"; wait "$job"; return; }
+  # Past the deadline, stops this test's driver (the job's child) if it is still running, so that the test ends. Its
+  # path in the pattern keeps pkill off other processes if the job has exited and its PID has been reused.
+  wait_for "$LATEST" || { pkill -P "$job" -f "$ROOT/contracts/script/mainnet-deploy.sh"; wait "$job"; return; }
   # The hangup goes to the driver itself, which is the job's child.
   kill -HUP "$(pgrep -P "$job" -f mainnet-deploy.sh)"; wait "$job"; is "exit after a hangup" "$?" 130
   says "interrupted; forge stopped"
@@ -281,7 +282,8 @@ test_harness_interrupted_removes_the_running_tests_tree() {
   printf 'touch "$STARTED"; exec %q 30\n' "$(command -v sleep)" > "$ROOT/blocks.sh"
   STARTED=$ROOT/started TMPDIR=$ROOT/trees timeout 30 "$HERE/run.sh" "$ROOT/blocks.sh" test_full_run_records_every_step_and_verifies > "$ROOT/out" 2>&1 &
   local harness=$!
-  wait_for "$ROOT/started" || { kill "$harness"; wait "$harness"; return; }
+  # A nested harness that never starts its driver is left to timeout, not killed by a PID that may have been reused.
+  wait_for "$ROOT/started" || { wait "$harness"; return; }
   # timeout passes the INT on to the harness's whole process group, as a terminal does with Ctrl-C.
   kill -INT "$harness"; wait "$harness"; is "harness exit" "$?" 130
   is "trees left" "$(ls -A "$ROOT/trees")" ""
