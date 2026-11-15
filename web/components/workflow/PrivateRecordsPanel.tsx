@@ -50,6 +50,9 @@ export function PrivateRecordsPanel({ browser, email, readRecords, deliverReceip
 }) {
   const wallet = useWalletSnapshot(browser.wallet);
   const [state, setState] = useState<RecordsState>({ kind: "loading-history" });
+  // A changed wallet session drops the earlier account's purchases and receipts in this render, before the effect below reads again.
+  const [owner, setOwner] = useState(wallet);
+  if (owner !== wallet) { setOwner(wallet); setState({ kind: "loading-history" }); }
   const [delivery, setDelivery] = useState<Record<string, "sending" | "delivered" | "error">>({});
   const [deliveryError, setDeliveryError] = useState("");
   const [continuation, setContinuation] = useState<HistoryContinuation | null>(null);

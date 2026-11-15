@@ -27,6 +27,9 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 export function AccountHistory({ browser, loading = false }: { browser: BrowserService; loading?: boolean }) {
   const wallet = useWalletSnapshot(browser.wallet);
   const [state, setState] = useState<HistoryState>({ kind: "idle" });
+  // A changed wallet session drops the earlier account's history in this render, before the effect below reads again.
+  const [owner, setOwner] = useState(wallet);
+  if (owner !== wallet) { setOwner(wallet); setState({ kind: "idle" }); }
   const request = useRef(0);
 
   async function load(from: HistoryContinuation | null = null) {

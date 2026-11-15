@@ -33,6 +33,9 @@ export function SellerDashboard({ browser, draftForm, revision = 0, loading = fa
 }) {
   const wallet = useWalletSnapshot(browser.wallet);
   const [state, setState] = useState<SellerState>({ kind: "idle" });
+  // A changed wallet session drops the earlier account's raffles and revenue in this render, before the effect below reads again.
+  const [owner, setOwner] = useState(wallet);
+  if (owner !== wallet) { setOwner(wallet); setState({ kind: "idle" }); }
   // null until the seller opens or closes Create; until then it opens by itself for a seller with no raffles.
   const [createToggled, setCreateToggled] = useState<boolean | null>(null);
   // The draft form, with its wallet NFT gallery, loads the first time Create opens and then stays, so closing keeps the seller's entries.
