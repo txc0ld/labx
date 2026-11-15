@@ -216,6 +216,16 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
       : confirmation;
     return put({ id, account, kind: "terminal", submitted: canonical.receipt, confirmation: canonical });
   }
+  // releaseApprovals reads every row after each receipt a load confirms, so each receipt's calldata is decoded only once.
+  const receiptRoles = new WeakMap<SubmittedAction, "approval" | "purchase" | null>();
+  function receiptRole(submitted: SubmittedAction) {
+    let role = receiptRoles.get(submitted);
+    if (role === undefined) {
+      role = isUsdcApproval(service, submitted) ? "approval" : transactionMeaning(service, submitted)?.purchase ? "purchase" : null;
+      receiptRoles.set(submitted, role);
+    }
+    return role;
+  }
   /**
    * An exact USDC approval's saved checkpoint matters only until its purchase: once a purchase with a higher nonce has a
    * canonical receipt, the allowance is on chain and the purchase keeps its own receipt. A load that could not read every
@@ -225,10 +235,10 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
    */
   async function releaseApprovals(account: Address) {
     const rows = getSnapshot(account), overflow = rows.some(item => item.kind === "overflow");
-    const purchased = Math.max(-1, ...rows.flatMap(item => item.kind === "terminal" && item.confirmation.receipt.status === "success" && transactionMeaning(service, item.submitted)?.purchase ? [item.confirmation.receipt.nonce] : []));
+    const purchased = Math.max(-1, ...rows.flatMap(item => item.kind === "terminal" && item.confirmation.receipt.status === "success" && receiptRole(item.submitted) === "purchase" ? [item.confirmation.receipt.nonce] : []));
     let released = false;
     for (const item of rows) {
-      if (item.kind !== "terminal" || !isUsdcApproval(service, item.submitted) || !overflow && item.confirmation.receipt.nonce >= purchased) continue;
+      if (item.kind !== "terminal" || receiptRole(item.submitted) !== "approval" || !overflow && item.confirmation.receipt.nonce >= purchased) continue;
       const key = checkpointKey(account, item.id), hash = item.submitted.hash.toLowerCase();
       if (storage().getItem(key)?.toLowerCase() !== hash) continue;
       await service.acknowledgeOutcome({ receipt: item.confirmation.receipt, acknowledge() {
