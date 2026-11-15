@@ -12,9 +12,13 @@ export const BUYER: Address = "0x0dae6E01A88826b4E77d717d9639B64F749C0152";
 const CONTRACT: Address = "0x8b0332D0ca48908e174F42eA1b3123e63f3F4327";
 const USDC: Address = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
 const CODE = "0x6001";
-/** The buyer's purchase, sent at nonce 7 and saved in the pending journal, and the wallet's cancel of it at the same nonce. */
+/**
+ * The buyer's purchase, sent at nonce 7 and saved in the pending journal, the wallet's cancel of it at the same nonce, and
+ * the wallet's speed-up of the same purchase at that nonce.
+ */
 export const SENT = keccak256(toBytes("replaceable purchase"));
 export const CANCEL = keccak256(toBytes("replaceable purchase cancel"));
+export const SPEED_UP = keccak256(toBytes("replaceable purchase speed-up"));
 export const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 11155111, version: 3, address: CONTRACT, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
 const PURCHASE = encodeFunctionData({ abi: raffleAbi, functionName: "buyPack", args: [1n, 0, 1, PUBLISHED_TERMS_HASH] });
 const blockHash = (number: bigint): Hex => `0x${number.toString(16).padStart(64, "0")}`;
@@ -28,11 +32,11 @@ type Sent = { hash: Hex; from: Address; nonce: number; to: Address; input: Hex; 
  * Every tab of the browser shares the journal and the checkpoint storage.
  */
 export function replaceableSend() {
-  const state = { block: 100n, sent: new Map<Hex, Sent>(), pool: new Set<Hex>(), mined: new Map<Hex, bigint>() };
+  const state = { block: 100n, sent: new Map<Hex, Sent>(), pool: new Set<Hex>(), mined: new Map<Hex, bigint>(), lagging: new Set<Hex>() };
   const latestNonce = (at: bigint) => 7 + [...state.mined.values()].filter(block => block <= at).length;
   function transaction(hash: Hex) {
     const sent = state.sent.get(hash), block = state.mined.get(hash);
-    if (!sent || block === undefined && !state.pool.has(hash)) throw new TransactionNotFoundError({ hash });
+    if (state.lagging.delete(hash) || !sent || block === undefined && !state.pool.has(hash)) throw new TransactionNotFoundError({ hash });
     return { ...sent, blockNumber: block ?? null, blockHash: block === undefined ? null : blockHash(block) };
   }
   function receipt(hash: Hex) {
@@ -58,7 +62,12 @@ export function replaceableSend() {
     },
     async getTransaction({ hash }: { hash: Hex }) { return transaction(hash); },
     async getTransactionReceipt({ hash }: { hash: Hex }) { return receipt(hash); },
-    async waitForTransactionReceipt({ hash }: { hash: Hex }) { throw new WaitForTransactionReceiptTimeoutError({ hash }); }
+    // Resolves once the hash has its second confirmation; otherwise the watch ends pending, as after its one minute.
+    async waitForTransactionReceipt({ hash }: { hash: Hex }) {
+      const block = state.mined.get(hash);
+      if (block === undefined || state.block <= block) throw new WaitForTransactionReceiptTimeoutError({ hash });
+      return receipt(hash);
+    }
   } as unknown as PublicClient;
 
   state.sent.set(SENT, { hash: SENT, from: BUYER, nonce: 7, to: CONTRACT, input: PURCHASE, value: 0n });
@@ -81,6 +90,26 @@ export function replaceableSend() {
       state.sent.set(CANCEL, { hash: CANCEL, from: BUYER, nonce: 7, to: BUYER, input: "0x", value: 0n });
       state.mined.set(CANCEL, ++state.block);
       state.block++;
-    }
+    },
+    /** LABx's node evicts SENT, and `blocks` blocks pass with nothing at nonce 7. */
+    drop(blocks: bigint) {
+      state.pool.delete(SENT);
+      state.block += blocks;
+    },
+    /** The wallet's speed-up of the same purchase takes nonce 7 and gets a second confirmation. */
+    speedUp() {
+      state.pool.delete(SENT);
+      state.sent.set(SPEED_UP, { hash: SPEED_UP, from: BUYER, nonce: 7, to: CONTRACT, input: PURCHASE, value: 0n });
+      state.mined.set(SPEED_UP, ++state.block);
+      state.block++;
+    },
+    /** SENT itself is mined at nonce 7 and gets a second confirmation. */
+    mine() {
+      state.pool.delete(SENT);
+      state.mined.set(SENT, ++state.block);
+      state.block++;
+    },
+    /** The next read of SENT reaches a node behind the others, which does not know it yet. */
+    lagOnce() { state.lagging.add(SENT); }
   };
 }

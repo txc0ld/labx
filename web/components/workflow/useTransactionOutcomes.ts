@@ -57,7 +57,7 @@ function ownCheckFailed(outcomes: readonly TransactionOutcome[], hash: Hex) {
  * leaves the decision to the person.
  * onSettled reports that the journal no longer holds the hash, with true when a nonce read in this tab cleared its record:
  * this check's own, or a person's check from the recovery panel. When something else cleared the record,
- * owner.settleUnfinished first drops the rows of a hash that can no longer be mined.
+ * owner.settleUnfinished first drops the rows of a hash that can no longer be mined, which also reports true.
  * onChecking reports a read that found the send pending inside the three minutes, after failed reads asked for attention.
  * The three minutes count from `started`, when the wallet session first checked the hash.
  */

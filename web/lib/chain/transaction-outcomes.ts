@@ -44,7 +44,7 @@ export function sameSubmittedIntent(left: SubmittedAction, right: SubmittedActio
 function outcomeHash(outcome: TransactionOutcome): Hex | null {
   return "submitted" in outcome ? outcome.submitted?.hash ?? null : "hash" in outcome ? outcome.hash : null;
 }
-type OutcomeService = Pick<RaffleService, "manifest" | "submit" | "resume" | "confirm" | "inspectOutcome" | "pending" | "settlePending" | "settleCheckpoint" | "captureOutcomeLineage" | "retainOutcome" | "acknowledgeOutcome">;
+type OutcomeService = Pick<RaffleService, "manifest" | "submit" | "resume" | "confirm" | "inspectOutcome" | "pending" | "settlePending" | "hashReplaced" | "captureOutcomeLineage" | "retainOutcome" | "acknowledgeOutcome">;
 export function createTransactionOutcomes(service: OutcomeService, storage: () => OutcomeStorage = () => window.localStorage) {
   const prefix = `labx:outcome:v1:${service.manifest.chainId}:${service.manifest.address.toLowerCase()}:${service.manifest.runtimeCodeHash.toLowerCase()}:`;
   const listeners = new Set<() => void>();
@@ -64,8 +64,8 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
   const unfinishedChecks = new Map<string, Promise<void>>();
   // How many sends stopped because an earlier cleared request may have landed, so pages showing it can re-read the chain.
   const earlierSends = new Map<string, number>();
-  // Hashes whose pending record a nonce read in this tab cleared, and how many sends of each account the chain showed
-  // replaced or dropped, that way or as an unfinished outcome, so pages showing it say so and re-read the chain.
+  // Hashes whose pending record or unfinished outcome a nonce read in this tab cleared, and how many sends of each account
+  // the chain showed replaced or dropped that way, so pages showing it say so and re-read the chain.
   const clearedHashes = new Set<string>();
   const replacedSends = new Map<string, number>();
   let sequence = 0;
@@ -511,8 +511,9 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
   /**
    * Settles unfinished outcomes whose pending record is already gone, as after Create's own watch or another tab cleared
    * it. A hash this tab saw at a nonce, which the chain no longer knows while that nonce is mined two blocks deep, can never
-   * be mined, so its rows and checkpoints go as when settlePending clears its record. Nothing is read while the account
-   * has a pending record, and a hash without a nonce seen here, such as one only read from storage, stays.
+   * be mined, so its rows and checkpoints go as when settlePending clears its record, and it counts as replaced. Nothing is
+   * read while the account has a pending record, and a hash without a nonce seen here, such as one only read from storage,
+   * stays. It only reads the chain, so a cleared-send marker another tab left at that nonce still stops the next send.
    */
   function settleUnfinished(account: Address, wallet: WalletSessionPort) {
     const key = accountKey(account), existing = unfinishedChecks.get(key);
@@ -528,10 +529,11 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
       if (!unfinished.size || await service.pending({ wallet })) return;
       for (const [lower, { hash, sent }] of unfinished) {
         // The chain decides from the nonce and the hash alone; the starting block only separates two "unsent" answers.
-        const state = await service.settleCheckpoint({ wallet, hash, checkpoint: { id: lower, intentHash: transactionIntent(sent), nonce: sent.nonce, startedBlock: "0" } });
+        const replaced = await service.hashReplaced({ wallet, hash, checkpoint: { id: lower, intentHash: transactionIntent(sent), nonce: sent.nonce, startedBlock: "0" } });
         const current = wallet.getSnapshot();
-        if (state !== "spent" || current.kind !== "connected" || current.revision !== session.revision || !sameAddress(current.account, account)) continue;
+        if (!replaced || current.kind !== "connected" || current.revision !== session.revision || !sameAddress(current.account, account)) continue;
         retire(account, lower);
+        clearedHashes.add(checkpointKey(account, lower));
         countReplaced(account);
       }
     })().catch(() => { /* Unreadable nonces keep the rows; the next check or rescan reads them again. */ });

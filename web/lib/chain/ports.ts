@@ -65,6 +65,12 @@ export interface RaffleService {
   pending(input: { wallet: WalletSessionPort; expectedIntent?: Hex }): Promise<OutcomeJournal | null>;
   resume(input: { hash: Hex; wallet: WalletSessionPort; expectedJournal?: OutcomeJournal; beforeJournalUpdate?: (input: { transaction: SubmittedAction; nonce: number; pending: OutcomeJournal }) => void }): Promise<SubmittedAction | null>;
   /**
+   * Whether `hash`, sent at `checkpoint`'s nonce, can no longer be mined: the chain does not know it, and that nonce is mined
+   * two blocks deep with nothing pending. The hash is read again after the nonces, so a node behind the one that answered
+   * them cannot make a mined hash look replaced. It only reads the chain: the journal and the cleared-send marker stay.
+   */
+  hashReplaced(input: { wallet: WalletSessionPort; checkpoint: SubmissionCheckpoint; hash: Hex }): Promise<boolean>;
+  /**
    * Reads the chain for `expected`, the pending record, and clears exactly that record when the chain shows its send can no
    * longer be mined. A record with a saved hash is read this way only once the chain no longer knows that hash. continueUnsent
    * also clears a record without a hash when nothing is at its nonce. beforeJournalClear runs under the journal lock just

@@ -57,7 +57,7 @@ function buyerSide() {
     acknowledgeOutcome: vi.fn(async (input: Parameters<RaffleService["acknowledgeOutcome"]>[0]) => { input.acknowledge(); }),
     pending: vi.fn(async (): ReturnType<RaffleService["pending"]> => null),
     settlePending: vi.fn(async (): ReturnType<RaffleService["settlePending"]> => ({ kind: "changed" })),
-    settleCheckpoint: vi.fn(async (): ReturnType<RaffleService["settleCheckpoint"]> => "waiting"),
+    hashReplaced: vi.fn(async (): ReturnType<RaffleService["hashReplaced"]> => false),
     resume: vi.fn(async (): ReturnType<RaffleService["resume"]> => null),
     inspectOutcome: vi.fn(async ({ hash }: { hash: Hex }): Promise<OutcomeInspection> => confirmed(hash)),
     submit: vi.fn(async ({ prepared }: { prepared: PreparedAction }): Promise<SubmittedAction> => {
