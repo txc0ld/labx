@@ -1,4 +1,4 @@
-import { BaseError, ContractFunctionZeroDataError, decodeEventLog, erc20Abi, erc721Abi, ExecutionRevertedError, formatLog, getAbiItem, HttpRequestError, isAddress, keccak256, numberToHex, pad, RpcRequestError, TimeoutError, toEventSelector, zeroAddress, zeroHash, type Address, type PublicClient } from "viem";
+import { BaseError, ContractFunctionZeroDataError, decodeEventLog, encodeFunctionData, erc20Abi, erc721Abi, ExecutionRevertedError, formatLog, getAbiItem, HttpRequestError, isAddress, keccak256, numberToHex, pad, RpcRequestError, TimeoutError, toEventSelector, zeroAddress, zeroHash, type Address, type EncodeFunctionDataParameters, type PublicClient } from "viem";
 import { browserArtworkMetadata, type ArtworkMetadata } from "./metadata";
 import { requireExpectedPolicy } from "./action-trust";
 import { buyerFee } from "./fees";
@@ -33,12 +33,39 @@ function collectionDefault<T>(fallback: T) {
 
 export function createReader(client: PublicClient, manifest: DeploymentManifest) {
   let verified: BlockRef | null = null;
+  /**
+   * Contract reads at the verified block, by target, calldata and block hash. State at one block hash cannot change, so a read
+   * is shared until another block is verified. A read is pinned by block number and may be answered from a block that
+   * replaced the checked one, so a block read that fails or finds its block replaced drops them all.
+   */
+  let reads = new Map<string, Promise<unknown>>();
+  /**
+   * The grace periods are constants compiled into the runtime code, and attestation holds that code to the manifest's hash at
+   * every block this reader reads, so one read serves every block.
+   */
+  const graces = new Map<string, Promise<unknown>>();
+  function verify(at: BlockRef) {
+    if (verified?.hash !== at.hash) reads = new Map();
+    verified = at;
+  }
+  /** The promise `load` returns, kept under `key` unless it rejects. */
+  function shared<T>(cache: Map<string, Promise<unknown>>, key: string, load: () => Promise<T>): Promise<T> {
+    const known = cache.get(key) as Promise<T> | undefined;
+    if (known) return known;
+    const value = load();
+    cache.set(key, value);
+    value.catch(() => { if (cache.get(key) === value) cache.delete(key); });
+    return value;
+  }
+  const read = (parameters => verified !== null && verified.number === parameters.blockNumber
+    ? shared(reads, `${parameters.address}:${encodeFunctionData(parameters as EncodeFunctionDataParameters)}:${verified.hash}`, () => client.readContract(parameters))
+    : client.readContract(parameters)) as PublicClient["readContract"];
   async function checkedBlock(requested?: BlockRef): Promise<BlockRef> {
-    const at = await blockRef(client, requested);
+    const at = await blockRef(client, requested).catch((error: unknown) => { reads = new Map(); throw error; });
     if (verified?.hash !== at.hash) {
       const status = await attestDeployment(client, manifest, at);
       if (status.kind !== "verified") throw new Error(status.reason);
-      verified = at;
+      verify(at);
     }
     if (await client.getChainId() !== manifest.chainId) throw new Error("RPC network changed.");
     return at;
@@ -46,39 +73,40 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
   /** Attests the latest block. A verified block is recorded, so reads at it do not attest it again. */
   async function attest(): Promise<DeploymentStatus> {
     const status = await attestDeployment(client, manifest);
-    if (status.kind === "verified") verified = status.block;
+    if (status.kind === "verified") verify(status.block);
     return status;
   }
 
   type PageGlobals = Pick<RaffleSnapshot, "paused" | "owner" | "ethEnabled" | "drawStartGrace" | "randomnessGrace" | "revealGrace">;
   const baseAt = (at: BlockRef) => ({ address: manifest.address, abi: raffleAbi, blockNumber: at.number });
   async function readRaffleTuple(id: bigint, at: BlockRef): Promise<Raffle> {
-    const value = await client.readContract({ ...baseAt(at), functionName: "getRaffle", args: [id] });
+    const value = await read({ ...baseAt(at), functionName: "getRaffle", args: [id] });
     if (value.seller === zeroAddress) throw new Error("Raffle not found.");
     if (value.packCount < 1 || value.packCount > 8 || value.phase > 6) throw new Error("Raffle data is invalid.");
     return value;
   }
   async function readPageGlobals(at: BlockRef): Promise<PageGlobals> {
     const base = baseAt(at);
+    const grace = (functionName: "DRAW_START_GRACE" | "VRF_ABORT_AFTER" | "REVEAL_GRACE") => shared(graces, functionName, () => client.readContract({ ...base, functionName }));
     const [paused, owner, ethEnabled, drawStartGrace, randomnessGrace, revealGrace] = await Promise.all([
-      client.readContract({ ...base, functionName: "paused" }),
-      client.readContract({ ...base, functionName: "owner" }),
-      client.readContract({ ...base, functionName: "ethPathEnabled" }),
-      client.readContract({ ...base, functionName: "DRAW_START_GRACE" }),
-      client.readContract({ ...base, functionName: "VRF_ABORT_AFTER" }),
-      client.readContract({ ...base, functionName: "REVEAL_GRACE" })
+      read({ ...base, functionName: "paused" }),
+      read({ ...base, functionName: "owner" }),
+      read({ ...base, functionName: "ethPathEnabled" }),
+      grace("DRAW_START_GRACE"),
+      grace("VRF_ABORT_AFTER"),
+      grace("REVEAL_GRACE")
     ]);
     return { paused, owner, ethEnabled, drawStartGrace, randomnessGrace, revealGrace };
   }
   async function assembleRaffle(id: bigint, at: BlockRef, raffle: Raffle, globals: PageGlobals): Promise<RaffleSnapshot> {
     const base = baseAt(at);
     const [policy, lotCount, accounting, packs, record, reviewHash] = await Promise.all([
-      client.readContract({ ...base, functionName: "getRafflePolicy", args: [id] }),
-      client.readContract({ ...base, functionName: "lotCount", args: [id] }),
-      client.readContract({ ...base, functionName: "getRaffleAccounting", args: [id] }),
-      Promise.all(Array.from({ length: raffle.packCount }, (_, packId) => client.readContract({ ...base, functionName: "getPack", args: [id, packId] }))),
-      client.readContract({ ...base, functionName: "getRaffleAdmission", args: [id] }),
-      raffle.phase === 0 ? client.readContract({ ...base, functionName: "draftReviewHash", args: [id] }) : Promise.resolve(null)
+      read({ ...base, functionName: "getRafflePolicy", args: [id] }),
+      read({ ...base, functionName: "lotCount", args: [id] }),
+      read({ ...base, functionName: "getRaffleAccounting", args: [id] }),
+      Promise.all(Array.from({ length: raffle.packCount }, (_, packId) => read({ ...base, functionName: "getPack", args: [id, packId] }))),
+      read({ ...base, functionName: "getRaffleAdmission", args: [id] }),
+      raffle.phase === 0 ? read({ ...base, functionName: "draftReviewHash", args: [id] }) : Promise.resolve(null)
     ]);
     const admission: AdmissionStatus = reviewHash === null
       ? { status: record.approvedAtOpening ? "opened" : "not-opened", reviewHash: null, record }
@@ -87,7 +115,7 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
   }
   async function readOwner({ block }: { block?: BlockRef } = {}) {
     const at = await checkedBlock(block);
-    const owner = await client.readContract({ ...baseAt(at), functionName: "owner" });
+    const owner = await read({ ...baseAt(at), functionName: "owner" });
     await checkedBlock(at);
     return { owner, block: at };
   }
@@ -95,7 +123,7 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     if (!isAddress(nft) || nft === zeroAddress) throw new Error("A nonzero NFT contract address is required.");
     if (typeof tokenId !== "bigint" || tokenId < 0n || tokenId >= 2n ** 256n) throw new Error("Invalid NFT token identifier.");
     const at = await checkedBlock();
-    const owner = await client.readContract({ address: nft, abi: erc721Abi, functionName: "ownerOf", args: [tokenId], blockNumber: at.number });
+    const owner = await read({ address: nft, abi: erc721Abi, functionName: "ownerOf", args: [tokenId], blockNumber: at.number });
     await checkedBlock(at);
     return { owner, block: at };
   }
@@ -112,7 +140,7 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     const fallback = { title: raffle.title, description: "", image: null };
     let artwork: ArtworkMetadata = fallback;
     try {
-      const uri = await client.readContract({ address: raffle.nft, abi: erc721Abi, functionName: "tokenURI", args: [raffle.tokenId], blockNumber: at.number });
+      const uri = await read({ address: raffle.nft, abi: erc721Abi, functionName: "tokenURI", args: [raffle.tokenId], blockNumber: at.number });
       const metadata = await browserArtworkMetadata(uri);
       artwork = metadata ? { ...metadata, title: raffle.title } : fallback;
     } catch { /* Expected token and metadata failures use the recorded title. */ }
@@ -121,7 +149,7 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
   }
   async function paginateRaffles({ cursor = 1n, limit = 12, block, seller, draftOnly = false }: { cursor?: bigint; limit?: number; block?: BlockRef; seller?: Address; draftOnly?: boolean } = {}): Promise<Page<RaffleSnapshot>> {
     positiveId(cursor); boundedNumber(limit, 1, CATALOG_PAGE_LIMIT); const at = await checkedBlock(block);
-    const nextId = await client.readContract({ address: manifest.address, abi: raffleAbi, functionName: "nextId", blockNumber: at.number });
+    const nextId = await read({ address: manifest.address, abi: raffleAbi, functionName: "nextId", blockNumber: at.number });
     if (cursor > nextId) throw new Error("Catalog cursor is outside this block snapshot.");
     const end = cursor + BigInt(limit) < nextId ? cursor + BigInt(limit) : nextId;
     const ids: bigint[] = []; for (let id = cursor; id < end; id++) ids.push(id);
@@ -140,13 +168,13 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     const snapshot = await readRaffle({ id, block }); const at = snapshot.block.number;
     const base = { address: manifest.address, abi: raffleAbi, blockNumber: at };
     const [principal, fee, usdcBalance, usdcAllowance, nftOwner, approved, operatorApproved] = await Promise.all([
-      client.readContract({ ...base, functionName: "principalOf", args: [id, account] }),
-      client.readContract({ ...base, functionName: "feeOf", args: [id, account] }),
-      client.readContract({ address: manifest.usdc, abi: erc20Abi, functionName: "balanceOf", args: [account], blockNumber: at }),
-      client.readContract({ address: manifest.usdc, abi: erc20Abi, functionName: "allowance", args: [account, manifest.address], blockNumber: at }),
-      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "ownerOf", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(null)),
-      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "getApproved", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(zeroAddress)),
-      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "isApprovedForAll", args: [account, manifest.address], blockNumber: at }).catch(collectionDefault(false))
+      read({ ...base, functionName: "principalOf", args: [id, account] }),
+      read({ ...base, functionName: "feeOf", args: [id, account] }),
+      read({ address: manifest.usdc, abi: erc20Abi, functionName: "balanceOf", args: [account], blockNumber: at }),
+      read({ address: manifest.usdc, abi: erc20Abi, functionName: "allowance", args: [account, manifest.address], blockNumber: at }),
+      read({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "ownerOf", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(null)),
+      read({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "getApproved", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(zeroAddress)),
+      read({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "isApprovedForAll", args: [account, manifest.address], blockNumber: at }).catch(collectionDefault(false))
     ]);
     return { account, snapshot, principal, fee, usdcBalance, usdcAllowance, nftOwner, nftApproved: sameAddress(approved, manifest.address) || operatorApproved };
   }
@@ -156,7 +184,7 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     if (cursor > snapshot.lotCount) throw new Error("Entry cursor is outside this block snapshot.");
     const end = cursor + BigInt(limit) < snapshot.lotCount ? cursor + BigInt(limit) : snapshot.lotCount;
     const indexes: bigint[] = []; for (let i = cursor; i < end; i++) indexes.push(i);
-    const items = await Promise.all(indexes.map(index => client.readContract({ address: manifest.address, abi: raffleAbi, functionName: "lotAt", args: [id, index], blockNumber: snapshot.block.number })));
+    const items = await Promise.all(indexes.map(index => read({ address: manifest.address, abi: raffleAbi, functionName: "lotAt", args: [id, index], blockNumber: snapshot.block.number })));
     return { items, nextCursor: end < snapshot.lotCount ? end : null, block: snapshot.block };
   }
   /** One 2,000-block page of the account's events, newest first, ending at `toBlock` (the checked block by default). `nextCursor` ends the next older page. */
@@ -222,14 +250,14 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
   async function openingPolicy({ block }: { block?: BlockRef } = {}) {
     const at = await checkedBlock(block); const base = { address: manifest.address, abi: raffleAbi, blockNumber: at.number };
     const [coordinator, treasury, termsHash, keyHash, subscriptionId, callbackGasLimit, requestConfirmations, nativePayment, buyerFeeBps, sellerFeeBps, minBuyerFeeUsdc, hash] = await Promise.all([
-      client.readContract({ ...base, functionName: "vrfCoordinator" }), client.readContract({ ...base, functionName: "treasury" }),
-      client.readContract({ ...base, functionName: "termsHash" }), client.readContract({ ...base, functionName: "keyHash" }),
-      client.readContract({ ...base, functionName: "subscriptionId" }), client.readContract({ ...base, functionName: "callbackGasLimit" }),
-      client.readContract({ ...base, functionName: "requestConfirmations" }), client.readContract({ ...base, functionName: "nativePayment" }),
-      client.readContract({ ...base, functionName: "BUYER_FEE_BPS" }),
-      client.readContract({ ...base, functionName: "SELLER_FEE_BPS" }),
-      client.readContract({ ...base, functionName: "MIN_BUYER_FEE_USDC" }),
-      client.readContract({ ...base, functionName: "openingPolicyHash" })
+      read({ ...base, functionName: "vrfCoordinator" }), read({ ...base, functionName: "treasury" }),
+      read({ ...base, functionName: "termsHash" }), read({ ...base, functionName: "keyHash" }),
+      read({ ...base, functionName: "subscriptionId" }), read({ ...base, functionName: "callbackGasLimit" }),
+      read({ ...base, functionName: "requestConfirmations" }), read({ ...base, functionName: "nativePayment" }),
+      read({ ...base, functionName: "BUYER_FEE_BPS" }),
+      read({ ...base, functionName: "SELLER_FEE_BPS" }),
+      read({ ...base, functionName: "MIN_BUYER_FEE_USDC" }),
+      read({ ...base, functionName: "openingPolicyHash" })
     ]);
     await checkedBlock(at);
     return { policy: { coordinator, treasury, termsHash, keyHash, subscriptionId, callbackGasLimit, requestConfirmations, nativePayment, buyerFeeBps, sellerFeeBps, minBuyerFeeUsdc }, hash, block: at };
@@ -241,10 +269,10 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     const snapshot = await readRaffle({ id, block }); const at = snapshot.block;
     const [opening, ownerGeneration, openingPolicyGeneration, code, custodyOwner] = await Promise.all([
       snapshot.raffle.phase === 0 ? openingPolicy({ block: at }) : Promise.resolve(null),
-      client.readContract({ ...baseAt(at), functionName: "ownerGeneration" }),
-      client.readContract({ ...baseAt(at), functionName: "openingPolicyGeneration" }),
+      read({ ...baseAt(at), functionName: "ownerGeneration" }),
+      read({ ...baseAt(at), functionName: "openingPolicyGeneration" }),
       client.getCode({ address: snapshot.raffle.nft, blockNumber: at.number }).catch(() => undefined),
-      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "ownerOf", args: [snapshot.raffle.tokenId], blockNumber: at.number }).catch(() => null)
+      read({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "ownerOf", args: [snapshot.raffle.tokenId], blockNumber: at.number }).catch(() => null)
     ]);
     await checkedBlock(at);
     return { snapshot, policy: opening?.policy ?? snapshot.policy, policyHash: opening?.hash ?? null,
@@ -255,22 +283,22 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     positiveId(input.id);
     const at = await checkedBlock(input.block), base = baseAt(at);
     const [owner, pendingOwner] = await Promise.all([
-      client.readContract({ ...base, functionName: "owner" }),
-      client.readContract({ ...base, functionName: "pendingOwner" })
+      read({ ...base, functionName: "owner" }),
+      read({ ...base, functionName: "pendingOwner" })
     ]);
     if (!sameAddress(owner, manifest.expectedOwner)) throw new Error("New approvals, openings or purchases are unavailable: the contract owner differs from the reviewed owner.");
     if (!sameAddress(pendingOwner, zeroAddress)) throw new Error("New approvals, openings or purchases are unavailable: the reviewed deployment has a pending ownership transfer.");
     if (input.kind === "opening") {
       const [pendingCoordinator, opening] = await Promise.all([
-        client.readContract({ ...base, functionName: "pendingCoordinator" }),
+        read({ ...base, functionName: "pendingCoordinator" }),
         openingPolicy({ block: at })
       ]);
       if (!sameAddress(pendingCoordinator, zeroAddress)) throw new Error("New approvals and openings are unavailable while a coordinator change is pending.");
       requireExpectedPolicy(opening.policy, manifest.expectedPolicy);
     } else {
       const [policy, admission] = await Promise.all([
-        client.readContract({ ...base, functionName: "getRafflePolicy", args: [input.id] }),
-        client.readContract({ ...base, functionName: "getRaffleAdmission", args: [input.id] })
+        read({ ...base, functionName: "getRafflePolicy", args: [input.id] }),
+        read({ ...base, functionName: "getRaffleAdmission", args: [input.id] })
       ]);
       if (!admission.approvedAtOpening || !sameAddress(admission.approvedBy, manifest.expectedOwner)) throw new Error("Membership purchases are unavailable: this raffle was not opened with approval from the reviewed owner.");
       requireExpectedPolicy(policy, manifest.expectedPolicy);
@@ -289,7 +317,7 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     let eth: MembershipQuote["eth"] = { kind: "unavailable", reason: "ETH payment is disabled for this deployment." };
     if (snapshot.ethEnabled) {
       try {
-        const requiredEth = await client.readContract({ address: manifest.address, abi: raffleAbi, functionName: "quoteEthForUsdc", args: [totalUsdc], blockNumber: snapshot.block.number });
+        const requiredEth = await read({ address: manifest.address, abi: raffleAbi, functionName: "quoteEthForUsdc", args: [totalUsdc], blockNumber: snapshot.block.number });
         eth = { kind: "available", requiredEth, maxEth: (requiredEth * BigInt(10_000 + slippageBps) + 9_999n) / 10_000n, slippageBps, deadline: snapshot.block.timestamp + 300n };
       } catch { eth = { kind: "unavailable", reason: "A valid ETH price quote is currently unavailable." }; }
     }
