@@ -1,8 +1,8 @@
 /**
  * P5 regression: account history counts only the account's own events against the 5,000-event limit of one 2,000-block
- * page. history() reads every contract event in the page and then keeps the account's, so a page holding more than 5,000
- * events from other accounts fails "Your raffles", History and Receipts for every wallet whose load reaches it, and Try
- * again repeats the same read.
+ * page. history() used to read every contract event in the page and then keep the account's, so a page holding more than
+ * 5,000 events from other accounts failed "Your raffles", History and Receipts for every wallet whose load reached it, and
+ * Try again repeated the same read.
  *
  * The reads go through the real reader and readHistoryPages. The node is a fake that answers eth_getLogs the way a node
  * does: by address, block range and topic filter.
@@ -90,9 +90,7 @@ describe("P5 account history next to a busy page of other accounts' events", () 
     expect(load.continuation).toBeNull();
   });
 
-  // P5 needs history() in lib/chain/reader.ts to filter eth_getLogs by the account topic. That file is outside this
-  // branch, so this test documents the defect and is expected to fail until that change lands.
-  it.fails("lists the buyer's activity when other accounts left 5,001 events in the same page, on the first load and on Try again", async () => {
+  it("lists the buyer's activity when other accounts left 5,001 events in the same page, on the first load and on Try again", async () => {
     const reader = fakeNode([...BUYER_EVENTS, ...othersBuying(5_001)]);
     const load = await readHistoryPages(reader, BUYER, null);
     const tryAgain = await readHistoryPages(reader, BUYER, null);

@@ -1,4 +1,4 @@
-import { BaseError, ContractFunctionZeroDataError, decodeEventLog, erc20Abi, erc721Abi, ExecutionRevertedError, getAbiItem, HttpRequestError, isAddress, keccak256, RpcRequestError, TimeoutError, zeroAddress, zeroHash, type Address, type PublicClient } from "viem";
+import { BaseError, ContractFunctionZeroDataError, decodeEventLog, erc20Abi, erc721Abi, ExecutionRevertedError, formatLog, getAbiItem, HttpRequestError, isAddress, keccak256, numberToHex, pad, RpcRequestError, TimeoutError, toEventSelector, zeroAddress, zeroHash, type Address, type PublicClient } from "viem";
 import { browserArtworkMetadata, type ArtworkMetadata } from "./metadata";
 import { requireExpectedPolicy } from "./action-trust";
 import { buyerFee } from "./fees";
@@ -14,6 +14,8 @@ const REVEALED = getAbiItem({ abi: raffleAbi, name: "Revealed" });
 /** Blocks per Revealed-event query, and the most queries one read makes going back from its block: 20,000 blocks, about 2.8 days on Sepolia. */
 const REVEAL_LOG_WINDOW = 2_000n;
 const REVEAL_LOG_WINDOWS = 10;
+/** The events account history lists. Each has the raffle id as its first indexed argument and the account as its second. */
+const HOLDER_TOPICS = (["PackPurchased", "PrizeClaimed", "PrizeReclaimed", "ProceedsClaimed", "FeeClaimed", "Refunded"] as const).map(name => toEventSelector(getAbiItem({ abi: raffleAbi, name })));
 /**
  * An NFT read's default when the collection itself answered with a revert or no data, as one without the token or the
  * function does. A failed request, a timeout or another node error says nothing about the NFT, so it is thrown.
@@ -157,7 +159,11 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     toBlock ??= at.number;
     if (toBlock < manifest.deploymentBlock || toBlock > at.number) throw new Error("Invalid history block range.");
     const fromBlock = toBlock - 1_999n > manifest.deploymentBlock ? toBlock - 1_999n : manifest.deploymentBlock;
-    const logs = await client.getLogs({ address: manifest.address, fromBlock, toBlock });
+    // Filtered by the account, so other accounts' events cannot reach the 5,000-event limit.
+    const logs = (await client.request({
+      method: "eth_getLogs",
+      params: [{ address: manifest.address, fromBlock: numberToHex(fromBlock), toBlock: numberToHex(toBlock), topics: [HOLDER_TOPICS, null, pad(account.toLowerCase() as Address)] }]
+    })).map(log => formatLog(log));
     if (logs.length > 5_000) throw new Error("Too many events in this block range. Use a smaller range.");
     const items: HistoryItem[] = [];
     for (const log of logs) {
