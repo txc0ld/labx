@@ -148,11 +148,12 @@ def send(state, kind, nonce, function, mined=True, created=None, logs=None):
     return tx_hash
 
 
-def write_run(transactions):
+def write_run(transactions, cut=False):
     path = "contracts/broadcast/DeployMainnet.s.sol/1/run-latest.json"
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    text = json.dumps({"transactions": transactions})
     with open(path, "w") as f:
-        f.write(json.dumps({"transactions": transactions}))
+        f.write(text[:len(text) // 2] if cut else text)
 
 
 def entry(tx_hash, kind, function, nonce):
@@ -167,6 +168,7 @@ def forge(args):
     dropped       the first transaction is sent, then no node knows it; forge exits 1
     kill-driver   as fail, then the driver is killed outright before it can keep the run file
     hang          as fail, but forge then waits to be stopped
+    cut           as hang, with the run file cut short, as when forge is stopped while writing it
     slow-N        waits N seconds between simulating and sending, then ok
     """
     target = next(a for a in args if ":" in a).split(":")[1]
@@ -214,11 +216,11 @@ def forge(args):
         if tx_hash and mode == "dropped":
             state["txs"][tx_hash]["dropped"] = True
         if run:
-            write_run(run)
+            write_run(run, cut=mode == "cut")
         state["head"] += 5  # every mined transaction is deep enough at once
     if mode == "kill-driver":
         os.kill(os.getppid(), signal.SIGKILL)
-    if mode == "hang":
+    if mode in ("hang", "cut"):
         time.sleep(60)
     sys.exit(0 if mode in ("ok", "pending") and tx_hash else 1)
 

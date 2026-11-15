@@ -315,10 +315,18 @@ stage1_pending() { [ "$(record_get stage1.status 2>/dev/null)" = "pending" ]; }
 # Records the stage 1 transaction of a run file as pending, before anything waits for it, so a rerun waits for that
 # transaction instead of sending another. stage1 calls it after forge succeeds, broadcast after forge fails or is
 # stopped. A resend at the same nonce keeps the earlier hashes, since any one of them may be the one that mines. Writes
-# nothing when the run file holds no sent transaction.
+# nothing when the run file holds no sent transaction, or is unreadable because the stop cut it short (it stays kept).
 stage1_start() {
   local run=$1 tx
-  tx=$(python3 -c "import json,sys; t=json.load(open(sys.argv[1]))['transactions']; assert len(t) == 1; print(t[0].get('hash') or '')" "$run")
+  tx=$(python3 -c "
+import json, os, sys
+try:
+    t = json.load(open(sys.argv[1]))['transactions']
+except ValueError:
+    print(f'mainnet-deploy: note: {os.path.basename(sys.argv[1])} is unreadable (cut short?); kept, its transaction is not recorded', file=sys.stderr)
+    sys.exit()
+assert len(t) == 1
+print(t[0].get('hash') or '')" "$run")
   [ -n "$tx" ] || return 0
   python3 - "$RECORD" "$run" <<EOF | record_write
 import json, os, sys

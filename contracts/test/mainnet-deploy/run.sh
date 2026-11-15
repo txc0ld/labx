@@ -165,6 +165,22 @@ test_e1_interrupted_stage1_is_recorded_and_forge_is_stopped() {
   is "createSubscription broadcasts" "$(sends CreateMainnetSubscription)" 1
 }
 
+# A run file that the stop cut short names no transaction that can be read: it is kept, the driver still stops as
+# interrupted, and a fresh stage 1 refuses over it.
+test_e1_interrupted_stage1_with_its_run_file_cut_short_still_stops_as_interrupted() {
+  fresh; plan cut
+  driver stage1 > "$ROOT/out" 2>&1 &
+  local job=$!
+  wait_for "$LATEST" || { pkill -P "$job" -f "$ROOT/contracts/script/mainnet-deploy.sh"; wait "$job"; return; }
+  kill -HUP "$(pgrep -P "$job" -f mainnet-deploy.sh)"; wait "$job"; is "exit after a hangup" "$?" 130
+  says "is unreadable (cut short?); kept, its transaction is not recorded"
+  says "interrupted; forge stopped; run file: $ROOT/deployments/stage1-interrupted-"
+  is "kept stage 1 run files" "$(ls "$ROOT/deployments" | grep -c '^stage1-interrupted-')" 1
+  [ ! -e "$RECORD" ] || { echo "    a record was written from the cut-short run file"; ok=1; }
+  drive stage1; is "rerun exit" "$status" 1; says "is a kept stage 1 run file but there is no record"
+  is "createSubscription broadcasts" "$(sends CreateMainnetSubscription)" 1
+}
+
 test_killed_stage1_refuses_a_fresh_send_over_forges_run_file() {
   fresh; plan kill-driver
   drive stage1; is "killed" "$status" 137
