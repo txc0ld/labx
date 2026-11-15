@@ -1394,6 +1394,7 @@ position, or reverts when the count had already finished.
   requestRandomness:2`.
 
 #### Issue 2. An unconfirmed replacement erases the record of the stuck transaction (medium, not fixed)
+> Update, 16 November 2026: fixed on `audit/app-audit-20261114`. The runner now records every transaction it signs at a nonce before broadcasting it and broadcasts nothing when that record cannot be written, which also closes known limit 3; a replacement targets only a recorded hash the node reports pending. See `docs/audits/app-audit.md`, issue I-15, for the fix, the 60-sequence differential against this revision and the remaining limits.
 
 1. The runner's `close` at nonce 0 is stuck: fees rose past its own. The record names its hash and fees.
 2. The next run sends a replacement at nonce 0 with bumped fees. The request times out or the provider answers with an
@@ -1421,6 +1422,7 @@ position, or reverts when the count had already finished.
   that replacement's fees".
 
 #### Known limits of the runner's send path, not fixed
+> Update, 16 November 2026: limit 3 (a kill or store failure between broadcast and record write) is closed by recording before broadcasting; limits 1 and 2 remain. See `docs/audits/app-audit.md`, issue I-15.
 
 The second independent review would not fund the runner on mainnet because of the first two items. Both exist on
 `main` today and are not made worse by this branch. They are recorded here for the owner's decision, together with
@@ -1496,6 +1498,9 @@ server's clock" and the second half of the receipt test).
 | D5 | An `ownerOf` revert answered 503 | Fixed: a revert or missing code answers 404; a node failure still answers 503 | "reserve answers 404 with a plain message, and saves nothing, when the NFT read %s" and "reserve answers 503, not a missing NFT, when the node fails the ownership read (%s)" (`web/test/workflow-route-failures.test.ts:185, 179`) |
 | D6 | A shallow reorg of the activation block left the deployment reconciliation-required for good | Fixed: the boundary is re-anchored to the finalized block before anything is ingested | "reads and mails nothing before finality, then re-anchors a reorged activation block to the finalized block" and "recovers a deployment that an earlier build marked for activation reconciliation" (`web/test/notification-processor.test.ts:64, 89`) |
 | D7 | The runner stalled on a stuck transaction | Mostly fixed in f767de7 by replacement. Two limits remain: a replacement lost in transit leaves the stuck transaction unreplaced (issue 2, not fixed), and a transaction whose record was never written is waited for | "replaces its own stuck transaction at the same nonce with bumped fees once suggested fees rise"; "waits for a pending transaction whose record was never written, as after a kill between the broadcast and the store write" |
+
+Update, 16 November 2026: both D7 limits are closed on `audit/app-audit-20261114` (`docs/audits/app-audit.md`, I-15).
+
 
 ### Suspicions not reproduced
 
@@ -2206,6 +2211,7 @@ The component is remounted when the wallet session, the deployment, the raffle o
 - S-I2. The intent is saved under the lock before the provider is called (OwnerReview.tsx:706-719,
   service.ts:99-103).
 - S-I3. The saved intent is removed only by a confirmed canonical execution (655, 853), by a rejection or a request
+> Update, 16 November 2026: the review of the app audit found that S-I3 did not hold across tabs: a stale tab's discover, confirm or Discard could remove another tab's newer saved request (AA-36). Removal now checks that the key still holds the tab's own request. See `docs/audits/app-audit.md`, issue I-13.
   that never left, and then only if the call fields were never exposed (743-757), or by Discard on a recorded
   revocation (871-881).
 - S-I4. "Approval recorded" needs the executed transaction's own event with the same raffle, approver, digest and
