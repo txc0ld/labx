@@ -30,9 +30,9 @@ import { createDrawChain } from "@/lib/draw-runner/chain";
 import { createDrawCronHandler } from "@/lib/draw-runner/http";
 import { GAS_CAP, MAX_SENDS, SCAN_LIMIT, type DrawChain } from "@/lib/draw-runner/run";
 import { ADMIN_NOTIFICATION_RECIPIENT } from "@/lib/notifications/delivery";
-import { createNotificationCronHandler } from "@/lib/notifications/http";
+import { createNotificationCronHandler, createNotificationsHandler } from "@/lib/notifications/http";
 import { notificationProcessorSource } from "@/lib/notifications/processor";
-import { readRecentNotifications } from "@/lib/notifications/public-feed";
+import { readRecentNotifications, readRecentNotificationsCached } from "@/lib/notifications/public-feed";
 import type { Store } from "@/lib/points";
 import { MemoryStore } from "@/lib/store";
 import { PUBLISHED_TERMS_HASH } from "@/lib/published-terms";
@@ -44,7 +44,6 @@ import { POST as recordsRoute } from "@/app/api/records/route";
 import { POST as reserveRoute } from "@/app/api/reserve/route";
 import { POST as revealRoute } from "@/app/api/reserve/reveal/route";
 import { POST as preparationRoute } from "@/app/api/reserve/preparation/route";
-import { GET as notificationsRoute } from "@/app/api/notifications/route";
 import { GET as pointsRoute } from "@/app/api/points/route";
 
 const OUT = process.env.APP_AUDIT_PERF_OUT
@@ -1040,17 +1039,23 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
     it("requests for 1, 10 and 100 distinct cursors through the GET route and its cache", async () => {
       const cursors: Record<string, unknown>[] = [];
       feed.cursors = cursors;
+      // The route as app/api/notifications/route.ts builds it on Vercel. Each request comes from its own client, because
+      // one client may make only 30 uncached reads a minute (off Vercel every request shares one bucket), and a 429
+      // costs no chain read, so it would measure nothing.
+      const route = createNotificationsHandler({ read: readRecentNotificationsCached, trustedVercel: true });
+      let clients = 0;
+      const get = (query: string) => route(new Request(`${SITE}/api/notifications?${query}`, { headers: { "x-vercel-forwarded-for": `2001:db8::${(++clients).toString(16)}` } }));
       for (const density of [0, 10]) {
         synth.chain.events = placeEvents(finalized - 99_999n, finalized, density, 25_000n);
         for (const count of [1, 10, 100]) {
           const base = finalized - BigInt(density * 1_000 + count * 200);
           synth.calls.length = 0;
           const statuses: number[] = [];
-          for (let index = 0; index < count; index++) statuses.push((await notificationsRoute(new Request(`${SITE}/api/notifications?cursor=before.${base - BigInt(index)}`))).status);
+          for (let index = 0; index < count; index++) statuses.push((await get(`cursor=before.${base - BigInt(index)}`)).status);
           await synth.idle();
           const distinct = summarize(synth.calls);
           synth.calls.length = 0;
-          for (let index = 0; index < count; index++) statuses.push((await notificationsRoute(new Request(`${SITE}/api/notifications?cursor=before.${base - 50_000n}&limit=7`))).status);
+          for (let index = 0; index < count; index++) statuses.push((await get(`cursor=before.${base - 50_000n}&limit=7`)).status);
           await synth.idle();
           const repeated = summarize(synth.calls);
           cursors.push({
@@ -1059,6 +1064,7 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
             sameCursorRepeated: { requests: repeated.requests, getCode: repeated.getCode, responseBytes: repeated.responseBytes }
           });
           writeResults();
+          expect([...new Set(statuses)]).toEqual([200]);
         }
       }
     }, 600_000);
