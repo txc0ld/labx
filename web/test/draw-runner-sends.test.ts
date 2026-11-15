@@ -134,9 +134,9 @@ function poolChain({ nodes = 1, onAccept }: { nodes?: number; onAccept?: (versio
   const chain: DrawChain = {
     runner, contract,
     async privilegedAddresses() { return [owner]; },
-    scan(cursor, lowWater, limit, timeoutMs) {
+    scan(cursor, lowWater, open, limit, timeoutMs) {
       return scanRaffles({
-        cursor, lowWater, nextId: 2n, limit, timeoutMs,
+        cursor, lowWater, open, nextId: 2n, limit, timeoutMs,
         async read(id) { return snapshotOf(id, raffle).raffle; },
         keep: r => mayNeedRunner(r, { now: SALES_END + 1n, drawStartGrace: GRACE, revealGrace: GRACE }),
         final: finalPhase

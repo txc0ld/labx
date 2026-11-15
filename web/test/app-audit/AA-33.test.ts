@@ -78,9 +78,9 @@ function fakeChain(phase: number, options: ChainOptions = {}) {
   const chain: DrawChain = {
     runner, contract,
     async privilegedAddresses() { return [owner]; },
-    scan(cursor, lowWater, limit, timeoutMs) {
+    scan(cursor, lowWater, open, limit, timeoutMs) {
       return scanRaffles({
-        cursor, lowWater, nextId: 2n, limit, timeoutMs,
+        cursor, lowWater, open, nextId: 2n, limit, timeoutMs,
         async read(id) { return raffleAt(id, phase).raffle; },
         keep: raffle => mayNeedRunner(raffle, { now: SALES_END + 1n, drawStartGrace: GRACE, revealGrace: GRACE }),
         final: finalPhase

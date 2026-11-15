@@ -31,7 +31,11 @@ export const GAS_CAP: Readonly<Record<RunnerAction["kind"], bigint>> = { close: 
 /** The vercel.json schedule runs every five minutes on the clock. */
 export const LEASE_BUCKET_MS = 300_000;
 const CURSOR_KEY = "draw-runner:cursor";
-/** "<contract>:<id>": every raffle below id was settled or cancelled when a scan read it. */
+/**
+ * "<contract>:<id>" or "<contract>:<id>:<listed ids>": every raffle below id was settled or cancelled when a scan read
+ * it, except the listed ones (ascending, comma-separated), which were not. The list shares the mark's value, so the two
+ * are always written together.
+ */
 const LOW_WATER_KEY = "draw-runner:low-water";
 /** The nonce of the runner's last send, and the hash and fees of every transaction it signed at that nonce, oldest first. */
 const LAST_SEND_KEY = "draw-runner:last-send";
@@ -58,10 +62,11 @@ export type DrawChain = {
   /** Owner, pending owner, treasuries, and the Safe owners and modules of any of them with code, two levels down. Throws when any of them cannot be read. */
   privilegedAddresses(): Promise<readonly Address[]>;
   /**
-   * Pins a block, reads the raffle count and up to `limit` raffles from `cursor`, never below `lowWater`, and returns
-   * those that may need a step and the new low-water mark. Everything before the final block check stops after `timeoutMs`.
+   * Pins a block, reads the raffle count and up to `limit` raffles from `cursor`, among the `open` raffles listed below
+   * `lowWater` and every raffle from it, and returns those that may need a step and the new low-water mark and list.
+   * Everything before the final block check stops after `timeoutMs`.
    */
-  scan(cursor: bigint, lowWater: bigint, limit: number, timeoutMs: number): Promise<ScanResult>;
+  scan(cursor: bigint, lowWater: bigint, open: readonly bigint[], limit: number, timeoutMs: number): Promise<ScanResult>;
   read(id: bigint): Promise<RaffleSnapshot>;
   /** Builds and simulates at a pinned block. Throws when the step no longer applies. */
   prepare(action: RunnerAction): Promise<PreparedAction>;
@@ -130,6 +135,13 @@ function recordedSends(raw: string | null, runner: Address, nonce: number): Reco
   return sends;
 }
 
+/** The saved mark and its list. A malformed mark, or a list that is not ascending below the mark, starts the scan over from the first raffle. */
+function savedMark(value: string | null): { lowWater: bigint; open: bigint[] } {
+  const fields = value?.match(/^([1-9]\d{0,77})(?::([1-9]\d{0,77}(?:,[1-9]\d{0,77})*))?$/);
+  const lowWater = fields ? BigInt(fields[1]) : 1n, open = fields?.[2]?.split(",").map(id => BigInt(id)) ?? [];
+  return open.every((id, index) => id < lowWater && (index === 0 || open[index - 1] < id)) ? { lowWater, open } : { lowWater: 1n, open: [] };
+}
+
 /**
  * Fees that replace `held`, the recorded send the node holds, once the suggested max fee has risen past its own. Null
  * before. They outbid every recorded send the suggestion has passed, so a node holding any of those takes the
@@ -156,10 +168,10 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
   const savedId = (value: string | null) => value && /^[1-9]\d{0,77}$/.test(value) ? BigInt(value) : 1n;
   // The mark names its contract, so a mark saved for another deployment is ignored.
   const markPrefix = `${chain.contract.toLowerCase()}:`;
-  const lowWater = savedLowWater?.startsWith(markPrefix) ? savedId(savedLowWater.slice(markPrefix.length)) : 1n;
+  const { lowWater, open } = savedMark(savedLowWater?.startsWith(markPrefix) ? savedLowWater.slice(markPrefix.length) : null);
   // The scan, including its block and count reads, ends early enough that the first step it finds can still be sent.
   const scanMs = Math.max(SCAN_FLOOR_MS, Math.min(SCAN_MS, deadline - SEND_MIN_REMAINING_MS - SCAN_MARGIN_MS - now()));
-  const scan = await bounded(chain.scan(savedId(savedCursor), lowWater, SCAN_LIMIT, scanMs));
+  const scan = await bounded(chain.scan(savedId(savedCursor), lowWater, open, SCAN_LIMIT, scanMs));
   let nextCursor = scan.nextCursor;
   // Progress means a raffle's check finished, or a scan that found nothing to do still read some raffles.
   let progressed = scan.candidates.length === 0 && scan.readCount > 0;
@@ -296,7 +308,7 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
   }
   // A failed write keeps an earlier stop's status, which is the only trace of a fee-cap or pending-transaction stop.
   try {
-    await within(Promise.all([store.set(CURSOR_KEY, nextCursor.toString()), store.set(LOW_WATER_KEY, `${markPrefix}${scan.lowWater}`)]), CURSOR_WRITE_MS);
+    await within(Promise.all([store.set(CURSOR_KEY, nextCursor.toString()), store.set(LOW_WATER_KEY, `${markPrefix}${scan.lowWater}${scan.open.length ? `:${scan.open.join(",")}` : ""}`)]), CURSOR_WRITE_MS);
   } catch { if (HEALTHY.has(report.status)) report.status = "interrupted"; }
   // A run that hit its deadline without finishing a single check has stalled, so it is not ok.
   report.ok = HEALTHY.has(report.status) && (report.status !== "deadline" || progressed)
