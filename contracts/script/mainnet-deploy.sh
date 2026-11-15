@@ -486,6 +486,19 @@ verify() {
   echo "website manifest: address $raffle, runtimeCodeHash $codehash, deploymentBlock $block, expectedOwner $(record_get safe)"
 }
 
+# One run at a time in this checkout: forge's run-latest.json and the record are shared, so a second run waits for the
+# first. The lock belongs to an open file that every child of the run inherits, forge included, so it lasts until the
+# run's last process ends, also when the driver is killed outright, and never needs removing.
+mkdir -p contracts/broadcast
+exec 9>> contracts/broadcast/.mainnet-deploy.lock
+python3 -c '
+import fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    print("mainnet-deploy: waiting for another run in this checkout, or the forge it started, to finish", file=sys.stderr)
+    fcntl.flock(9, fcntl.LOCK_EX)' || die "could not lock contracts/broadcast/.mainnet-deploy.lock"
+
 case "${1:-}" in
   preflight|stage1|stage2|resume|verify) "$1" ;;
   *) sed -n '2,16p' "$0"; exit 2 ;;

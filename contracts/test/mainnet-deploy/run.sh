@@ -277,6 +277,22 @@ test_two_stage1_runs_at_once_create_one_subscription() {
   is "stage 1 status" "$(record 'd["stage1"]["status"]')" mined
 }
 
+# The first forge lingers after writing run-latest.json, so a second run's forge, had it started, would write over that
+# file before the first driver keeps it. The second run waits for the first instead, then finds its record.
+test_two_stage1_runs_at_once_take_turns_so_neither_keeps_the_others_run_file() {
+  fresh; plan linger-3 slow-4
+  ( drive stage1; echo "$status" > "$ROOT/first" ) &
+  sleep 0.5
+  ( driver stage1 > "$ROOT/out2" 2>&1; echo $? > "$ROOT/second" ) &
+  wait
+  is "exit statuses" "$(sort "$ROOT/first" "$ROOT/second" | tr '\n' ' ')" "0 1 "
+  is "stage 1 status" "$(record 'd["stage1"]["status"]')" mined
+  is "kept run files naming the recorded transaction" "$(grep -l "$(record 'd["stage1"]["tx"]')" "$ROOT"/deployments/stage1*.json | wc -l)" 1
+  cat "$ROOT/out" "$ROOT/out2" | grep -q "already exists" || { echo "    neither run found the other's record:"; tail -n 3 "$ROOT/out" "$ROOT/out2" | sed 's/^/      /'; ok=1; }
+  is "createSubscription broadcasts" "$(sends CreateMainnetSubscription)" 1
+  is "subscriptions created" "$(subscriptions)" 1
+}
+
 # --- the harness itself: each test runs a nested harness on one test, with the nested trees under $ROOT/trees ---
 
 # A driver that stops before forge writes its run file fails the interrupted stage 1 test instead of hanging it.
