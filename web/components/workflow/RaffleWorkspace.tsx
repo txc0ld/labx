@@ -16,6 +16,7 @@ import { isWalletRequestRejected } from "@/lib/chain/wallet-errors";
 import { drawRunnerEnabled } from "@/lib/draw-runner/enabled";
 import { sameAddress } from "@/lib/chain/validation";
 import type { ReserveRecord } from "@/lib/reserve";
+import { confirmedBlockOf } from "@/lib/chain/create-flow";
 import { CompleteCreate } from "./CompleteCreate";
 import { SellerDraftForm, type FormDraft, type SaveCommitment } from "./SellerDraftForm";
 import { TransactionFlow } from "./TransactionFlow";
@@ -203,7 +204,8 @@ export function RaffleWorkspace({ browser, id, termsHash, availableActions, save
   }
 
   useEffect(() => {
-    void refresh();
+    // The first read starts from a block this page session confirmed for the raffle before the page mounted, such as Create's last step.
+    void refresh(browser.kind === "configured" ? confirmedBlockOf(browser.service.manifest, id) : undefined);
     return () => { request.current += 1; confirmedBlock.current = 0n; polledBlock.current = 0n; };
     // A new runtime or route ID invalidates the previous authoritative read.
     // eslint-disable-next-line react-hooks/exhaustive-deps

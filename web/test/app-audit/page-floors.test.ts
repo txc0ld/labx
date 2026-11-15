@@ -1,0 +1,258 @@
+/**
+ * FU-3, FU-4 and FU-11: a page that mounts after a transaction this page session confirmed must not show the raffle as it
+ * was before that transaction. A load-balanced RPC can answer "latest" from a node behind the head, and a page that trusts
+ * that read offers the confirmed step again.
+ *
+ * FU-3: Create finishes in the studio and opens the raffle's own page, which starts with no minimum block.
+ *
+ * The pages render in a React root over the fake DOM with the real raffle service and wallet session. The RPC, the wallet
+ * and the clock are fakes. Create's sends are faked at the service's prepare, submit and confirm, as in AA-02; its reads
+ * use the real service. Each test has its own deployment, so a block one test confirms never reaches another.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createPublicClient, custom, decodeFunctionData, encodeFunctionData, encodeFunctionResult, erc20Abi, erc721Abi, keccak256, numberToHex, toBytes, zeroAddress, zeroHash, type Address, type Hex } from "viem";
+import { raffleAbi } from "../../lib/chain/abi";
+import { encodeDraft, finishCreate } from "../../lib/chain/create-flow";
+import { memoryPendingJournal, transactionIntent } from "../../lib/chain/pending-journal";
+import { createRaffleService } from "../../lib/chain/service";
+import type { RaffleService } from "../../lib/chain/ports";
+import type { CanonicalReceipt, DeploymentManifest, DraftInput, WalletProvider } from "../../lib/chain/types";
+import { WalletSession } from "../../lib/chain/wallet-session";
+import { availableActions } from "../../lib/chain/workflow";
+import { PUBLISHED_TERMS_HASH } from "../../lib/published-terms";
+import { fixtureTrust } from "../fixtures/deployment";
+import { installFakeDom } from "../fixtures/fake-dom";
+
+const USDC: Address = "0x7777777777777777777777777777777777777777";
+const NFT: Address = "0x8888888888888888888888888888888888888888";
+const SELLER: Address = "0x4444444444444444444444444444444444444444";
+const CODE: Hex = "0x6080604052";
+const ID = 1n;
+const REVIEW_HASH = keccak256(toBytes("draft review"));
+const POLICY_HASH = keccak256(toBytes("opening policy"));
+const policy = fixtureTrust.expectedPolicy;
+const blockTime = (number: bigint) => 1_800_000_000n + number * 12n;
+const blockHash = (number: bigint) => keccak256(toBytes(`block ${number}`));
+const draft: DraftInput = {
+  nft: NFT, tokenId: 7n, salesEnd: blockTime(5_000n), reserveNonce: zeroHash, reserveCommit: keccak256(toBytes("commit")), title: "Night garden",
+  packs: [{ name: "Member", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 20 }]
+};
+type Steps = { created: bigint; nftApproved?: bigint; locked?: bigint; reviewed?: bigint; opened?: bigint };
+
+/**
+ * The seller's raffle 1 on its own deployment. `steps` holds the block each step of the raffle was mined at. While `lag`
+ * lasts on the fake clock, "latest" is answered from `lag.block`, as by a load-balanced node behind the head; reads at a
+ * given block and the head's number come from up-to-date nodes.
+ */
+function chain(contract: Address, head: bigint, steps: Steps) {
+  const state = { head, steps, lag: null as { block: bigint; until: number } | null };
+  const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, version: 3, address: contract, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
+  const reached = (step: bigint | undefined, block: bigint) => step !== undefined && block >= step;
+  function raffleRead(functionName: string, block: bigint): unknown {
+    const s = state.steps;
+    switch (functionName) {
+      case "contractVersion": return 3n;
+      case "usdc": return USDC;
+      case "nextId": return reached(s.created, block) ? ID + 1n : ID;
+      case "getRaffle": return {
+        seller: SELLER, nft: NFT, tokenId: draft.tokenId, salesEnd: draft.salesEnd, createdAt: blockTime(s.created), drawnAt: 0n, vrfRequestedAt: 0n,
+        phase: reached(s.opened, block) ? 1 : 0, escrowed: reached(s.locked, block), snapshotted: false, revealed: false, reserveNonce: draft.reserveNonce,
+        reserveCommit: draft.reserveCommit, publicHash: zeroHash, lotCursor: 0n, snapshotTotal: 0n, principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n,
+        randomWord: 0n, winner: zeroAddress, packCount: 1, title: draft.title
+      };
+      case "getRafflePolicy": return policy;
+      case "getRaffleAdmission": return reached(s.reviewed, block)
+        ? { reviewRevision: 1n, approvedReviewHash: REVIEW_HASH, approvedBy: fixtureTrust.expectedOwner, approvedAtOpening: reached(s.opened, block) }
+        : { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: false };
+      case "draftReviewHash": return REVIEW_HASH;
+      case "getRaffleAccounting": return { grossPrincipal: 0n, buyerFees: 0n };
+      case "getPack": return { ...draft.packs[0], sold: 0, active: true };
+      case "lotCount": return 0n;
+      case "paused": return false;
+      case "owner": return fixtureTrust.expectedOwner;
+      case "pendingOwner":
+      case "pendingCoordinator": return zeroAddress;
+      // The opening policy a listing would pin.
+      case "vrfCoordinator": return policy.coordinator;
+      case "treasury": return policy.treasury;
+      case "termsHash": return policy.termsHash;
+      case "keyHash": return policy.keyHash;
+      case "subscriptionId": return policy.subscriptionId;
+      case "callbackGasLimit": return policy.callbackGasLimit;
+      case "requestConfirmations": return policy.requestConfirmations;
+      case "nativePayment": return policy.nativePayment;
+      case "BUYER_FEE_BPS": return policy.buyerFeeBps;
+      case "SELLER_FEE_BPS": return policy.sellerFeeBps;
+      case "MIN_BUYER_FEE_USDC": return policy.minBuyerFeeUsdc;
+      case "openingPolicyHash": return POLICY_HASH;
+      case "ethPathEnabled": return false;
+      case "DRAW_START_GRACE":
+      case "VRF_ABORT_AFTER":
+      case "REVEAL_GRACE": return 604_800n;
+      case "principalOf":
+      case "feeOf": return 0n;
+      default: throw new Error(`Unexpected read ${functionName}`);
+    }
+  }
+  function call(to: Address, data: Hex, block: bigint): Hex {
+    if (to === contract) {
+      const { functionName } = decodeFunctionData({ abi: raffleAbi, data });
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: raffleRead(functionName, block) } as never);
+    }
+    if (to === USDC) {
+      const { functionName } = decodeFunctionData({ abi: erc20Abi, data });
+      if (functionName !== "balanceOf" && functionName !== "allowance") throw new Error(`Unexpected USDC read ${functionName}`);
+      return encodeFunctionResult({ abi: erc20Abi, functionName, result: 0n });
+    }
+    const { functionName } = decodeFunctionData({ abi: erc721Abi, data });
+    const s = state.steps;
+    const results: Record<string, unknown> = {
+      tokenURI: "", isApprovedForAll: false,
+      ownerOf: reached(s.locked, block) ? contract : SELLER,
+      getApproved: reached(s.nftApproved, block) && !reached(s.locked, block) ? contract : zeroAddress
+    };
+    if (to !== NFT || !(functionName in results)) throw new Error(`Unexpected NFT read ${functionName}`);
+    return encodeFunctionResult({ abi: erc721Abi, functionName, result: results[functionName] } as never);
+  }
+  const latest = () => state.lag && Date.now() < state.lag.until ? state.lag.block : state.head;
+  const blockOf = (tag: unknown) => tag === "latest" ? latest() : BigInt(tag as Hex);
+  const client = createPublicClient({ transport: custom({ async request({ method, params }: { method: string; params?: unknown }) {
+    const args = (params ?? []) as readonly unknown[];
+    switch (method) {
+      case "eth_chainId": return numberToHex(31337);
+      case "eth_blockNumber": return numberToHex(state.head);
+      case "eth_getCode": return CODE;
+      case "eth_getBlockByNumber": {
+        const number = blockOf(args[0]);
+        if (number > state.head) return null;
+        return { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
+      }
+      case "eth_call": {
+        const { to, data } = args[0] as { to: Address; data: Hex };
+        return call(to, data, blockOf(args[1]));
+      }
+      default: throw new Error(`Unexpected RPC request ${method}`);
+    }
+  } }, { retryCount: 0 }) });
+  const service = createRaffleService(client, manifest, memoryPendingJournal());
+  return { state, service, manifest };
+}
+
+/**
+ * The seller's wallet sends of Create's custody steps. Each send is mined in the next block and confirmed once the block
+ * after it exists, as RECEIPT_CONFIRMATIONS requires.
+ */
+function createSends(c: ReturnType<typeof chain>) {
+  const receipts = new Map<Hex, CanonicalReceipt>();
+  let nonce = 0;
+  vi.spyOn(c.service, "prepare").mockImplementation(async ({ action }) => {
+    if (action.kind === "approvePrize") return { action, to: NFT, data: encodeFunctionData({ abi: erc721Abi, functionName: "approve", args: [c.manifest.address, draft.tokenId] }), value: 0n } as never;
+    if (action.kind === "escrow") return { action, to: c.manifest.address, data: encodeFunctionData({ abi: raffleAbi, functionName: "escrow", args: [action.id] }), value: 0n } as never;
+    throw new Error(`This Create does not send ${action.kind}.`);
+  });
+  vi.spyOn(c.service, "submit").mockImplementation(async ({ prepared, beforeRequest }) => {
+    const tx = { to: prepared.to, data: prepared.data, value: prepared.value };
+    beforeRequest?.({ id: `send ${nonce}`, nonce, intentHash: transactionIntent(tx), startedBlock: c.state.head.toString() });
+    const block = ++c.state.head;
+    if (prepared.action.kind === "approvePrize") c.state.steps.nftApproved = block;
+    else c.state.steps.locked = block;
+    const hash = keccak256(toBytes(`${c.manifest.address} send ${nonce}`));
+    receipts.set(hash, { hash, account: SELLER, chainId: 31337, ...tx, nonce: nonce++, blockNumber: block, status: "success" });
+    return { hash, account: SELLER, chainId: 31337, ...tx };
+  });
+  vi.spyOn(c.service, "confirm").mockImplementation(async ({ transaction }) => {
+    const receipt = receipts.get(transaction.hash);
+    if (!receipt) throw new Error("Unknown send.");
+    c.state.head += 1n;
+    return { kind: "confirmed", hash: receipt.hash, blockNumber: receipt.blockNumber, replacedHash: null, receipt };
+  });
+}
+
+async function sellerWallet() {
+  const provider: WalletProvider = { async request({ method }) {
+    if (method === "eth_accounts" || method === "eth_requestAccounts") return [SELLER];
+    if (method === "eth_chainId") return "0x7a69";
+    if (method === "wallet_switchEthereumChain") return null;
+    throw new Error(`Unexpected wallet request ${method}`);
+  } };
+  const wallet = new WalletSession(provider, 31337);
+  await wallet.connect();
+  return wallet;
+}
+
+/** The studio's Create for raffle 1, whose draft is on chain: it approves the NFT, locks it, and returns the final read. */
+async function create(c: ReturnType<typeof chain>, wallet: WalletSession) {
+  createSends(c);
+  return finishCreate({
+    service: c.service, wallet, draft, record: { kind: "draft", data: encodeDraft(draft), creationHash: null, id: ID.toString(), pending: null },
+    save: () => undefined, assertIntent: () => undefined, onStep: () => undefined
+  });
+}
+
+const unmount: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const close of unmount.splice(0)) await close();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/**
+ * Renders the component `load` imports in a React root over the fake DOM; react-dom and the component load after the DOM
+ * is installed. `settle` runs the fake clock until `ready` holds, for up to ten seconds.
+ */
+async function render<P extends object>(load: () => Promise<(props: P) => React.ReactNode>, props: P) {
+  const { container } = installFakeDom();
+  const { createRoot } = await import("react-dom/client");
+  const component = await load();
+  const root = createRoot(container as unknown as Element);
+  unmount.push(() => act(async () => { root.unmount(); }));
+  await act(async () => { root.render(createElement(component, props)); });
+  const text = () => container.textContent;
+  return {
+    text,
+    async settle(ready: () => boolean) {
+      for (let step = 0; step < 400 && !ready(); step++) await act(async () => { await vi.advanceTimersByTimeAsync(25); });
+      if (!ready()) throw new Error(`The page did not settle: ${text()}`);
+    }
+  };
+}
+
+/** The seller's page for raffle 1, as the studio opens it after Create. */
+async function sellerPage(c: ReturnType<typeof chain>, wallet: WalletSession) {
+  const page = await render(async () => (await import("../../components/workflow/RaffleWorkspace")).RaffleWorkspace, {
+    mode: "seller", browser: { kind: "configured", service: c.service, wallet }, id: ID, termsHash: PUBLISHED_TERMS_HASH, availableActions,
+    recoverCommitment: async () => { throw new Error("Unexpected commitment recovery"); }
+  });
+  await page.settle(() => !page.text().includes("Loading raffle") && !page.text().includes("Updating"));
+  return page;
+}
+
+describe("FU-3 the raffle page Create opens when it finishes", () => {
+  it("control: with nothing confirmed in this page session, as after a full reload, shows what the node answering latest returns", async () => {
+    vi.useFakeTimers();
+    const c = chain("0x6666666666666666666666666666666666666600", 105n, { created: 100n, nftApproved: 102n, locked: 104n });
+    const wallet = await sellerWallet();
+    c.state.lag = { block: 103n, until: Date.now() + 1_000 };
+    const page = await sellerPage(c, wallet);
+    expect(page.text()).toContain("Finish creating your raffle");
+    expect(page.text()).toContain("State block103");
+  });
+
+  it("reads from the block that showed the NFT locked while the node answering latest is behind the lock", async () => {
+    vi.useFakeTimers();
+    const c = chain("0x6666666666666666666666666666666666666601", 101n, { created: 100n });
+    const wallet = await sellerWallet();
+    const created = await create(c, wallet);
+    // The approval was mined at 102 and the lock at 104; Create's last read, at 105, showed the NFT locked.
+    expect([c.state.steps.nftApproved, c.state.steps.locked, created.block.number]).toEqual([102n, 104n, 105n]);
+
+    // The studio opens /seller/1. For the next second, "latest" comes from a node at block 103, before the lock.
+    c.state.lag = { block: 103n, until: Date.now() + 1_000 };
+    const page = await sellerPage(c, wallet);
+    expect(page.text()).not.toContain("Finish creating your raffle");
+    expect(page.text()).toContain("Your NFT is locked in. Once LABx approves, you can list it here.");
+    expect(page.text()).toContain("State block105");
+  });
+});
