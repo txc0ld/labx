@@ -492,6 +492,25 @@ describe("draw runner stored record of its sends", () => {
     expect(await run(chain, store, at(17))).toMatchObject({ ok: true, status: "complete", sends: 3 });
     expect(broadcasts.slice(17)).toEqual(["close:0:18:1", "snapshot:1:18:1", "requestRandomness:2:18:1"]);
   });
+
+  it("keeps the send the node holds in a full record, and replaces it after 16 replacements were lost", async () => {
+    const store = new MemoryStore(), { chain, state, broadcasts, versions, held } = poolChain();
+    expect(await run(chain, store, at(0))).toMatchObject({ ...waiting, sends: 1 });
+    // The node holds the 2 gwei close. Each replacement is lost in transit while the suggested fee falls from 40 gwei.
+    for (let k = 1; k <= 16; k++) {
+      state.quote = fees(String(41 - k), "1");
+      state.deliveries.push("lost in transit");
+      expect(await run(chain, store, at(k))).toMatchObject({ ...waiting, sends: 1 });
+    }
+    expect(held()).toEqual(["close:0:2:1"]);
+    // The oldest replacement makes room, not the close.
+    const [close, , ...newest] = versions();
+    expect(await record(store)).toEqual({ runner, nonce: 0, sends: [close, ...newest].map(listed) });
+    state.quote = fees("24", "1");
+    state.mine = true;
+    expect(await run(chain, store, at(17))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts).toEqual(["close:0:2:1", ...Array.from({ length: 17 }, (_, k) => `close:0:${40 - k}:1.1`), "snapshot:1:24:1", "requestRandomness:2:24:1"]);
+  });
 });
 
 type Status = "0x1" | "0x0";

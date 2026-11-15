@@ -35,7 +35,10 @@ const CURSOR_KEY = "draw-runner:cursor";
 const LOW_WATER_KEY = "draw-runner:low-water";
 /** The nonce of the runner's last send, and the hash and fees of every transaction it signed at that nonce, oldest first. */
 const LAST_SEND_KEY = "draw-runner:last-send";
-/** Most sends the record keeps for one nonce. Past this the oldest is dropped, as a broadcast outage adds one send a run. */
+/**
+ * Most sends the record keeps for one nonce. Past this the oldest is dropped, as a broadcast outage adds one send a run,
+ * but never the send the run found held in the pool, which later runs must still know to replace it.
+ */
 const MAX_RECORDED_SENDS = 16;
 
 export type Quote = { gasLimit: bigint; maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
@@ -236,10 +239,10 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
           record(action, null, "failed", errorCategory(error));
           stop("interrupted", id); break raffles;
         }
+        let held: RecordedSend | undefined;
         if (nonce.pending !== nonce.latest) {
           // Only one of the runner's own recorded sends, alone in the pool, is replaced, and only once fees have risen past
           // it. A transaction that took its place, such as an operator's cancellation, is waited for. So is a failed read.
-          let held: RecordedSend | undefined;
           for (const send of nonce.pending === nonce.latest + 1 ? [...sends].reverse() : []) {
             if (await bounded(chain.pendingAt(send.hash, nonce.latest)).catch(() => false)) { held = send; break; }
           }
@@ -254,10 +257,11 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
         // The transaction is stored before it is broadcast, so a later run knows it as its own whatever becomes of the
         // broadcast. One that cannot be stored is not broadcast.
         const listed = [...sends.filter(send => send.hash !== signed.hash), { hash: signed.hash, maxFeePerGas: quote.maxFeePerGas, maxPriorityFeePerGas: quote.maxPriorityFeePerGas }];
+        while (listed.length > MAX_RECORDED_SENDS) listed.splice(listed.findIndex(send => send !== held), 1);
         try {
           await bounded(store.set(LAST_SEND_KEY, JSON.stringify({
             runner: chain.runner, nonce: nonce.latest,
-            sends: listed.slice(-MAX_RECORDED_SENDS).map(send => ({ hash: send.hash, maxFeePerGas: send.maxFeePerGas.toString(), maxPriorityFeePerGas: send.maxPriorityFeePerGas.toString() }))
+            sends: listed.map(send => ({ hash: send.hash, maxFeePerGas: send.maxFeePerGas.toString(), maxPriorityFeePerGas: send.maxPriorityFeePerGas.toString() }))
           })));
         } catch (error) {
           record(action, null, "failed", errorCategory(error));
