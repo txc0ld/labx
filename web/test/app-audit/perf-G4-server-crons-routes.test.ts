@@ -719,6 +719,10 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
         };
         await revertChain(clean);
         writeResults();
+        // P16: smaller batches are quoted on their own, so a run reads and prepares once for each step it sends and once
+        // for the first batch, reads the batch that fits once more, and reads once more where it stops.
+        expect(modeled.map(run => [run.sends, run.log.calls.read, run.log.calls.prepare]))
+          .toEqual(lots === 100 ? [[6, 8, 7], [3, 5, 4]] : [...Array.from({ length: 7 }, () => [6, 8, 7]), [3, 5, 4]]);
       }
     }, 1_200_000);
 
@@ -1002,6 +1006,9 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
             mailsSent: sent
           });
           writeResults();
+          // P17: every run before the one that catches up ingests two pages, however far density shortened them.
+          expect(catchUp.slice(0, -1).map(run => run.body.ingestedPages).filter(pages => pages !== 2)).toEqual([]);
+          expect(aggregate(catchUp).statuses).toEqual(backlog > 0 ? ["ok"] : []);
         }
       }
     }, 2_400_000);
