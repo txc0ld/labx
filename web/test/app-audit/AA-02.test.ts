@@ -370,8 +370,9 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
     // The page's pending-send check clears the record from the nonces once the escrow is two blocks deep.
     await c.mine();
     const pending = await c.service.pending({ wallet: flow.wallet });
-    expect(pending).toMatchObject({ hash: null });
-    expect(await c.service.settlePending({ wallet: flow.wallet, expected: pending! })).toEqual({ kind: "spent" });
+    if (!pending) throw new Error("The lost escrow left no pending record.");
+    expect(pending.hash).toBeNull();
+    expect(await c.service.settlePending({ wallet: flow.wallet, expected: pending })).toEqual({ kind: "spent" });
     // One press while the node is behind the escrow, then one after it has caught up.
     results.push(await flow.press());
     flow.lag.behind = null;
