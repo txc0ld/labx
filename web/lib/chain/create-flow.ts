@@ -3,6 +3,7 @@ import { transactionIntent } from "./pending-journal";
 import { raffleAbi } from "./abi";
 import { hash, sameAddress } from "./validation";
 import type { RaffleService, WalletSessionPort } from "./ports";
+import type { TransactionOutcomes } from "./transaction-outcomes";
 import type { CanonicalReceipt, DraftInput, RaffleSnapshot, SubmissionCheckpoint, SubmittedAction, WorkflowAction } from "./types";
 
 type Step = "createDraft" | "approvePrize" | "escrow";
@@ -168,6 +169,8 @@ export function retireCompletedCreate(storage: Storage, key: string, expected: E
   if (storage.getItem(key) !== null) throw new Error("The completed creation could not be retired.");
 }
 type DraftRecord = Extract<CreateRecord, { kind: "draft" }>;
+/** The page's outcome owner, which retires the outcomes of a send that a step's own watch finds replaced. */
+type CreateOutcomes = Pick<TransactionOutcomes, "retireReplaced">;
 function stepTransaction(service: RaffleService, draft: DraftInput, step: Step, id: string | null) {
   if (step === "createDraft") return { to: service.manifest.address, data: encodeDraft(draft), value: 0n };
   if (!id) throw new Error("Recover the created raffle before its custody transaction.");
@@ -175,9 +178,9 @@ function stepTransaction(service: RaffleService, draft: DraftInput, step: Step, 
     ? { to: draft.nft, data: encodeFunctionData({ abi: erc721Abi, functionName: "approve", args: [service.manifest.address, draft.tokenId] }), value: 0n }
     : { to: service.manifest.address, data: encodeFunctionData({ abi: raffleAbi, functionName: "escrow", args: [BigInt(id)] }), value: 0n };
 }
-async function settleCreateStep({ service, wallet, record, save, assertIntent, transaction, recoveryHash }: {
+async function settleCreateStep({ service, wallet, record, save, assertIntent, transaction, recoveryHash, outcomes }: {
   service: RaffleService; wallet: WalletSessionPort; record: DraftRecord; save: (record: DraftRecord) => void;
-  assertIntent: () => void; transaction?: SubmittedAction; recoveryHash?: Hex;
+  assertIntent: () => void; transaction?: SubmittedAction; recoveryHash?: Hex; outcomes?: CreateOutcomes;
 }): Promise<CanonicalReceipt> {
   const session = wallet.getSnapshot();
   if (session.kind !== "connected" || !record.pending) throw new Error("Recover the saved creation transaction first.");
@@ -206,7 +209,7 @@ async function settleCreateStep({ service, wallet, record, save, assertIntent, t
   let tx: SubmittedAction | null | undefined = transaction;
   if (!tx && journal) tx = await service.resume({ hash: txHash, wallet, expectedJournal: journal });
   const outcome = tx
-    ? await service.confirm({ transaction: tx, timeoutMs: 120_000, beforeJournalClear: ({ receipt }) => persistHash(receipt) })
+    ? await service.confirm({ transaction: tx, timeoutMs: 120_000, beforeJournalClear: cleared => { persistHash(cleared.receipt); outcomes?.retireReplaced(cleared); } })
     : await service.inspectOutcome({ hash: txHash, account: session.account, timeoutMs: 120_000 });
   if (outcome.kind === "pending" || outcome.kind === "unknown") throw new Error("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
   const receipt = outcome.receipt;
@@ -221,14 +224,14 @@ async function settleCreateStep({ service, wallet, record, save, assertIntent, t
   persistHash(receipt);
   return receipt;
 }
-export async function recoverCreateTransaction({ service, wallet, record, save, assertIntent, hash: recoveryHash }: {
-  service: RaffleService; wallet: WalletSessionPort; record: DraftRecord; save: (record: DraftRecord) => void; assertIntent: () => void; hash: Hex;
+export async function recoverCreateTransaction({ service, wallet, record, save, assertIntent, hash: recoveryHash, outcomes }: {
+  service: RaffleService; wallet: WalletSessionPort; record: DraftRecord; save: (record: DraftRecord) => void; assertIntent: () => void; hash: Hex; outcomes?: CreateOutcomes;
 }) {
   let current = record;
   const persist = (next: DraftRecord) => { save(next); current = next; };
   const step = record.pending?.step;
   if (!step) throw new Error("There is no saved creation transaction to recover.");
-  const receipt = await settleCreateStep({ service, wallet, record, save: persist, assertIntent, recoveryHash });
+  const receipt = await settleCreateStep({ service, wallet, record, save: persist, assertIntent, recoveryHash, outcomes });
   assertIntent();
   const confirmedBlock = receipt.blockNumber.toString();
   if (step === "createDraft") {
@@ -237,10 +240,10 @@ export async function recoverCreateTransaction({ service, wallet, record, save, 
     persist({ ...current, creationHash: receipt.hash, id: snapshot.id.toString(), pending: null, confirmedBlock });
   } else persist({ ...current, pending: null, confirmedBlock });
 }
-export async function finishCreate({ service, wallet, draft, record, save, assertIntent, onStep }: {
+export async function finishCreate({ service, wallet, draft, record, save, assertIntent, onStep, outcomes }: {
   service: RaffleService; wallet: WalletSessionPort; draft: DraftInput;
   record: Extract<CreateRecord, { kind: "draft" }>; save: (record: Extract<CreateRecord, { kind: "draft" }>) => void;
-  assertIntent: () => void; onStep: (step: string) => void;
+  assertIntent: () => void; onStep: (step: string) => void; outcomes?: CreateOutcomes;
 }): Promise<RaffleSnapshot> {
   const session = wallet.getSnapshot();
   if (session.kind !== "connected") throw new Error("Connect the seller wallet.");
@@ -293,7 +296,7 @@ export async function finishCreate({ service, wallet, draft, record, save, asser
       });
       persist({ ...current, pending: { step: action.kind, hash: tx.hash, ...(requested ? { checkpoint: requested } : {}) } });
     }
-    return settleCreateStep({ service, wallet, record: current, save: persist, assertIntent, transaction: tx });
+    return settleCreateStep({ service, wallet, record: current, save: persist, assertIntent, transaction: tx, outcomes });
   };
   await check();
   if (encodeDraft(draft) !== current.data) throw new Error("The saved draft differs from this creation intent.");
