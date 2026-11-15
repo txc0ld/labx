@@ -316,10 +316,10 @@ export async function finishCreate({ service, wallet, draft, record, save, asser
       }
       await check();
       // Whatever used a lost custody step's nonce was mined by the block the service proved it spent at, so reads start there.
-      const floor = state.kind === "spent" && lost.step !== "createDraft" && BigInt(current.confirmedBlock ?? 0) < state.block ? { confirmedBlock: state.block.toString() } : {};
+      const raised = state.kind === "spent" && lost.step !== "createDraft" && BigInt(current.confirmedBlock ?? 0) < state.block ? { confirmedBlock: state.block.toString() } : {};
       // A found draft continues from its receipt. Otherwise nothing of this step can land any more, or nothing is at its nonce
       // yet and the next send uses that nonce, so the steps below send only what the chain still needs.
-      persist({ ...current, pending: found ? { ...lost, hash: found } : null, ...floor });
+      persist({ ...current, pending: found ? { ...lost, hash: found } : null, ...raised });
     }
   }
   let snapshot: RaffleSnapshot;
