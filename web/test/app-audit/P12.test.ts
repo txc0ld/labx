@@ -4,6 +4,10 @@
  * from the snapshot's block (reader.ts readRevealTime). A read that finds no Revealed event in that span cannot find one
  * from a later block either, so it must not be repeated at every later snapshot. Other failed reads are repeated.
  *
+ * LF-1: one empty answer must not become final, because a logs node behind the raffle read, or a read across a reorg, can
+ * miss a recent Revealed event. The search runs once more from a raffle read at least two blocks later, and only a second
+ * miss is final.
+ *
  * The hook runs in a React root over the fake DOM with the real raffle service. The RPC is a fake node.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -39,7 +43,10 @@ function fakeNode(logs: (fromBlock: bigint, toBlock: bigint) => unknown[]) {
         const number = args[0] === "latest" ? HEAD : BigInt(args[0] as Hex);
         return { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
       }
-      case "eth_getBlockByHash": return args[0] === blockHash(29_000n) ? { number: numberToHex(29_000n), hash: blockHash(29_000n), timestamp: numberToHex(blockTime(29_000n)) } : null;
+      case "eth_getBlockByHash": {
+        const number = [29_000n, 29_999n].find(revealed => blockHash(revealed) === args[0]);
+        return number === undefined ? null : { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
+      }
       case "eth_getCode": return CODE;
       case "eth_call": {
         const { functionName } = decodeFunctionData({ abi: raffleAbi, data: (args[0] as { data: Hex }).data });
@@ -58,11 +65,12 @@ function fakeNode(logs: (fromBlock: bigint, toBlock: bigint) => unknown[]) {
   const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, address: LABX, runtimeCodeHash: keccak256(CODE), version: 3, deploymentBlock: 1n, usdc: USDC };
   return { node, service: createRaffleService(client, manifest) };
 }
-const revealedAt29000 = (fromBlock: bigint, toBlock: bigint) => fromBlock <= 29_000n && 29_000n <= toBlock ? [{
+const revealedAt = (block: bigint) => (fromBlock: bigint, toBlock: bigint) => fromBlock <= block && block <= toBlock ? [{
   address: LABX, topics: encodeEventTopics({ abi: raffleAbi, eventName: "Revealed", args: { id: ID } }),
   data: encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [keccak256(toBytes("public")), keccak256(toBytes("private"))]),
-  blockNumber: numberToHex(29_000n), blockHash: blockHash(29_000n), transactionHash: keccak256(toBytes("reveal")), transactionIndex: "0x0", logIndex: "0x0", removed: false
+  blockNumber: numberToHex(block), blockHash: blockHash(block), transactionHash: keccak256(toBytes("reveal")), transactionIndex: "0x0", logIndex: "0x0", removed: false
 }] : [];
+const revealedAt29000 = revealedAt(29_000n);
 
 const unmount: (() => Promise<void>)[] = [];
 
@@ -97,10 +105,18 @@ describe("P12 the reveal time on the seller pages", () => {
     expect(node.logReads).toBe(1);
   });
 
-  it("reads a Revealed event it cannot find once, not again at each later raffle block", async () => {
+  it("reads a Revealed event it cannot find twice, two blocks apart, not again at each later raffle block", async () => {
     const { node, service } = fakeNode(() => []);
-    expect(await sellerPage(service, [HEAD, HEAD + 1n, HEAD + 2n])).toBe(blockTime(HEAD));
-    expect(node.logReads).toBe(10);
+    expect(await sellerPage(service, [HEAD, HEAD + 1n, HEAD + 2n, HEAD + 3n, HEAD + 4n])).toBe(blockTime(HEAD));
+    expect(node.logReads).toBe(20);
+  });
+
+  it("finds a recent Revealed event that a logs node behind the raffle read missed, two blocks later", async () => {
+    // The first search's logs come from a node that has seen up to block 29,998, so it misses the reveal at 29,999.
+    const reveal = revealedAt(29_999n);
+    const fake = fakeNode((fromBlock, toBlock) => reveal(fromBlock, fake.node.logReads <= 10 && toBlock > 29_998n ? 29_998n : toBlock));
+    expect(await sellerPage(fake.service, [HEAD, HEAD + 1n, HEAD + 2n])).toBe(blockTime(29_999n));
+    expect(fake.node.logReads).toBe(11);
   });
 
   it("control: tries a read that failed for another reason again at the next raffle block", async () => {
