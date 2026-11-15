@@ -547,7 +547,7 @@ describe.runIf(CHAIN)("G2 log scans on an isolated Anvil chain (500,000 blocks, 
     anvil.repeatAtNextBlocks = { note: "useRevealTime retries a failed read for each new snapshot block; SellerActivity reloads on each snapshot hash.", rounds };
   }, 900_000);
 
-  it("fails a history load on a window with 5,001 contract events, and Try again fails the same way", async () => {
+  it("loads history across a window with 5,001 other accounts' events, on the first load and on Try again", async () => {
     calls.length = 0;
     const { head, mineBlock, mineTo } = seeder(chain);
     await mineTo(seeded.H + 30_000n);
@@ -571,7 +571,7 @@ describe.runIf(CHAIN)("G2 log scans on an isolated Anvil chain (500,000 blocks, 
     const exactly5000 = await measured(calls, () => service.history({ account: seeded.target, toBlock: fullBlock, block: at }));
     const failing = windowsOf(calls.filter(call => call.method === "eth_getLogs" && (call.logs?.length ?? 0) > 5_000)).at(-1);
     const whatIf = failing ? await measured(calls, () => createPublicClient({ transport: browserReadTransport(rpc.url, null) }).request({ method: "eth_getLogs", params: [{ address: chain.manifest.address, fromBlock: numberToHex(failing.fromBlock), toBlock: numberToHex(failing.toBlock), topics: holderTopics(seeded.target) }] })) : null;
-    expect(firstAttempt.error).toMatch(/Too many events in this block range/);
+    expect(firstAttempt.error).toBeNull();
     expect(tryAgain.error).toBe(firstAttempt.error);
     expect(exactly5000.error).toBeNull();
     anvil.ceiling = {
@@ -695,7 +695,7 @@ describe.runIf(PERF)("G2 pruned-history fallback on fake JSON-RPC nodes (200-has
         const reader = await warmReader(net);
         const run = await measured(calls, () => reader.history({ account: BUYER, toBlock: net.windowEnd }));
         const record = fallbackRecord(net, distinct, run, (run.value as { items: unknown[] } | null)?.items.length ?? null);
-        expect(record.headerReads).toBe(distinct);
+        expect(record.headerReads).toBe(ACCOUNT_LOGS);
         expect(record.items).toBe(ACCOUNT_LOGS);
         perWindow.push(record);
         const filtered = await measured(calls, () => browserClient(net).request({ method: "eth_getLogs", params: [{ address: LABX, fromBlock: numberToHex(net.windowEnd - (WINDOW - 1n)), toBlock: numberToHex(net.windowEnd), topics: holderTopics(BUYER) }] }));

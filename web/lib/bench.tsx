@@ -113,6 +113,8 @@ export function BenchProvider({ children }: { children: ReactNode }) {
   const loadingPage = useRef(false);
   const refreshCatalog = useCallback(async () => {
     const request = ++generation.current;
+    // A reloaded catalog also replaces a failed Load more.
+    setState(current => current.banner?.text === MORE_RAFFLES_FAILED ? { ...current, banner: undefined } : current);
     if (browser.kind !== "configured") { setCatalog({ kind: "unavailable", reason: browser.reason }); return; }
     setCatalog({ kind: "loading" });
     try {

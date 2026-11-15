@@ -652,7 +652,8 @@ function OwnerExecutionFlowScope({ service, wallet, currentWallet, review, onRec
             pendingHash ??= confirmation.hash;
             continue;
           }
-          window.localStorage.removeItem(storageKey);
+          await retireIntent(intent);
+          if (!isCurrent(operation)) return;
           setHashInput(confirmation.hash);
           discoveryOperation.current = null;
           setState({ kind: "executed", confirmation });
@@ -710,7 +711,8 @@ function OwnerExecutionFlowScope({ service, wallet, currentWallet, review, onRec
         if (!navigator.locks) throw new Error("Safe recovery requires a browser with secure Web Locks.");
         await navigator.locks.request(storageKey, () => {
           if (!isCurrent(operation)) throw new Error("This review is no longer active.");
-          if (dispatch && window.localStorage.getItem(storageKey) !== null) throw new Error("A saved owner execution is still pending. Wait for canonical recovery before another request.");
+          // A file download is refused too: it would replace another tab's saved request and its recovery.
+          if (window.localStorage.getItem(storageKey) !== null) throw new Error("A saved owner execution is still pending. Wait for canonical recovery before another request.");
           persistHandoff(intent, dispatch ? "wallet-request" : "file");
           exported = intent;
           window.localStorage.setItem(storageKey, raw);
@@ -800,6 +802,17 @@ function OwnerExecutionFlowScope({ service, wallet, currentWallet, review, onRec
   function canonicalIntent(raw: string) {
     return serializeOwnerExecutionIntent(parseOwnerExecutionIntent(raw, service.manifest, owner));
   }
+  /** Removes the saved intent only while it is still `intent`: another tab may have saved a newer one under the same key. */
+  async function retireIntent(intent: OwnerExecutionIntent) {
+    if (!navigator.locks) throw new Error("Safe recovery requires a browser with secure Web Locks.");
+    const retired = canonicalIntent(serializeOwnerExecutionIntent(intent));
+    await navigator.locks.request(storageKey, () => {
+      const raw = window.localStorage.getItem(storageKey);
+      let saved: string | null = null;
+      try { saved = raw === null ? null : canonicalIntent(raw); } catch { /* An unreadable record is not this intent. The next load removes it. */ }
+      if (saved === retired) window.localStorage.removeItem(storageKey);
+    });
+  }
   function recordExposureLocked(intent: OwnerExecutionIntent) {
     const marker = canonicalIntent(serializeOwnerExecutionIntent(intent));
     window.localStorage.setItem(exposureKey, marker);
@@ -850,7 +863,8 @@ function OwnerExecutionFlowScope({ service, wallet, currentWallet, review, onRec
       if (!isCurrent(operation)) return;
       if (confirmation.kind === "pending") setState({ kind: "pending", intent, hash: confirmation.hash, confirmationOnly });
       else {
-        window.localStorage.removeItem(storageKey);
+        await retireIntent(intent);
+        if (!isCurrent(operation)) return;
         discoveryCursor.current = undefined;
         setDiscovery({ kind: "idle" });
         setDiscoveryBusy(false);
@@ -868,9 +882,10 @@ function OwnerExecutionFlowScope({ service, wallet, currentWallet, review, onRec
     }
   }
 
-  function discardExport() {
+  function discardExport(intent: OwnerExecutionIntent) {
     invalidateOperations();
-    window.localStorage.removeItem(storageKey);
+    // Without the lock or storage the record stays, and its recovery screen returns on the next load.
+    void retireIntent(intent).catch(() => {});
     discoveryCursor.current = undefined;
     setDiscovery({ kind: "idle" });
     setDiscoveryBusy(false);
@@ -937,7 +952,7 @@ function OwnerExecutionFlowScope({ service, wallet, currentWallet, review, onRec
 
   if (state.kind === "recovery" || state.kind === "confirming" && state.confirmationOnly || state.kind === "pending" && state.confirmationOnly) {
     const intent = state.intent;
-    return <section className={styles.flow} aria-labelledby="owner-recovery-title" aria-busy={discoveryBusy}><div><p className="kicker">Revocation receipt recovery</p><h2 id="owner-recovery-title">Confirm the recorded revocation</h2></div><p>The review revision advanced exactly once and the approval is now revoked. This stored call is historical and cannot be downloaded, copied or submitted again. LABx checks for the matching outer Ethereum transaction automatically. The field below remains available if you already have its hash.</p><DiscoveryStatus state={discovery} busy={discoveryBusy} onRetry={() => void discover(intent)} />{state.kind === "recovery" && state.message ? <p className="notice error" role="alert">{state.message}</p> : null}<label className={styles.hashInput}>Executed Ethereum transaction hash<input value={hashInput} spellCheck={false} autoCapitalize="none" autoCorrect="off" placeholder="0x…" onChange={(event) => setHashInput(event.target.value.trim())} /></label>{state.kind === "pending" ? <p className="notice warning" role="status">Execution is still pending or has not reached two canonical confirmations. A matching event has not been confirmed at that depth yet.</p> : null}<div className="btn-row"><button className="btn" type="button" disabled={state.kind === "confirming" || !isHex(hashInput, { strict: true }) || hashInput.length !== 66} onClick={() => void confirm(intent, true)}>{state.kind === "confirming" ? "Checking execution…" : state.kind === "pending" ? "Check execution again" : "Confirm recorded revocation"}</button><button className="text-link" type="button" disabled={state.kind === "confirming" || discoveryBusy} onClick={discardExport}>Discard recorded review</button></div></section>;
+    return <section className={styles.flow} aria-labelledby="owner-recovery-title" aria-busy={discoveryBusy}><div><p className="kicker">Revocation receipt recovery</p><h2 id="owner-recovery-title">Confirm the recorded revocation</h2></div><p>The review revision advanced exactly once and the approval is now revoked. This stored call is historical and cannot be downloaded, copied or submitted again. LABx checks for the matching outer Ethereum transaction automatically. The field below remains available if you already have its hash.</p><DiscoveryStatus state={discovery} busy={discoveryBusy} onRetry={() => void discover(intent)} />{state.kind === "recovery" && state.message ? <p className="notice error" role="alert">{state.message}</p> : null}<label className={styles.hashInput}>Executed Ethereum transaction hash<input value={hashInput} spellCheck={false} autoCapitalize="none" autoCorrect="off" placeholder="0x…" onChange={(event) => setHashInput(event.target.value.trim())} /></label>{state.kind === "pending" ? <p className="notice warning" role="status">Execution is still pending or has not reached two canonical confirmations. A matching event has not been confirmed at that depth yet.</p> : null}<div className="btn-row"><button className="btn" type="button" disabled={state.kind === "confirming" || !isHex(hashInput, { strict: true }) || hashInput.length !== 66} onClick={() => void confirm(intent, true)}>{state.kind === "confirming" ? "Checking execution…" : state.kind === "pending" ? "Check execution again" : "Confirm recorded revocation"}</button><button className="text-link" type="button" disabled={state.kind === "confirming" || discoveryBusy} onClick={() => discardExport(intent)}>Discard recorded review</button></div></section>;
   }
 
   if (state.kind === "executed") {
