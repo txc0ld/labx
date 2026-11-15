@@ -28,7 +28,8 @@ type RecordsState =
   | { kind: "ready-history"; purchases: readonly HistoryItem[]; signed?: SignedRecords }
   | { kind: "loading-records"; purchases: readonly HistoryItem[]; signed?: SignedRecords }
   | { kind: "ready"; purchases: readonly HistoryItem[]; records: PrivateRecords }
-  | { kind: "error"; message: string };
+  /** A failed Load more or signature keeps the purchases and the records already signed, and Retry lists them again. */
+  | { kind: "error"; message: string; previous?: Extract<RecordsState, { kind: "ready-history" | "ready" }> };
 
 type ConnectedWallet = Extract<WalletSnapshot, { kind: "connected" }>;
 
@@ -72,7 +73,7 @@ export function PrivateRecordsPanel({ browser, email, readRecords, deliverReceip
         setState(signed && signed.count === items.length ? { kind: "ready", purchases: items, records: signed.records } : { kind: "ready-history", purchases: items, signed });
       }
     } catch (error) {
-      if (version === request.current) setState({ kind: "error", message: error instanceof Error ? error.message : "Purchase history could not be loaded." });
+      if (version === request.current) setState({ kind: "error", message: error instanceof Error ? error.message : "Purchase history could not be loaded.", previous: more && (state.kind === "ready" || state.kind === "ready-history") ? state : undefined });
     }
   }
 
@@ -103,15 +104,17 @@ export function PrivateRecordsPanel({ browser, email, readRecords, deliverReceip
     recordsInFlight.current = { token, wallet: expected };
     const version = ++request.current;
     setState({ kind: "loading-records", purchases, signed });
+    const withSigned = (fresh: PrivateRecords): PrivateRecords => signed
+      ? { agreements: [...new Map([...signed.records.agreements, ...fresh.agreements].map((item) => [item.raffleId, item])).values()], receipts: [...signed.records.receipts, ...fresh.receipts] }
+      : fresh;
+    let kept = signed;
     try {
       // Only purchases without a signed record ask for a signature.
-      const fresh = await loadPrivateRecordBatches(purchases.slice(signed?.count ?? 0), readRecords, () => version === request.current);
-      const records = signed
-        ? { agreements: [...new Map([...signed.records.agreements, ...fresh.agreements].map((item) => [item.raffleId, item])).values()], receipts: [...signed.records.receipts, ...fresh.receipts] }
-        : fresh;
-      if (version === request.current) setState({ kind: "ready", purchases, records });
+      const fresh = await loadPrivateRecordBatches(purchases.slice(signed?.count ?? 0), readRecords, () => version === request.current, (records, count) => { kept = { records: withSigned(records), count: (signed?.count ?? 0) + count }; });
+      if (version === request.current) setState({ kind: "ready", purchases, records: withSigned(fresh) });
     } catch (error) {
-      if (version === request.current) setState({ kind: "error", message: error instanceof Error ? error.message : "Private records could not be loaded." });
+      // Records that earlier signatures read stay listed, so signing again asks only for the rest.
+      if (version === request.current) setState({ kind: "error", message: error instanceof Error ? error.message : "Private records could not be loaded.", previous: { kind: "ready-history", purchases, signed: kept } });
     } finally {
       if (recordsInFlight.current?.token === token) recordsInFlight.current = null;
     }
@@ -148,16 +151,17 @@ export function PrivateRecordsPanel({ browser, email, readRecords, deliverReceip
   if (loading) return <p className="notice" role="status">Loading your purchases…</p>;
   if (browser.kind === "unavailable") return <p className="notice warning" role="status">{browser.reason}</p>;
   const signatures = state.kind === "ready-history" || state.kind === "loading-records" ? Math.ceil((state.purchases.length - (state.signed?.count ?? 0)) / 30) : 0;
-  // Signed receipts stay listed while older purchases wait for their signature.
-  const shown = state.kind === "ready" ? state
-    : (state.kind === "ready-history" || state.kind === "loading-records") && state.signed ? { purchases: state.purchases.slice(0, state.signed.count), records: state.signed.records } : null;
+  // Signed receipts stay listed while older purchases wait for their signature, and after a failed step.
+  const listed = state.kind === "error" ? state.previous : state;
+  const shown = listed?.kind === "ready" ? listed
+    : (listed?.kind === "ready-history" || listed?.kind === "loading-records") && listed.signed ? { purchases: listed.purchases.slice(0, listed.signed.count), records: listed.signed.records } : null;
   return (
     <WalletGate wallet={browser.wallet}>
       {state.kind === "loading-history" ? <p className="notice" role="status">Loading your purchases…</p> : null}
-      {state.kind === "error" ? <div className="notice error stack" role="alert"><span>{state.message}</span><button className="btn btn-dark" type="button" onClick={() => void loadHistory()}>Retry</button></div> : null}
+      {state.kind === "error" ? <div className="notice error stack" role="alert"><span>{state.message}</span><button className="btn btn-dark" type="button" onClick={() => state.previous ? setState(state.previous) : void loadHistory()}>Retry</button></div> : null}
       {state.kind === "ready-history" && !state.purchases.length ? <div className="well pad stack"><h2>{continuation ? "No purchases found yet" : "No purchases yet"}</h2><Link className="btn btn-dark" href="/">Browse raffles</Link></div> : null}
       {(state.kind === "ready-history" || state.kind === "loading-records") && state.purchases.length ? <div className="well pad stack"><h2>See your receipts</h2><p>Signing is free and doesn’t send a transaction.{signatures > 1 ? ` You’ll sign ${signatures} times.` : ""}</p><button className="btn" type="button" disabled={state.kind === "loading-records"} onClick={() => void loadRecords(state.purchases, state.signed)}>{state.kind === "loading-records" ? "Opening wallet…" : "Sign to see receipts"}</button></div> : null}
-      {continuation && state.kind !== "loading-history" ? <div className="stack"><p className="muted" role="status">Older purchases aren’t shown yet.</p><button className="btn btn-dark" type="button" disabled={state.kind === "loading-records"} onClick={() => void loadHistory(true)}>Load more</button></div> : null}
+      {continuation && state.kind !== "loading-history" && state.kind !== "error" ? <div className="stack"><p className="muted" role="status">Older purchases aren’t shown yet.</p><button className="btn btn-dark" type="button" disabled={state.kind === "loading-records"} onClick={() => void loadHistory(true)}>Load more</button></div> : null}
       {shown ? (
         <div className="workflow-grid">
           <section className="pearl pad stack"><h2>Your purchases</h2>{email ? <p className="notice">Receipts go to {email}. <Link href="/profile#email-preferences">Change</Link></p> : <p className="notice warning">Add your email to get receipts. <Link href="/profile#email-preferences">Add email</Link></p>}<ol className="private-record-list">{shown.purchases.map((purchase) => {
