@@ -114,3 +114,118 @@ Each area was investigated at revision `70d7641` by a read-only investigator tha
 ### Contract lint triage
 
 The 69 forge lint warnings were triaged for money paths. The `unsafe-typecast` casts are bounded: `packCount` is at most `MAX_PACKS` (8), the price feed answer is checked to be positive before `uint256(answer)` in `quoteEthForUsdc`, and `block.timestamp` fits `uint64`. The `reentrancy-no-eth` sites (`escrow`, `claimPrize`, `reclaimPrize`, the ETH path and the VRF request) update state before the external call and are `nonReentrant`. No defect; the contract is immutable in any case.
+
+## Consolidated findings
+
+Forty-two findings survived merging by root cause; seven more come from the earlier audits' open issues, from an ambiguity the audit reclassified, or from the performance measurements. Severity is the independent reviewer's assessment where it differed from the investigator's, except AA-02, which stays high because it is a duplicate wallet transaction for one intent (its cost is gas: a second NFT approval, or a second escrow that reverts). "Evidence" names the reproduction test, which asserts the correct behavior and failed on the inspected revision, or says the finding rests on a traced execution path. Each finding's full record (trigger, expected and observed behavior, reviewer reasoning) is kept with the audit's working files, outside the repository.
+
+<!-- register:start -->
+| ID | Severity | Areas | Finding | Evidence | Status |
+|---|---|---|---|---|---|
+| AA-01 | high | 8 | A USDC approval that confirms after a reload or route change leaves checkout on the approval step, and the next Buy click approves again (third wallet prompt) | trace, reproduction not run (browser) | Fix on branch, review in progress |
+| AA-02 | high | 8 | Create asks the wallet again for an NFT approval or escrow it already confirmed when the read after that step comes from an RPC node behind it | test `web/test/app-audit/AA-02.test.ts` | Partially fixed (I-01); follow-ups FU-2, FU-3 in progress |
+| AA-03 | high | 3 | Create recovery looks for a lost draft only at the nonce LABx requested, so a draft the wallet sent at its own nonce and then sped up is missed and a second createRaffle is requested | test `web/test/app-audit/AA-03.test.ts` | Fixed (I-02) |
+| AA-04 | medium | 4 | Safe execution confirmation and discovery need contract state at the saved review block, which non-archive RPCs do not serve | test `web/test/app-audit/AA-04.test.ts` | Fix in progress |
+| AA-05 | medium | 9 | A Continue whose read overlaps the 4 s pending-send tick stops the chain check for good | test `web/test/app-audit/AA-05.test.ts` | Fix on branch, review in progress |
+| AA-06 | medium | 3 | An outcome checkpoint outlives its journal record when Create's own watch clears that record with a replacement receipt, leaving a permanent unverified row that blocks every TransactionFlow action | test `web/test/app-audit/AA-06.test.ts` | Fix on branch, review in progress |
+| AA-07 | low | 3, 4 | Receipt email names the tier by its zero-based contract index ('Pack #0 x 2') and formats amounts unlike the site | test `web/test/app-audit/AA-07.test.ts` | Fixed (I-07); follow-up FU-7 in progress |
+| AA-08 | low | 3 | Unlisted raffle pages show 0% fees, a 0.00 USDC minimum and a zero treasury | trace, reproduction not run (browser) | Fix on branch, review in progress |
+| AA-09 | low | 9 | The raffle page discards and reloads its artwork on every raffle re-read, flashing the placeholder | trace, reproduction not run (browser) | Fix on branch, review in progress |
+| AA-10 | low | 4, 8 | A failed step on the receipts page discards loaded purchases and signed records: Retry asks for every signature again, and Load more after the failure lists only older purchases | trace, reproduction not run (browser) | Fix in progress |
+| AA-11 | low | 2 | Privacy page understates what the browser stores and which third parties receive visitor data | trace, reproduction not run (browser) | Open: needs owner sign-off on published privacy text |
+| AA-12 | low | 3 | Create accepts a deadline over 180 days or a price over 1,000,000 USDC, asks for the setup signature, then dead-ends | trace, reproduction not run (browser) | Fixed (I-03) |
+| AA-13 | low | 1 | The public raffle page offers Cancel to the LABx owner, but the owner is a Safe and LABx refuses every direct transaction from a contract wallet | test `web/test/app-audit/AA-13.test.ts` | Fix on branch, review in progress |
+| AA-14 | low | 3 | Title error says '80 characters max' while the limit is 80 UTF-8 bytes | trace, reproduction not run (browser) | Fixed (I-03) |
+| AA-15 | low | 2 | Browser chain reads follow CCIP-Read lookups that any draft's NFT contract requests | test `web/test/app-audit/AA-15.test.ts` | Fixed (I-06) |
+| AA-16 | low | 2 | Unsigned requests make the server read the chain before any authorization, with no rate limit | test `web/test/app-audit/AA-16.test.ts` | Partially fixed (I-04); follow-up FU-8 in progress |
+| AA-17 | low | 2 | The artwork URL filter accepts loopback and .internal names written with a trailing dot | test `web/test/app-audit/AA-17.test.ts` | Fixed (I-06) |
+| AA-18 | low | 7 | Notification cron answers a bare 503 with no log line when a run throws, including a fail-closed stop of all new admin alerts | test `web/test/app-audit/AA-18.test.ts` | Fixed (I-05); follow-up FU-10 in progress |
+| AA-19 | low | 4 | A feed page cut short by its range limit returns an event cursor, so the next Load older re-scans and can return nothing | test `web/test/app-audit/AA-19.test.ts` | Fixed (I-04) |
+| AA-20 | low | 6 | A lagging node's 'header not found' shows a raffle as 'This raffle was not found.', with raw viem text | trace, reproduction not run (browser) | Fix on branch, review in progress |
+| AA-21 | low | 6 | A failed gas estimate from the RPC is reported as 'This transaction would fail on the network' and ends the automatic purchase | test `web/test/app-audit/AA-21.test.ts` | Fix on branch, review in progress (message only; requirement ambiguous) |
+| AA-22 | low | 6 | Transient RPC failures on the NFT approval and owner reads are read as 'not approved' and 'no owner' | test `web/test/app-audit/AA-22.test.ts` | Fixed (I-01); buyer-path regression FU-1 in progress |
+| AA-23 | low | 8 | A confirmed draft edit and the recovery panel's refresh still re-read without the confirmed block; a draft page keeps the older state until Refresh | trace, reproduction not run (browser) | Partially fixed (I-01); follow-up FU-4 in progress |
+| AA-24 | low | 8 | Pages mounted after a confirmed transaction read 'latest' with no minimum block (studio, profile lists, owner review); the owner page then offers Approve again | trace, reproduction not run (browser) | Ambiguous (see ambiguities) |
+| AA-25 | low | 8 | A saved-hash check that once asked for attention keeps the manual panel for the rest of the wallet session | test `web/test/app-audit/AA-25.test.ts` | Fix on branch, review in progress |
+| AA-26 | low | 6 | Notification reads multiply RPC requests during outages and rate limits instead of backing off | test `web/test/app-audit/AA-26.test.ts` | Ambiguous requirement; reproduction removed |
+| AA-27 | low | 4, 6 | /api/points has no error handling, so a store failure answers an empty 500 and Profile shows the JSON parser's error text | test `web/test/app-audit/AA-27.test.ts` | Fixed (I-05) |
+| AA-28 | low | 8 | List paging reuses the first page's pinned block, so Load more fails for good once that block is older than the RPC keeps state for | trace, reproduction not run (browser) | Ambiguous (see ambiguities) |
+| AA-29 | low | 8 | The catalog's load-more error banner survives a catalog refresh and keeps showing on Explore and Profile | trace, reproduction not run (browser) | Fix in progress |
+| AA-30 | low | 8 | The recovery panel's manual check of a replaced or dropped hash clears it without the 'replaced' report, so the control ends on an error and the page is not re-read | trace, reproduction not run (browser) | Fix on branch, review in progress |
+| AA-31 | low | 8 | One render of the previous account's history, receipts or portfolio under a new account when the wallet reports the new account without a disconnected snapshot | trace, reproduction not run (browser) | Fix in progress |
+| AA-32 | low | 3 | Failed sends use up receipt slots, so after three unacknowledged addresses a purchase can never get a receipt, and the refusal says it already went to three addresses | test `web/test/app-audit/AA-32.test.ts` | Partially fixed (I-05): message corrected, slot lockout open |
+| AA-33 | low | 7 | A failed final cursor write replaces the runner's fee-cap or pending-transaction status with 'interrupted' | test `web/test/app-audit/AA-33.test.ts` | Fix in progress |
+| AA-34 | low | 6 | Draw runner records another transaction's receipt as its own step when its send is replaced at the same nonce | test `web/test/app-audit/AA-34.test.ts` | Fix in progress |
+| AA-35 | low | 4 | Confirm the draw for a commitment the server never saved answers 503 'Try again in a minute' instead of a missing case | test `web/test/app-audit/AA-35.test.ts` | Fixed (I-05) |
+| AA-36 | low | 5 | A stale owner-review tab deletes another tab's newer saved Safe request, so Approve can send a second request for the same approval | trace, reproduction not run (browser) | Fix in progress |
+| AA-37 | low | 3, 5 | Overlapping bot check-ins both report +10 for one credit, and two that straddle UTC midnight lose a day's points | test `web/test/app-audit/AA-37.test.ts` | Open, documented (legacy route); test kept as it.fails |
+| AA-38 | info | 9 | Non-OK Resend and Upstash answers leave the response body unread and uncancelled | test `web/test/app-audit/AA-38.test.ts` | Fixed (I-08) |
+| AA-39 | low | 9 | Deploy driver writes a fixed /tmp/mainnet-verify.log that it never removes, and the offline harness overwrites it | trace, reproduction not run (not-executable) | Fix queued |
+| AA-40 | info | 9 | Signals that end the deploy driver without running its trap leave forge broadcasting | trace, reproduction not run (not-executable) | Refuted by review |
+| AA-41 | low | 9 | Deploy harness can hang forever and leaves its temporary tree when interrupted | trace, reproduction not run (not-executable) | Fix queued |
+| AA-42 | low | 9 | A local file-store write cut short by process death leaves a full store copy that git does not ignore | test `web/test/app-audit/AA-42.test.ts` | Fixed (I-08) |
+| AA-43 | medium | 3, 8, 10 | Saved outcome checkpoints build up with normal buying until an overflow row disables every action, including the automatic buy (reclassified from ambiguity) | trace; measured cost in perf-G3 | Fix on branch, review in progress |
+| SM-CLIENT-3 | high | 5, 6 | Create sends a second draft when the creation log is not found on a lagging node (state-machines.md client open issue 3) | Anvil test in three-action-flow.integration.test.ts | Fixed (I-02); residual FU-6 |
+| SM-CLIENT-4 | medium | 5, 8 | A tab keeps an unverified row after another tab settles the same send (state-machines.md client open issue 4) | trace | Fix on branch, review in progress |
+| SM-SERVER-2 | medium | 5, 6, 7 | A runner replacement lost in transit leaves the stuck transaction unreplaced; a kill between broadcast and record write leaves an unrecorded transaction (state-machines.md server issue 2 and known limit 3) | trace and earlier reviews | Fix in progress |
+| P5 | medium | 6, 10 | Account history fails for every wallet once one 2,000-block window holds more than 5,000 contract events, and downloads every account's events | perf-G2: 5,001 other-account events broke page 6 | Fix in progress |
+| P12 | low | 8, 10 | A reveal more than 20,000 blocks back never shows its time, and every new snapshot retries the read | perf-G2 | Fix in progress |
+| C1 | high (conditional) | 1, 3 | A collection whose safeTransferFrom does not check from lets anyone take a prize the contract holds (state-machines.md contracts C1; contract immutable) | Foundry test in StateMachine.t.sol | Open: owner decision (admission control or redeploy) |
+<!-- register:end -->
+
+## Issues and fixes
+
+Findings are grouped by root cause into issue-ready entries. Each fix was made in its own worktree and branch, then reviewed by an agent that did not write it. The reviewer checked the exact diff, restored the base version of each changed source file to confirm every new test fails without the fix, and ran its own behavioral probes. Counts are as reported by the fixer and confirmed by the reviewer.
+
+### I-01 Create could ask the wallet again for a step it already completed (AA-02, AA-22, AA-23; areas 6, 8)
+
+- Root cause: Create's reads after a confirmed step, the completion re-read and the edit re-read asked for the latest block with no minimum, so a load-balanced RPC node behind the step showed it undone. Separately, `readAccount` turned any failed NFT read (rate limit, timeout, "header not found") into "not owned" or "not approved".
+- Fix (merged from `app-audit/fix-create`): the create record keeps `confirmedBlock`, the newest confirmed step's block, and Create reads custody only at or after it, retrying five times two seconds apart before stopping with a message (`web/lib/chain/create-flow.ts`, `CompleteCreate.tsx`). `readAccount` uses an NFT read's default only when the collection itself answered with a revert or no data, and throws on transport errors (`web/lib/chain/reader.ts`). A confirmed draft edit passes its confirmation to the page re-read (`SellerDraftForm.tsx`, `RaffleWorkspace.tsx`).
+- Regression tests: `web/test/app-audit/AA-02.test.ts` (default and Anvil): before, the wallet got a second `approvePrize` and a second `escrow` that reverted on Anvil; after, each step is requested once. `web/test/app-audit/AA-22.test.ts` (13 cases): before, a 429 or "header not found" read as "not approved" and Create sent a second approval; after, the read fails and nothing is sent. Browser cases in `frontend-consistency.browser.test.ts` for the raffle page after Create and after a draft edit on a lagging node: failed before, pass after.
+- Review: PASS. Open follow-ups from the review: FU-1 (the stricter NFT reads also run for buyers, whose account read can now fail on them), FU-2 (a lost Approve NFT or Lock NFT step that recovery finds spent does not raise the floor), FU-3 (the studio's jump to the new raffle page starts with no floor), FU-4 (the recovery panel's refresh passes no block).
+
+### I-02 Create recovery could decide too early that no draft was made (AA-03, SM-CLIENT-3; areas 3, 5, 6)
+
+- Root cause: `findCreation` accepted only a creation at the nonce LABx had requested, and concluded "no draft" from a single log search, so a draft the wallet sent at its own nonce and sped up, or a draft a lagging log node had not indexed yet, was missed and Create sent a second `createRaffle`.
+- Fix (merged): `findCreation` accepts a `RaffleCreated` log whose transaction is from the seller, carries the checkpoint's exact intent hash (target, calldata and value) and was mined at or after the checkpoint's block, at any nonce. When the first search finds nothing, it waits until the head is two blocks past that search and searches the whole range again before Create may send (`web/lib/chain/service.ts`).
+- Regression tests: `web/test/app-audit/AA-03.test.ts` (default and Anvil): before, a second `createRaffle` reached the wallet and Anvil held two raffles for one saved draft; after, one. Three new cases in `client-state-machines.test.ts` and a new Anvil case in `three-action-flow.integration.test.ts` ("finds the draft when the first creation-log search comes from a node behind the nonce reads"): failed before, pass after; that file passes 26 of 26.
+- Review: PASS. Residual: the second search is timed from its own first head read rather than from the block where the nonce was proven used, and tolerates about three blocks of log-node lag (FU-6). Base behaves the same.
+
+### I-03 The Create form accepted values the contract refuses (AA-12, AA-14; area 3)
+
+- Fix (merged): the form checks the 180-day sales window and the 1,000,000 USDC price cap before any wallet prompt, using the limits the action builder already enforces (`SellerDraftForm.tsx`, `web/lib/chain/actions.ts`, `format.ts`). The title message names UTF-8 bytes, which is what the contract counts.
+- Regression test: `web/test/seller-draft-limits.test.ts`. Before, a deadline 181 days ahead and a 2,000,000 USDC price passed the form and failed only after the setup signature, and 27 hiragana gave "80 characters max"; after, the form refuses them with the limit stated.
+
+### I-04 Unsigned requests cost server work, and the public feed re-scanned (AA-16, AA-19, P7, P8; areas 2, 4, 10)
+
+- Root cause: signed routes attested the deployment (five RPC reads, 47.9 KB of bytecode) before checking the signature; the feed checked the chain id and finalized head once per range, cached only by exact cursor, and returned an event cursor even when a page stopped on its range limit.
+- Fix (merged from `app-audit/fix-server`): every signed route checks its fields and the signature before the attestation (`web/lib/chain/server.ts`, the route files); the receipt and agreement routes refuse a body without its signed fields before any read; uncached feed scans are limited per client; the feed reads the chain id and finalized head once per page and rechecks the head after the last range (`web/lib/notifications/public-feed.ts`, `events.ts`); a page cut short by its range returns a range cursor.
+- Regression tests: `web/test/app-audit/AA-16.test.ts` (20 cases): before, a signature no wallet can make cost 5 reads (agreements 6) and 100 feed cursors from one client cost 2,600 requests; after, 0 reads for such a signature and the per-client limit applies. `notification-public-http.test.ts`: one chain id and head check per page (before 21 reads on the fake client for four empty ranges). `web/test/app-audit/AA-19.test.ts`: before, pages `[["2"], [], ["1"]]` with 99,990 blocks re-read; after, `[["2"], ["1"]]`.
+- Review: PASS, with notes. A signature that viem can only judge by asking the node still costs the full attestation, one read more than before (FU-8). `GET /api/workflow/context` still attests on every public request. Off Vercel every client shares one feed bucket, the same design as the NFT picker. The feed's worst case per uncached page rises from 70 to 73 reads because the head checks now sit outside the 64-read budget, while empty and sparse pages cost much less.
+
+### I-05 Server failures reported with the wrong status or no log line (AA-27, AA-35, AA-18, AA-32; areas 4, 6, 7)
+
+- Fix (merged): `/api/points` answers 503 "Points are unavailable." with a fixed log line instead of Next.js's empty 500; confirming the draw for a commitment the server never saved answers 404 with a plain message instead of 503 "try again" (`reserve.ts`, `workflow-records.ts`, the reveal route); every notification cron 503 logs a fixed line with its stage, never error text; the fourth-address receipt refusal says "Receipt was already requested for three addresses."
+- Regression tests: `AA-27.test.ts`, `AA-35.test.ts`, `AA-18.test.ts`, `AA-32.test.ts` and the updated message in `receipt-agreement.test.ts`; each failed before and passes after.
+- Open: AA-32's slot lockout. Three unacknowledged addresses still use up a purchase's receipt slots for good, because a slot cannot be released without risking a second mail to an address that may have received the first; the store has no compare-and-delete. AA-18's log line does not yet say what kind of failure it was (FU-10).
+
+### I-06 Untrusted hosts reached through artwork URLs and CCIP-Read (AA-15, AA-17; area 2)
+
+- Fix (merged): the browser chain client sets `ccipRead: false`, as the server clients already did, so a draft's NFT contract can no longer make visitors' browsers fetch URLs it chooses (`web/lib/chain/browser.ts`); the artwork URL filter refuses any host name ending in a dot, which had let `localhost.` and `*.internal.` through (`web/lib/chain/metadata.ts`).
+- Regression tests: `AA-15.test.ts` (before, one artwork or admission read sent 2 requests to the URLs in an `OffchainLookup` revert, an account read 6; after, 0) and `AA-17.test.ts` (9 cases).
+
+### I-07 The receipt email named the tier by its zero-based index (AA-07; areas 3, 4)
+
+- Fix (merged): the receipt names the pack by its on-chain name read at the purchase's finalized block, and formats amounts the way the site does (`web/lib/purchase-proof.ts`): "2 × Entry", "50.00 USDC" instead of "Pack #0 x 2", "50 USDC".
+- Regression test: `AA-07.test.ts` (6 cases), failed before, passes after.
+- Open: the pack name is seller-chosen text (1 to 32 bytes) and can carry line breaks into the plain-text part (FU-7).
+
+### I-08 Resource hygiene on the server (AA-38, AA-42; area 9)
+
+- Fix (merged): Resend and Upstash response bodies are cancelled on a non-OK answer instead of being left unread (`receipt-delivery.ts`, `store.ts`); `.gitignore` ignores the local file store's temporary files, which a killed write can leave behind.
+- Regression tests: `AA-38.test.ts`, `AA-42.test.ts`.
+
+### Not fixed in the server group
+
+- AA-37 (bot check-in points): two overlapping check-ins both report +10, and two that straddle UTC midnight lose a day. Not fixed: the bot-token route is legacy (`LAUNCH.md` says not to revive its settings) and points carry no entry privilege. The reproduction stays in `AA-37.test.ts` as `it.fails`, so it starts failing if the behavior changes.
+- AA-26 (notification reads during outages): no established backoff requirement, so the reproduction was removed and the question is listed under ambiguities.
