@@ -156,7 +156,10 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
       let broadcastHash: Hex | null = null;
       try {
         await wallet.assertCurrent(entry.session);
-        const fresh = await build(entry.action, entry.session);
+        // Every read a build makes is pinned to its block, so while the prepared block is the latest, a second build returns
+        // the prepared transaction. A new or replaced block is built again.
+        const latest = await reader.checkedBlock();
+        const fresh = latest.hash === entry.transaction.block.hash ? entry.transaction : await build(entry.action, entry.session);
         await assertDraft(entry.action, entry.expectedDraft, account, fresh.block);
         if (!sameTransaction(fresh, entry.transaction) || fresh.amountUsdc !== entry.transaction.amountUsdc || !sameAddress(fresh.recipient, entry.transaction.recipient)) throw new Error("Amounts or recipients changed. Review this action again.");
         const fees = await checkNetworkFee(client, manifest.chainId, { account, to: entry.transaction.to, data: entry.transaction.data, value: entry.transaction.value, blockNumber: fresh.block.number });
