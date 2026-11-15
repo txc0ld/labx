@@ -265,6 +265,27 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
     ]);
   });
 
+  it("replaces four unanswered replacements that three nodes took, whichever node it reads", async () => {
+    const store = new MemoryStore(), { chain, state, broadcasts, held } = poolChain({ nodes: 3 });
+    await run(chain, store, at(0));
+    // Each replacement goes to another node, which takes it without answering, and the next run reads yet another.
+    for (const [k, maxFee, readFrom, sendTo] of [[1, "20", 0, 1], [2, "25", 1, 2], [3, "30", 0, 0], [4, "35", 2, 1]] as const) {
+      state.quote = fees(maxFee, "1");
+      state.readFrom = readFrom;
+      state.sendTo = sendTo;
+      state.deliveries.push("answer lost");
+      expect(await run(chain, store, at(k))).toMatchObject({ ...waiting, sends: 1 });
+    }
+    expect(held()).toEqual(["close:0:30:1.331", "close:0:35:1.4641", "close:0:25:1.21"]);
+    state.quote = fees("40", "1");
+    state.readFrom = state.sendTo = 0;
+    state.mine = true;
+    expect(await run(chain, store, at(5))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts).toEqual([
+      "close:0:2:1", "close:0:20:1.1", "close:0:25:1.21", "close:0:30:1.331", "close:0:35:1.4641", "close:0:40:1.61051", "snapshot:1:40:1", "requestRandomness:2:40:1"
+    ]);
+  });
+
   it("replaces the transaction it holds when fees fall after a lost replacement, then outbids every version once they rise", async () => {
     const store = new MemoryStore(), { chain, state, broadcasts, held } = poolChain();
     await run(chain, store, at(0));
@@ -316,7 +337,7 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
     expect(broadcasts).toEqual(["close:0:48:1", "close:0:30:1", "close:0:49:1.1", "snapshot:1:49:1", "requestRandomness:2:49:1"]);
   });
 
-  it("guard: still outbids a send the node does not hold when that fits under the fee cap", async () => {
+  it("still outbids a send the node does not hold when that fits under the fee cap", async () => {
     const store = new MemoryStore(), { chain, state, broadcasts } = poolChain();
     state.quote = fees("30", "1");
     await run(chain, store, at(0));
