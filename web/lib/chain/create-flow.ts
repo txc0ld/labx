@@ -309,7 +309,11 @@ export async function finishCreate({ service, wallet, draft, record, save, asser
     await check();
     if (state.kind === "waiting") throw new Error("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
     if (state.kind !== "known") {
-      const found = state.kind === "spent" && lost.step === "createDraft" ? await service.findCreation({ account: session.account, checkpoint: lost.checkpoint, spentAt: state.block }) : null;
+      let found: Hex | null = null;
+      if (state.kind === "spent" && lost.step === "createDraft") {
+        onStep("Checking the network for your draft…");
+        found = await service.findCreation({ account: session.account, checkpoint: lost.checkpoint, spentAt: state.block });
+      }
       await check();
       // Whatever used a lost custody step's nonce was mined by the block the service proved it spent at, so reads start there.
       const floor = state.kind === "spent" && lost.step !== "createDraft" && BigInt(current.confirmedBlock ?? 0) < state.block ? { confirmedBlock: state.block.toString() } : {};

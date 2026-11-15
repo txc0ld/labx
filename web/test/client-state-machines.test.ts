@@ -78,8 +78,9 @@ function creation(failure: unknown) {
   const draft: DraftInput = { nft: NFT, tokenId: 1n, salesEnd: 1_800_000_000n + 86_400n, reserveNonce: keccak256("0x12"), reserveCommit: keccak256("0x34"), title: "One create intent",
     packs: STANDARD_MEMBERSHIP_TIERS.map(name => ({ name, priceUsdc: 1_000_000n, bonusEntries: 1, maxSupply: 10 })) };
   let record: Extract<CreateRecord, { kind: "draft" }> = { kind: "draft", data: encodeDraft(draft), creationHash: null, id: null, pending: null };
-  const press = () => finishCreate({ service, wallet, draft, record, save: next => { record = next; }, assertIntent: () => {}, onStep: () => {} });
-  return { ...chain, journal, requests, press, record: () => record };
+  const steps: string[] = [];
+  const press = () => finishCreate({ service, wallet, draft, record, save: next => { record = next; }, assertIntent: () => {}, onStep: step => { steps.push(step); } });
+  return { ...chain, journal, requests, press, record: () => record, steps };
 }
 
 describe("Create after a wallet failure that sent nothing LABx could see", () => {
@@ -166,7 +167,7 @@ describe("Create after the draft step's nonce is used while the node answering l
     expect(outcome).toMatchObject({ message: STOPPED });
   });
 
-  it("sends the draft again once, only after a second search two blocks later also finds nothing at that nonce", async () => {
+  it("sends the draft again once, only after a second search two blocks later also finds no creation with the exact call", async () => {
     const flow = await nonceUsed({ landed: false });
     const outcome = flow.press().then(() => "finished", (error: unknown) => error);
     // One block after the first search, the empty search alone has not decided anything.
@@ -196,6 +197,16 @@ describe("Create after the draft step's nonce is used while the node answering l
     expect(flow.requests.map(request => request.nonce)).toEqual([7]);
     expect(flow.record().pending).toMatchObject({ step: "createDraft", hash: CREATION });
     expect(outcome).toMatchObject({ message: STOPPED });
+  });
+
+  it("says it is checking the network for the draft while the second search waits", async () => {
+    const flow = await nonceUsed({ landed: false });
+    const outcome = flow.press().then(() => "finished", (error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(23_000);
+    expect(flow.steps).toEqual(["Creating the on-chain draft…", "Checking the network for your draft…"]);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(await outcome).toMatchObject({ code: 4001 });
+    expect(flow.steps).toEqual(["Creating the on-chain draft…", "Checking the network for your draft…", "Creating the on-chain draft…"]);
   });
 
   it("stops without another request and keeps the draft step when no new block comes for the second search", async () => {
