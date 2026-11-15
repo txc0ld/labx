@@ -10,7 +10,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { decodeFunctionData, encodeFunctionResult, keccak256, numberToHex, toBytes, zeroAddress, zeroHash, type Address, type Hex } from "viem";
+import { concat, decodeFunctionData, encodeAbiParameters, encodeFunctionResult, keccak256, numberToHex, parseAbiParameters, size, toBytes, zeroAddress, zeroHash, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { raffleAbi } from "@/lib/chain/abi";
 import type { WorkflowContext } from "@/lib/chain/api-types";
@@ -204,6 +204,9 @@ const signedRoutes: Record<string, SignedRoute> = {
   }
 };
 const routeNames = Object.keys(signedRoutes);
+/** The deployment attestation's five reads, in order. */
+const ATTESTATION = ["eth_getBlockByNumber:latest", "eth_chainId", "eth_getCode", "eth_call:contractVersion", "eth_call:usdc"];
+const workflowRoutes = ["POST /api/reserve", "POST /api/reserve/reveal", "POST /api/reserve/preparation", "POST /api/records"];
 
 /** Posts one request through the route and returns what the client saw and every RPC request the server made for it. */
 async function post(name: string, signature: Hex | ((message: string) => Promise<Hex>)) {
@@ -233,19 +236,21 @@ describe("AA-16: signed routes check the signature before reading the chain", ()
       .toEqual({ status: signedRoutes[name]!.refused, error: signedRoutes[name]!.refusal, rpc: [] });
   });
 
-  it.each(routeNames)("%s refuses another wallet's signature after only the node's signature check", async name => {
+  it.each(routeNames)("%s refuses another wallet's signature after one node signature check", async name => {
     const result = await post(name, message => stranger.signMessage({ message }));
+    // FU-8: the workflow routes' precheck never asks the node, so their signed step checks the signature after the deployment check.
+    const rpc = workflowRoutes.includes(name) ? [...ATTESTATION, "eth_call:signature check"] : ["eth_call:signature check"];
     expect({ status: result.status, error: result.error, rpc: result.rpc })
-      .toEqual({ status: signedRoutes[name]!.refused, error: signedRoutes[name]!.refusal, rpc: ["eth_call:signature check"] });
+      .toEqual({ status: signedRoutes[name]!.refused, error: signedRoutes[name]!.refusal, rpc });
   });
 
-  it("lets a contract wallet's signature through to the signed step, which checks it again after the deployment check", async () => {
+  it("lets a contract wallet's signature through to the signed step, which checks it once after the deployment check", async () => {
     validator = "valid";
     try {
       const result = await post("POST /api/records", `0x${"12".repeat(66)}`);
       expect({ status: result.status, rpc: result.rpc }).toEqual({
         status: 200,
-        rpc: ["eth_call:signature check", "eth_getBlockByNumber:latest", "eth_chainId", "eth_getCode", "eth_call:contractVersion", "eth_call:usdc", "eth_call:signature check"]
+        rpc: ["eth_getBlockByNumber:latest", "eth_chainId", "eth_getCode", "eth_call:contractVersion", "eth_call:usdc", "eth_call:signature check"]
       });
     } finally { validator = "invalid"; }
   });
@@ -269,6 +274,24 @@ describe("AA-16: signed routes check the signature before reading the chain", ()
     const before = rpc.length;
     const response = await handler(new Request(`${SITE}${name.slice(5)}`, { method: "POST", headers: { "content-type": "application/json", ...CLIENT }, body: JSON.stringify(body) }));
     expect({ status: response.status, body: await response.json(), rpc: rpc.slice(before) }).toEqual({ status: 400, body: { ok: false, error }, rpc: [] });
+  });
+});
+
+/**
+ * An ERC-8010 authorization with r = s = 0, laid out by hand as in signature-verifier.test.ts. No wallet can make it, but viem
+ * finds that out only after eth_getCode reports no delegation, so the signed step answers 503.
+ */
+const delegation = encodeAbiParameters(parseAbiParameters("(uint256 chainId, address delegation, uint256 nonce, uint8 yParity, uint256 r, uint256 s), address to, bytes data"), [{ chainId: 31337n, delegation: "0x7777777777777777777777777777777777777777", nonce: 0n, yParity: 0, r: 0n, s: 0n }, seller.address, "0x"]);
+const CRAFTED_8010 = concat(["0x1234", delegation, numberToHex(size(delegation), { size: 32 }), NEVER_VALID]);
+
+describe("FU-8: the workflow routes' signature precheck never asks the node", () => {
+  it.each(workflowRoutes)("%s costs a signature only the node can judge the reads it cost before the precheck, with the same 503", async name => {
+    const log = vi.mocked(console.error);
+    log.mockClear();
+    const result = await post(name, CRAFTED_8010);
+    expect({ status: result.status, rpc: result.rpc, logs: log.mock.calls }).toEqual({
+      status: 503, rpc: [...ATTESTATION, "eth_getCode"], logs: [[`workflow-request ${name.slice("POST /api/".length)} 503 records-unavailable`]]
+    });
   });
 });
 
