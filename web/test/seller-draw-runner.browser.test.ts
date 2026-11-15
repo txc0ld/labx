@@ -281,7 +281,8 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
       await route.continue();
     });
     try {
-      // The waiting page re-reads by itself.
+      // The waiting page re-reads by itself. A re-read at a block the page has read sends no raffle call, so a new block shows it.
+      await chain.mine();
       await expect.poll(() => reads, { timeout: 25_000 }).toBeGreaterThan(0);
 
       await fixture.page.locator("summary", { hasText: /^Advanced \(/ }).click();
@@ -467,6 +468,8 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
     try {
       await chain.write(chain.raffle, "setPaused", [true]);
       await expect.poll(() => read.held(), { timeout: 25_000 }).toBe(true);
+      // At the held read's block the click's checks would wait for that read, so they read at a new block.
+      await chain.mine();
       await count.click();
       await expect.poll(() => sends.count(), { timeout: 10_000 }).toBe(1);
       const control = await fixture.page.getByRole("button", { name: "Waiting for wallet…", exact: true }).elementHandle();
