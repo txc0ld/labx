@@ -258,6 +258,12 @@ export function noteConfirmedBlock(deployment: Deployment, id: bigint, block: bi
 export function confirmedBlockOf(deployment: Deployment, id: bigint) {
   return confirmedBlocks.get(deploymentKey(deployment))?.get(id) ?? 0n;
 }
+/** The newest block noted for any raffle of the deployment, or 0n. */
+export function newestConfirmedBlock(deployment: Deployment) {
+  let newest = 0n;
+  for (const block of confirmedBlocks.get(deploymentKey(deployment))?.values() ?? []) if (block > newest) newest = block;
+  return newest;
+}
 export async function finishCreate({ service, wallet, draft, record, save, assertIntent, onStep, outcomes }: {
   service: RaffleService; wallet: WalletSessionPort; draft: DraftInput;
   record: Extract<CreateRecord, { kind: "draft" }>; save: (record: Extract<CreateRecord, { kind: "draft" }>) => void;

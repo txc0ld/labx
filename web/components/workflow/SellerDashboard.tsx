@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { Address } from "viem";
+import { newestConfirmedBlock } from "@/lib/chain/create-flow";
 import { SELLER_FEE_BPS, sellerAccounting } from "@/lib/chain/fees";
 import type { BrowserService, RaffleService } from "@/lib/chain/ports";
 import { scanSellerPortfolio, sellerPortfolioTotals } from "@/lib/chain/seller-portfolio";
@@ -46,8 +47,21 @@ export function SellerDashboard({ browser, draftForm, revision = 0, loading = fa
     if (browser.kind !== "configured" || wallet.kind !== "connected" || wallet.chainId !== browser.service.manifest.chainId) return;
     const version = ++request.current;
     setState({ kind: "scanning", raffles: [], block: null });
+    const { service } = browser;
+    // The scan pins every page to its first page's block. That page is read again until it reaches the newest block this page
+    // session confirmed, such as the raffle Create just finished, so a node behind it cannot leave that raffle out.
+    const minBlock = newestConfirmedBlock(service.manifest);
+    async function listSellerRaffles(input: Parameters<RaffleService["listSellerRaffles"]>[0]) {
+      for (let attempt = 1; ; attempt++) {
+        const page = await service.listSellerRaffles(input);
+        if (input.block || page.block.number >= minBlock) return page;
+        if (attempt >= 5) throw new Error("The network hasn’t caught up yet. Try again in a moment.");
+        await new Promise(resolve => setTimeout(resolve, 2_000));
+        if (version !== request.current) throw new Error("A newer scan replaced this one.");
+      }
+    }
     const result = await scanSellerPortfolio({
-      service: browser.service,
+      service: { listSellerRaffles },
       seller: wallet.account,
       isCurrent: () => version === request.current,
       onProgress: (raffles, block) => {

@@ -229,6 +229,13 @@ async function sellerPage(c: ReturnType<typeof chain>, wallet: WalletSession) {
   return page;
 }
 
+/** The seller's studio, as LiveSeller renders it, once its scan of the seller's raffles ends. */
+async function studio(c: ReturnType<typeof chain>, wallet: WalletSession) {
+  const page = await render(async () => (await import("../../components/workflow/SellerDashboard")).SellerDashboard, { browser: { kind: "configured", service: c.service, wallet } });
+  await page.settle(() => page.text().includes(" total") || page.text().includes("couldn't be loaded"));
+  return page;
+}
+
 describe("FU-3 the raffle page Create opens when it finishes", () => {
   it("control: with nothing confirmed in this page session, as after a full reload, shows what the node answering latest returns", async () => {
     vi.useFakeTimers();
@@ -254,5 +261,29 @@ describe("FU-3 the raffle page Create opens when it finishes", () => {
     expect(page.text()).not.toContain("Finish creating your raffle");
     expect(page.text()).toContain("Your NFT is locked in. Once LABx approves, you can list it here.");
     expect(page.text()).toContain("State block105");
+  });
+});
+
+describe("FU-11 the studio after Create", () => {
+  it("control: with nothing confirmed in this page session, as after a full reload, lists what the node answering latest returns", async () => {
+    vi.useFakeTimers();
+    const c = chain("0x6666666666666666666666666666666666666602", 105n, { created: 100n, nftApproved: 102n, locked: 104n });
+    const wallet = await sellerWallet();
+    c.state.lag = { block: 99n, until: Date.now() + 1_000 };
+    const page = await studio(c, wallet);
+    expect(page.text()).toContain("No raffles yet");
+  });
+
+  it("lists the raffle Create just finished while the node answering latest is behind its draft", async () => {
+    vi.useFakeTimers();
+    const c = chain("0x6666666666666666666666666666666666666603", 101n, { created: 100n });
+    const wallet = await sellerWallet();
+    await create(c, wallet);
+    // The seller goes back to the studio. For the next second, "latest" comes from a node at block 99, before the draft.
+    c.state.lag = { block: 99n, until: Date.now() + 1_000 };
+    const page = await studio(c, wallet);
+    expect(page.text()).not.toContain("No raffles yet");
+    expect(page.text()).toContain("1 total");
+    expect(page.text()).toContain("Night garden");
   });
 });
