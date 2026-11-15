@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { formatEther, isHex, zeroAddress, zeroHash, type Address, type Hex } from "viem";
 import { useBench } from "@/lib/bench";
+import { confirmedBlockOf, noteConfirmedBlock } from "@/lib/chain/create-flow";
 import { parseOwnerExecutionIntent, serializeOwnerExecutionIntent } from "@/lib/chain/owner-execution";
 import type { OwnerExecutionDiscoveryCursor } from "@/lib/chain/owner-execution-discovery";
 import { chainName, explorerAddress, explorerToken, safeQueue } from "@/lib/chain/networks";
@@ -292,10 +293,12 @@ function OwnerReviewDetail({ browser, rawId }: { browser: BrowserService; rawId:
   const id = idFromRoute(rawId);
   const [state, setState] = useState<DetailState>(() => id === null ? { kind: "invalid", message: "This raffle ID is invalid." } : { kind: "loading" });
   const request = useRef(0);
-  // minBlock is the newest approval block this page has confirmed; every later load waits for it, including a manual refresh.
-  const loadScope = useRef({ browser, id, mounted: false, minBlock: 0n });
+  // minBlock is the newest approval block this page has confirmed, starting from one this page session confirmed for the
+  // raffle before the page mounted; every later load waits for it, including a manual refresh.
+  const confirmed = browser.kind === "configured" && id !== null ? confirmedBlockOf(browser.service.manifest, id) : 0n;
+  const loadScope = useRef({ browser, id, mounted: false, minBlock: confirmed });
   if (loadScope.current.browser !== browser || loadScope.current.id !== id) {
-    loadScope.current = { browser, id, mounted: false, minBlock: 0n };
+    loadScope.current = { browser, id, mounted: false, minBlock: confirmed };
     request.current += 1;
   }
 
@@ -657,6 +660,7 @@ function OwnerExecutionFlowScope({ service, wallet, currentWallet, review, onRec
           setHashInput(confirmation.hash);
           discoveryOperation.current = null;
           setState({ kind: "executed", confirmation });
+          noteConfirmedBlock(service.manifest, intent.action.id, confirmation.blockNumber);
           await onRecorded(confirmation.blockNumber);
           return;
         } catch (error) {
@@ -869,6 +873,7 @@ function OwnerExecutionFlowScope({ service, wallet, currentWallet, review, onRec
         setDiscovery({ kind: "idle" });
         setDiscoveryBusy(false);
         setState({ kind: "executed", confirmation });
+        noteConfirmedBlock(service.manifest, intent.action.id, confirmation.blockNumber);
         if (!isCurrent(operation)) return;
         await onRecorded(confirmation.blockNumber);
       }

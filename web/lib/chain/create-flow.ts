@@ -242,10 +242,10 @@ export async function recoverCreateTransaction({ service, wallet, record, save, 
 }
 type Deployment = Pick<DeploymentManifest, "chainId" | "address">;
 /**
- * The newest block of a transaction this page session confirmed for each raffle, by chain and raffle contract, such as
- * Create's last step. A page that mounts afterwards, such as the raffle page Create opens, reads from it rather than from
- * a node still behind it. It lives only in this document's memory, so no link can set it, and a full reload starts again
- * with no minimum.
+ * The newest block of a transaction this page session confirmed for each raffle, by chain and raffle contract: Create's
+ * last step, or an owner review's approval or revocation. A page that mounts afterwards, such as the raffle page Create
+ * opens, reads from it rather than from a node still behind it. It lives only in this document's memory, so no link can
+ * set it, and a full reload starts again with no minimum.
  */
 const confirmedBlocks = new Map<string, Map<bigint, bigint>>();
 const deploymentKey = (deployment: Deployment) => `${deployment.chainId}:${deployment.address.toLowerCase()}`;
