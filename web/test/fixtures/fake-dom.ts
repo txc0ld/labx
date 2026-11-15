@@ -99,9 +99,15 @@ export class FakeDocument extends FakeNode {
 export type FakeWindow = ReturnType<typeof fakeWindow>;
 function fakeWindow(document: FakeDocument, origin: string) {
   const events = new FakeNode(document, 1, "WINDOW");
+  const stored = new Map<string, string>();
   return {
     document,
     location: { origin },
+    localStorage: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => { stored.set(key, String(value)); },
+      removeItem: (key: string) => { stored.delete(key); }
+    },
     // React DOM looks for focus inside iframes when it commits.
     HTMLIFrameElement: class {},
     addEventListener: events.addEventListener.bind(events),
