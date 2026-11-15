@@ -83,6 +83,9 @@ run("client state machine sequences", () => {
     return !!button && !button.disabled && !bar?.textContent?.includes("Your wallet asks twice");
   }, `Buy for ${formatUsdcAmount(TOTAL)} USDC`);
   const agreement = (page: Page) => page.getByRole("checkbox", { name: /I’m 18 or older and agree to the membership terms and draw rules/ });
+  /** The block of the raffle read the page shows, under Contract and review details. */
+  const stateBlock = (page: Page) => page.evaluate(() => Number([...document.querySelectorAll(".review-list div")]
+    .find(row => row.querySelector("dt")?.textContent === "State block")?.querySelector("dd")?.textContent ?? Number.NaN));
   const journalKey = (account: Address) => `labx:pending:v1:${chain.manifest.chainId}:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${account.toLowerCase()}`;
 
   /** Opens the raffle as `account`, sends its purchase and holds it unmined until the checkout's first watch has ended. */
@@ -195,14 +198,19 @@ run("client state machine sequences", () => {
       });
       // The buyer cancels it in the wallet: a zero-value send to themselves takes its nonce.
       await chain.rpc("anvil_dropTransaction", [hash]);
-      await chain.rpc("eth_sendTransaction", [{ from: account, to: account, value: "0x0", nonce: toHex(nonce), gas: "0x5208" }]);
+      const cancel = await chain.rpc("eth_sendTransaction", [{ from: account, to: account, value: "0x0", nonce: toHex(nonce), gas: "0x5208" }]) as Hex;
       await release();
       await chain.mine();
       await chain.mine();
+      const cancelled = Number((await chain.client.getTransactionReceipt({ hash: cancel })).blockNumber);
+      // Control: the page last read the raffle before the cancel was mined.
+      expect(await stateBlock(page)).toBeLessThan(cancelled);
       const details = page.locator(".resume-transaction details").filter({ has: page.locator("summary", { hasText: "Transaction details" }) });
       await details.locator("summary").click();
       await details.getByRole("button", { name: "Check transaction", exact: true }).click();
       await replacedLine(page).waitFor({ state: "visible", timeout: 30_000 });
+      // The panel re-reads the page while it is in the background, where the page does not poll.
+      await expect.poll(() => stateBlock(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(cancelled);
       // Back on the page, the checkout returns to its button instead of the RPC's not-found error.
       await page.evaluate(() => {
         Reflect.deleteProperty(document, "visibilityState");
