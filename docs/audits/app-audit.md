@@ -171,6 +171,8 @@ Forty-two findings survived merging by root cause; seven more come from the earl
 | P5 | medium | 6, 10 | Account history fails for every wallet once one 2,000-block window holds more than 5,000 contract events, and downloads every account's events | perf-G2: 5,001 other-account events broke page 6 | Fixed (I-14) |
 | P12 | low | 8, 10 | A reveal more than 20,000 blocks back never shows its time, and every new snapshot retries the read | perf-G2 | Fixed (I-14, I-17) |
 | C1 | high (conditional) | 1, 3 | A collection whose safeTransferFrom does not check from lets anyone take a prize the contract holds (state-machines.md contracts C1; contract immutable) | Foundry test in StateMachine.t.sol | Open: owner decision (admission control or redeploy) |
+| XR-1 | medium | 5, 6, 7 | A delayed commit of a timed-out runner record write can overwrite a newer send record, so the runner can no longer replace its pending transaction (new in this audit's runner change; found by the cross-model review) | fault-injection probe against the real runner | Fix in progress |
+| XR-2 | low | 4 | The receipt route's new signature precheck changed which 400 message wins for an expired authorization combined with an invalid field (new in this audit; cross-model review) | route probe against both revisions | Fix in progress |
 <!-- register:end -->
 
 ## Issues and fixes
@@ -304,6 +306,13 @@ Each item below came from an independent review of an already merged fix. All we
 - Regression tests: `draw-runner-sends.test.ts` (RS-1: before, run 1 sent a close while the record could not be read; after, nothing; RS-2: before, the held send left the record after 16 lost replacements; after, it stays and is replaced) and guards in the perf-G4 harness for P9 and P16.
 - Withdrawn: P17 (continuing notification ingestion after a short page) made the notification cron reach its 18 s deadline on a slow node with dense ranges, ending runs degraded and writing an incident row every run; it was reverted before merge. Not done: P15 (memoizing the raffle read inside one runner step) and P7a (starting the runner's reader from the attested block) need changes in the shared reader and the cron route.
 - Open, low: the mark now passes settled or cancelled raffles above open ones, so the earlier reorg suspicion (a settle or cancel dropped by a reorg never returns) also covers those; drafts are permissionless, so 500 or more abandoned drafts that stay open still cost 500 reads per idle run.
+
+### Cross-model review of the merged fixes
+
+Every fix group above was reviewed by a Claude agent that had not written it. To get a view not anchored on those reviews, a Codex model (gpt-6-astra, high reasoning) reviewed the merged branch at `77ba9f2` against the audited base, focusing on the draw runner, Create, transaction outcomes, the signed-route prechecks and the owner review. It ran 22 probes of its own (19 passed) and the default suite (1,555 passed, 2 expected failures, 446 skipped; type check clean), and found two issues the per-group reviews missed, both new in this audit's changes:
+
+- XR-1 (medium): the runner's send record for a nonce is one key written with a blind overwrite. If a run's record write times out but commits after the next run has recorded and broadcast another send at that nonce, the late write replaces the newer record, and later runs cannot replace that pending transaction. Reproduced with delayed-commit fault injection; the base recovers under the same sequence. It needs a store write that commits more than one cron period after its client gave up, which was not reproduced against a real provider. Being fixed by making the record append-only: one slot key per send, written with the store's atomic first-wins operation, so a late write can only fill an empty slot.
+- XR-2 (low): on the receipt route, an expired authorization combined with an invalid email or log index now answers "Receipt authorization was refused." instead of the field message the base gave. Being fixed by running the field checks first.
 
 ## Ambiguous requirements (questions for the owner)
 
