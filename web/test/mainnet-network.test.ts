@@ -14,7 +14,6 @@ import { WalletSession } from "../lib/chain/wallet-session";
 import { hashCommitment } from "../lib/commitment";
 import { COMMIT_VECTOR } from "./fixtures/commit-vector";
 import { PUBLISHED_TERMS_HASH, TERMS_VERSION } from "../lib/published-terms";
-import { requestContext } from "../lib/request-auth";
 import { MemoryStore } from "../lib/store";
 import { recoverAuthenticatedCommitment, saveAuthenticatedCommitment } from "../lib/workflow-records";
 import { fixtureTrust } from "./fixtures/deployment";
@@ -261,15 +260,6 @@ describe("request authorization context", () => {
     for (const other of [{ ...context, chainId: 11155111 as const }, { ...context, termsHash: SEPOLIA_TERMS_HASH, termsVersion: "labx-membership-2026-10-07-v3" }]) {
       await expect(verifyWorkflowAuthorization({ operation: "commitment recovery", context, account: signer.address, input, deadline, signature: await sign(other), verify })).rejects.toThrow(/refused/);
     }
-  });
-
-  it.each([["1", 1], ["11155111", 11155111]] as const)("reads the private-record context for NEXT_PUBLIC_CHAIN_ID %s", (value, chainId) => {
-    expect(requestContext({ NEXT_PUBLIC_CHAIN_ID: value, NEXT_PUBLIC_RAFFLE_ADDRESS: MAINNET_FIXTURE.address } as unknown as NodeJS.ProcessEnv))
-      .toEqual({ origin: "https://labx.example", chainId, contract: MAINNET_FIXTURE.address });
-  });
-
-  it.each([undefined, "", "31337", "0x1", "137"])("refuses a private-record context for NEXT_PUBLIC_CHAIN_ID %s", value => {
-    expect(() => requestContext({ NEXT_PUBLIC_CHAIN_ID: value, NEXT_PUBLIC_RAFFLE_ADDRESS: MAINNET_FIXTURE.address } as unknown as NodeJS.ProcessEnv)).toThrow(/not configured/);
   });
 });
 
