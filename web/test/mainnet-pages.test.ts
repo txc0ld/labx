@@ -10,13 +10,13 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/about" }));
 type Page = { default: ComponentType; metadata?: { description?: string } };
 /** A page's visible text and meta description, as the build configured by NEXT_PUBLIC_CHAIN_ID renders it. */
 async function page(route: "about" | "privacy" | "legal" | "guide" | "rules") {
-  const module = (await import(`../app/${route}/page.tsx`)) as Page;
-  const text = renderToStaticMarkup(createElement(module.default))
+  const pageModule = (await import(`../app/${route}/page.tsx`)) as Page;
+  const text = renderToStaticMarkup(createElement(pageModule.default))
     .replace(/<[^>]+>/g, "")
     .replace(/&quot;/g, '"')
     .replace(/&#x27;/g, "'")
     .replace(/&amp;/g, "&");
-  return { text, description: module.metadata?.description };
+  return { text, description: pageModule.metadata?.description };
 }
 
 beforeEach(() => {

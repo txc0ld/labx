@@ -1,7 +1,7 @@
 import { encodeFunctionData, erc20Abi, erc721Abi, type Hex, type PublicClient } from "viem";
 import { buyerFee } from "./fees";
 import { raffleAbi } from "./abi";
-import { createReader } from "./reader";
+import type { createReader } from "./reader";
 import { availableActions } from "./workflow";
 import { address, boundedNumber, hash, positiveId, sameAddress } from "./validation";
 import { requirePublishedTerms } from "../published-terms";

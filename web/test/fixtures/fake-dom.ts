@@ -70,8 +70,8 @@ export class FakeNode {
   }
   /** Runs the capture listeners from the top of the tree down to this node, then the bubble listeners back up. */
   dispatchEvent(event: FakeEvent) {
-    const path: FakeNode[] = [];
-    for (let current: FakeNode | null = this; current; current = current.parentNode) path.push(current);
+    const path: FakeNode[] = [this];
+    for (let current = this.parentNode; current; current = current.parentNode) path.push(current);
     event.target = this;
     for (const [phase, nodes] of [
       [true, [...path].reverse()],

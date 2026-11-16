@@ -206,14 +206,14 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  for (const module of [
+  for (const specifier of [
     "@/lib/chain/server",
     "@/lib/store",
     "@/lib/notifications/processor",
     "@/lib/notifications/delivery",
     "@/lib/draw-runner/run"
   ])
-    vi.doUnmock(module);
+    vi.doUnmock(specifier);
   vi.resetModules();
   Object.assign(mode, { deployment: undefined, owner: seller.address, store: new MemoryStore(), chainId: undefined });
 });

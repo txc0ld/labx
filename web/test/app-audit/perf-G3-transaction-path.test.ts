@@ -632,7 +632,7 @@ describe.runIf(enabled)("G3 transaction path performance (app audit)", () => {
     overflow: null as RecoveryResult | null,
     summary: {} as Record<string, unknown>
   };
-  let recoveryHashes: Hex[] = [];
+  const recoveryHashes: Hex[] = [];
   /** P3: nothing is mined between prepare and submit on the static chain, so each prompt sends the build its prepare made. */
   function expectOneBuildPerPrompt(prefix: string) {
     const visits = results.buyVisits.filter(visit => visit.label.startsWith(prefix));
