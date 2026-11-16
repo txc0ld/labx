@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   env: { DISABLE_GLOBAL_CORE: "true" },
   poweredByHeader: false,
+  // ESLint runs in CI (npm run lint), not inside next build, so a lint finding never fails a deploy.
+  eslint: { ignoreDuringBuilds: true },
   images: {
     formats: ["image/avif", "image/webp"]
   },
