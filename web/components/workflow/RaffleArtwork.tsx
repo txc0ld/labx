@@ -18,12 +18,14 @@ export function RaffleArtwork({ service, snapshot, compact = false, showDescript
 }) {
   const [state, setState] = useState<ArtworkState>({ kind: "loading" });
   const request = useRef(0);
-  // The raffle and token of the last artwork read that succeeded, and the chain time of the raffle read it was pinned to.
+  // The raffle and token of the latest artwork read, once it succeeded, and the chain time of the raffle read it was pinned to.
   const lastRead = useRef<{ nft: string; at: bigint } | null>(null);
   useEffect(() => {
     const version = ++request.current, nft = `${snapshot.id}:${snapshot.raffle.nft}:${snapshot.raffle.tokenId}`, at = snapshot.block.timestamp;
     // A raffle read at a new block reads the artwork again only after a failed read or once enough chain time has passed.
     if (lastRead.current?.nft === nft && at < lastRead.current.at + ARTWORK_REREAD_SECONDS) return;
+    // Until this read succeeds, no read is skipped: it may be for another token than the one shown, and may not finish.
+    lastRead.current = null;
     // A re-read of the same raffle and token keeps the artwork shown while it reads again, and when that read fails.
     const shown = (current: ArtworkState) => current.kind === "ready" && current.nft === nft;
     setState(current => shown(current) ? current : { kind: "loading" });
