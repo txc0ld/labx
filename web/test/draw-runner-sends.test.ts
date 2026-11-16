@@ -540,15 +540,15 @@ describe("draw runner record when a record write that timed out commits later (X
 describe("draw runner stored record of its sends", () => {
   /** A record in the runner's first slot, or in the earlier runner's record, which is read as slot 0. */
   const records: [string, number, (close: Version) => unknown][] = [
-    ["its first slot is not JSON", 1, () => "{"],
-    ["its first slot holds a malformed hash", 1, () => ({ hash: "0x1234", maxFeePerGas: "1", maxPriorityFeePerGas: "1" })],
-    ["its first slot holds fees as numbers", 1, close => ({ hash: close.hash, maxFeePerGas: 2e9, maxPriorityFeePerGas: 1e9 })],
-    ["its first slot holds a list", 1, close => [listed(close)]],
+    ["the runner's first slot is not JSON", 1, () => "{"],
+    ["the runner's first slot holds a malformed hash", 1, () => ({ hash: "0x1234", maxFeePerGas: "1", maxPriorityFeePerGas: "1" })],
+    ["the runner's first slot holds fees as numbers", 1, close => ({ hash: close.hash, maxFeePerGas: 2e9, maxPriorityFeePerGas: 1e9 })],
+    ["the runner's first slot holds a list", 1, close => [listed(close)]],
     ["the earlier runner's record is not JSON", 0, () => "{"],
     ["the earlier runner's record is for another runner", 0, close => ({ runner: owner, nonce: 0, ...listed(close) })],
     ["the earlier runner's record is for another nonce", 0, close => ({ runner, nonce: 1, ...listed(close) })],
     ["the earlier runner's record gives its nonce as a string", 0, close => ({ runner, nonce: "0", ...listed(close) })],
-    ["the earlier runner's record is a list, a format no runner deployed", 0, close => ({ runner, nonce: 0, sends: [listed(close)] })]
+    ["the earlier runner's record is a list, which no deployed runner wrote", 0, close => ({ runner, nonce: 0, sends: [listed(close)] })]
   ];
   it.each(records)("guard: waits instead of replacing the transaction the node holds when %s", async (_, slot, written) => {
     const { chain, state, broadcasts, versions } = poolChain();
