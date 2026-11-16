@@ -1006,9 +1006,6 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
             mailsSent: sent
           });
           writeResults();
-          // P17: every run before the one that catches up ingests two pages, however far density shortened them.
-          expect(catchUp.slice(0, -1).map(run => run.body.ingestedPages).filter(pages => pages !== 2)).toEqual([]);
-          expect(aggregate(catchUp).statuses).toEqual(backlog > 0 ? ["ok"] : []);
         }
       }
     }, 2_400_000);

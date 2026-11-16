@@ -197,6 +197,7 @@ export async function processNotifications(args: {
     finalizedBlock = finalized.number.toString();
     if (finalized.number < activationBlock) throw new Error("Finalized height regressed below activation.");
     while (ingestionStart <= finalized.number && ingestedPages < MAX_INGESTION_PAGES && Date.now() < ingestionDeadline) {
+      const requestedEnd = minimum(ingestionStart + PAGE_BLOCKS - 1n, finalized.number);
       const page = await loadOrCreatePage(ingestionStore, args.source, prefix, ingestionStart, finalized.number, ingestionDeadline);
       await ingestionStore.set(ingestionHintKey, page.nextBlock);
       await ingestionStore.set(lastPageKey, page.startBlock);
@@ -206,6 +207,7 @@ export async function processNotifications(args: {
       ingestedEvents += page.events.length;
       ingestion = { status: "advanced", fromBlock: page.startBlock, toBlock: page.actualEnd };
       await ingestionStore.set(`${prefix}:ingestion-status`, JSON.stringify({ version: 1, state: "advanced", nextBlock: page.nextBlock, recordedAt: now }));
+      if (BigInt(page.actualEnd) < requestedEnd) break;
     }
   } catch (error) {
     // Progress that cannot be verified stops the run, which fails closed, but the stop is recorded like a blocked range from the last verified start.
