@@ -633,6 +633,7 @@ describe.runIf(PERF)("G1 JS bytes per route from the existing build", () => {
       return { viemVersionString: text.includes("\"2.57.3\""), raffleAbi: text.includes("getRafflePolicy"), motion: text.includes("MotionValue"), appkit: text.includes("appkit") };
     };
     const layoutChunks = js(pages["/layout"]).map(file => ({ file, ...size(file), ...fingerprint(file) })).sort((a, b) => b.raw - a.raw);
+    check("root layout chunks containing MotionValue", layoutChunks.filter(chunk => chunk.motion).length, 0);
     const appkitEntry = Object.entries(loadable).find(([key]) => key.endsWith("-> ./appkit-provider"));
     const appkitFiles = appkitEntry ? appkitEntry[1].files.filter(file => file.endsWith(".js")) : [];
     results.bundle = {
@@ -642,6 +643,7 @@ describe.runIf(PERF)("G1 JS bytes per route from the existing build", () => {
       perRoute,
       rootLayoutChunks: layoutChunks,
       rootLayoutJs: total(js(pages["/layout"])),
+      entriesLoadingMotion: Object.keys(pages).filter(entry => js(pages[entry]).some(file => fingerprint(file).motion)),
       appkitDynamicImport: { entry: appkitEntry?.[0] ?? null, files: appkitFiles.map(file => ({ file, ...size(file), viemVersionString: fingerprint(file).viemVersionString })), total: total(appkitFiles) },
       notMeasured: "Whether the AppKit chunks load with and without a saved consent needs the browser lane, which was not run."
     };

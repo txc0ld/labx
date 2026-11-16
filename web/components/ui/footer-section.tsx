@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BadgePercent, Compass, Layers3, Pause, Play, UserRound } from "lucide-react";
-import { motion } from "motion/react";
 import { isCurrentPath } from "@/lib/nav";
 
 const shortcutLinks = [
@@ -79,7 +78,7 @@ export function Footer({ legalLinks }: FooterProps) {
 
 type AnimatedContainerProps = {
   delay?: number;
-  className?: ComponentProps<typeof motion.div>["className"];
+  className?: string;
   children: ReactNode;
 };
 
@@ -137,13 +136,14 @@ function AnimatedContainer({ className, delay = 0.1, children }: AnimatedContain
   const shown = { transform: "translateY(0px)", opacity: 1 };
   const hidden = { transform: "translateY(8px)", opacity: 0 };
   const animateMotion = armed && reducedMotion === false;
+  // Only the reveal transitions. A running CSS transition outranks the !important :focus-within rule, so a transition
+  // left on a hidden container would fade a focused link in instead of showing it at once.
+  const timing = `0.24s cubic-bezier(0.16, 1, 0.3, 1) ${delay}s`;
 
   return (
-    <motion.div
+    <div
       ref={containerRef}
-      initial={false}
-      animate={animateMotion && !visible ? hidden : shown}
-      transition={animateMotion ? { delay: visible ? delay : 0, duration: 0.24, ease: [0.16, 1, 0.3, 1] } : { delay: 0, duration: 0 }}
+      style={{ ...(animateMotion && !visible ? hidden : shown), transition: animateMotion && visible ? `transform ${timing}, opacity ${timing}` : undefined }}
       className={`footer-animated${className ? ` ${className}` : ""}`}
       onFocusCapture={() => {
         hasRevealed.current = true;
@@ -152,6 +152,6 @@ function AnimatedContainer({ className, delay = 0.1, children }: AnimatedContain
       }}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
