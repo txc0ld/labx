@@ -7,7 +7,6 @@
 .toolbar,
 .heading,
 .cardTop,
-.statusLine,
 .payloadActions {
   display: flex;
   align-items: center;
@@ -82,8 +81,7 @@
   margin: 0;
 }
 
-.cardTop,
-.statusLine {
+.cardTop {
   align-items: flex-start;
 }
 
@@ -195,39 +193,6 @@
   line-height: 1.45;
 }
 
-.checklist {
-  display: grid;
-  gap: .75rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.checklist legend {
-  margin-bottom: .8rem;
-  font-weight: 700;
-}
-
-.checklist label {
-  display: grid;
-  grid-template-columns: 1.25rem minmax(0, 1fr);
-  gap: .7rem;
-  align-items: start;
-  padding: .8rem;
-  border: 1px solid var(--line-dark);
-  border-radius: 14px;
-  background: #fff;
-  cursor: pointer;
-  line-height: 1.45;
-  touch-action: manipulation;
-}
-
-.checklist input {
-  width: 1.1rem;
-  height: 1.1rem;
-  margin: .15rem 0 0;
-}
-
 .flow {
   border-color: var(--ink);
 }
@@ -242,13 +207,6 @@
 .flow summary {
   text-decoration: underline;
   text-underline-offset: .2em;
-}
-
-.executionSummary {
-  border: 1px solid var(--line-dark);
-  border-radius: 14px;
-  padding: 0 .85rem;
-  background: #fff;
 }
 
 .flow details {
@@ -350,7 +308,6 @@
   }
 
   .heading,
-  .statusLine,
   .payloadActions {
     align-items: flex-start;
     flex-direction: column;

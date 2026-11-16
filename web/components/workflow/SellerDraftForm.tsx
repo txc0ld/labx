@@ -694,7 +694,7 @@ export function SellerDraftForm({ service, wallet, saveCommitment, existing, edi
         </div> : null}
       </fieldset>
 
-      <fieldset className={`${formStyles.formSection} ${formStyles.packSection}`}>
+      <fieldset className={formStyles.formSection}>
         <legend><span>03</span> Membership packs</legend>
         <div className={formStyles.sectionIntro}><p className={formStyles.sectionHelp}>{existing ? "Edit the price, bonus entries and supply for each pack. Packs can't be added or removed." : "Set a price for each tier. Bonus entries and supply are suggestions you can change."}</p>{existing ? <span>{`${form.packs.length} existing membership${form.packs.length === 1 ? "" : "s"}`}</span> : null}</div>
         <div className={formStyles.packList}>{form.packs.map((pack, index) => <fieldset className={formStyles.packCard} key={pack.id} aria-label={`Membership ${index + 1}: ${pack.name}`}><legend><strong>{pack.name}</strong></legend><div className={formStyles.packFields}><label>Price in USDC<input inputMode="decimal" value={pack.price} onChange={(event) => updatePack(pack.id, "price", event.target.value)} required /></label><label>Bonus entries<input inputMode="numeric" value={pack.bonusEntries} onChange={(event) => updatePack(pack.id, "bonusEntries", event.target.value)} required /></label><label>Supply<input inputMode="numeric" value={pack.maxSupply} onChange={(event) => updatePack(pack.id, "maxSupply", event.target.value)} required /></label></div></fieldset>)}</div>
