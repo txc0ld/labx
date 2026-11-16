@@ -143,7 +143,7 @@ Forty-two findings survived merging by root cause; seven more come from the earl
 | AA-19 | low | 4 | A feed page cut short by its range limit returns an event cursor, so the next Load older re-scans and can return nothing | test `web/test/app-audit/AA-19.test.ts` | Fixed (I-04) |
 | AA-20 | low | 6 | A lagging node's 'header not found' shows a raffle as 'This raffle was not found.', with raw viem text | trace, reproduction not run (browser) | Fixed (I-11) |
 | AA-21 | low | 6 | A failed gas estimate from the RPC is reported as 'This transaction would fail on the network' and ends the automatic purchase | test `web/test/app-audit/AA-21.test.ts` | Fixed (I-11): message only; whether the automatic buy should retry is open |
-| AA-22 | low | 6 | Transient RPC failures on the NFT approval and owner reads are read as 'not approved' and 'no owner' | test `web/test/app-audit/AA-22.test.ts` | Fixed (I-01); buyer reads FU-1 in the read-path group |
+| AA-22 | low | 6 | Transient RPC failures on the NFT approval and owner reads are read as 'not approved' and 'no owner' | test `web/test/app-audit/AA-22.test.ts` | Fixed (I-01, I-20) |
 | AA-23 | low | 8 | A confirmed draft edit and the recovery panel's refresh still re-read without the confirmed block; a draft page keeps the older state until Refresh | trace, reproduction not run (browser) | Fixed (I-01, I-17) |
 | AA-24 | low | 8 | Pages mounted after a confirmed transaction read 'latest' with no minimum block (studio, profile lists, owner review); the owner page then offers Approve again | trace, reproduction not run (browser) | Partially addressed (I-17): owner review and studio floors within a page session; reloads unchanged |
 | AA-25 | low | 8 | A saved-hash check that once asked for attention keeps the manual panel for the rest of the wallet session | test `web/test/app-audit/AA-25.test.ts` | Fixed (I-10, I-17) |
@@ -307,12 +307,64 @@ Each item below came from an independent review of an already merged fix. All we
 - Withdrawn: P17 (continuing notification ingestion after a short page) made the notification cron reach its 18 s deadline on a slow node with dense ranges, ending runs degraded and writing an incident row every run; it was reverted before merge. Not done: P15 (memoizing the raffle read inside one runner step) and P7a (starting the runner's reader from the attested block) need changes in the shared reader and the cron route.
 - Open, low: the mark now passes settled or cancelled raffles above open ones, so the earlier reorg suspicion (a settle or cancel dropped by a reorg never returns) also covers those; drafts are permissionless, so 500 or more abandoned drafts that stay open still cost 500 reads per idle run.
 
+### I-20 The shared read path repeated work on every page and before every wallet prompt (P1, P3, P6, P10, P11b, P13, FU-1; area 10)
+
+- Root cause: `service.attest()` bypassed the reader's verified-block cache, so the 23.9 KB runtime was downloaded twice per raffle load and per 15 s poll tick; the transaction path built the prepared transaction twice before each wallet prompt; the quote repeated a block-check pair at a block its caller had just verified; the account read after a refresh read the raffle again; every buyer account read made three NFT reads used only for drafts; the root layout loaded the first catalog page on every document load; and the root layout shipped the motion library to every route for a footer fade.
+- Fix (merged from `app-audit/fix-readpath`, review PASS): `attest()` records the block it verified (P1); submit reuses the prepared build while the prepared block is still the latest, byte-identical by construction, and rebuilds when the block moved (P3); the quote's trust reads run inside the quote's own block checks (P10); `readAccount` accepts the snapshot the page just read and still checks the block after its account reads (P11b); the NFT reads run only for drafts (FU-1); the catalog loads from the pages that show it (P6); the footer reveal is a CSS transition (P13).
+- Withdrawn: P2 (sharing contract reads across calls at one verified block hash). It would cut further requests (a connected raffle page from 93 to 67), but it reverses the 7 October rule that reads are never shared across requests (`docs/build/scalability-hardening-20261007.md`), and its review found the cache keyed by block hash while each call is pinned by block number, so a sibling block at the same height could be served for the cache's life. It is an owner decision.
+- Verification: each item has a count-based regression test; the perf harnesses (G1, G3) pass with their guards; browser lanes frontend-consistency, buyer-ui-repairs, independent-seller-simplification, seller-draw-runner, easy-buy and client-state-machines pass. Numbers are in the performance section.
+
 ### Cross-model review of the merged fixes
 
 Every fix group above was reviewed by a Claude agent that had not written it. To get a view not anchored on those reviews, a Codex model (gpt-6-astra, high reasoning) reviewed the merged branch at `77ba9f2` against the audited base, focusing on the draw runner, Create, transaction outcomes, the signed-route prechecks and the owner review. It ran 22 probes of its own (19 passed) and the default suite (1,555 passed, 2 expected failures, 446 skipped; type check clean), and found two issues the per-group reviews missed, both new in this audit's changes:
 
 - XR-1 (medium): the runner's send record for a nonce is one key written with a blind overwrite. If a run's record write times out but commits after the next run has recorded and broadcast another send at that nonce, the late write replaces the newer record, and later runs cannot replace that pending transaction. Reproduced with delayed-commit fault injection; the base recovers under the same sequence. It needs a store write that commits more than one cron period after its client gave up, which was not reproduced against a real provider. Being fixed by making the record append-only: one slot key per send, written with the store's atomic first-wins operation, so a late write can only fill an empty slot.
 - XR-2 (low): on the receipt route, an expired authorization combined with an invalid email or log index now answers "Receipt authorization was refused." instead of the field message the base gave. Being fixed by running the field checks first.
+
+## Performance measurements
+
+All numbers come from the four harnesses in `web/test/app-audit/perf-*.test.ts`, which drive the real modules against a counting proxy in front of a local Anvil chain or against fake nodes (`RUN_APP_AUDIT_PERF=1 RUN_CHAIN_INTEGRATION=1`). Before and after were taken by the same harness, at the same data sizes and with the same injected latency; request counts are deterministic, and wall times are medians of three runs with other agents sharing the machine, so they are indicative only. Real RPC behavior (publicnode's protocol, compression, rate and batch limits) and real browser rendering were not measured.
+
+### Browser read path (G1 and G3, N = 50 raffles of five tiers unless stated)
+
+| Workflow | Before | After | Item |
+|---|---|---|---|
+| Raffle page poll tick at a new block: requests, runtime downloads, bytes | 30, 2, 110,168 B | 25, 1, 60,259 B | P1 |
+| Same poll per visible tab-hour: requests, bytes | 7,200, 26.4 MB | 6,000, 14.5 MB | P1 |
+| Direct raffle page load, disconnected: requests, bytes | 195, 160,148 B | 59, 78,592 B | P6, P1 |
+| Direct raffle page load, connected: requests | 218 | 67 | P6, P1, P10, FU-1 |
+| Raffle page to its quote: sequential round trips, wall at 100 ms | 29, 2.96 s | 21, 2.15 s | P10 |
+| Buy click to the approval prompt: requests, round trips, builds | 86, 40, 2 | 45, 24, 1 | P3 |
+| Same at 100 ms per request | 4.06 s | 2.43 s | P3 |
+| Approval receipt to the purchase prompt: requests, round trips | 172, 65 | 110, 45 | P11b, P3 |
+| Same at 100 ms per request | 6.63 s | 4.56 s | P11b, P3 |
+| Profile with 30 bought raffles: requests, NFT reads | 694, 90 | 604, 0 | FU-1 |
+| Seller dashboard with 5 raffles (layout catalog no longer loaded) | 258 | 127 | P6 |
+| JavaScript loaded on every route (root layout), gzip | 285,949 B | 244,564 B | P13 |
+
+Unchanged by design: the home page still reads its first catalog page (137 requests), and the catalog walk still reads raffles oldest first; JSON-RPC batching (measured: the catalog's first page in 12 POSTs instead of 137 requests, 1.46 s instead of 3.28 s under an HTTP/1.1 connection cap) was not adopted because the provider's batch limits are unknown.
+
+### Account history (G2, Anvil, 500,000 blocks)
+
+| Workflow | Before | After | Item |
+|---|---|---|---|
+| History with 5,001 other buyers' purchases in one 2,000-block window | fails on page 6 after 33 requests and 4.8 MB | the wallet's items load | P5 |
+| Full history walk: log bytes downloaded for 40 own items | 1,005,335 B (1,066 logs) | 47,777 B (40 logs) | P5 |
+| One window behind log retention with 1,000 other accounts' events: requests, bytes | 1,006, 16.5 MB | 7, 82 KB (measured as the filter's what-if) | P5 |
+| Reveal time for a reveal more than 20,000 blocks back | fails at every new snapshot (17 requests each) | read once, then remembered | P12 |
+
+### Server and crons (G4)
+
+| Workflow | Before | After | Item |
+|---|---|---|---|
+| Draw runner idle runs with one abandoned draft among 600 (getRaffle per run) | 500, 500, 500 | 500, 102, 2 | P9 |
+| Same, requests per run | 527, 527, 527 | 527, 129, 29 | P9 |
+| Counting 1,000 lots with modeled Sepolia gas: requests over the whole draw | 4,424 | 3,962 | P16 |
+| Public feed, empty four-range miss: requests | 26 | about 11 | P8 |
+| Signed route with a signature no wallet can make: RPC reads before the refusal | 5 (agreements 6) | 0 | AA-16, P7 |
+| 100 distinct feed cursors from one client | 100 scans, 2,600 requests | limited per client | AA-16 |
+
+Not changed: an idle draw runner still reads every raffle above its low-water mark (up to 500 per run) when that many raffles are really open; drafts are permissionless, so this is bounded by the scan limit rather than by abuse protection.
 
 ## Ambiguous requirements (questions for the owner)
 
