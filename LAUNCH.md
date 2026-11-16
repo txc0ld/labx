@@ -1,6 +1,6 @@
 # LABx v3 release and migration plan
 
-This is a plan for a separately authorized Sepolia release. It does not authorize publishing, deploying, transferring assets or ownership, funding a subscription, or accepting agreements. The current Sepolia deployment and source-registration checkpoint is [the v3 activation record](docs/build/v3-sepolia-registration-20261008.md). The user-signed deployment and Safe acceptance have been verified, and labx.art serves the deployment. A real VRF lifecycle test remains a separate gate.
+This is a plan for separately authorized Sepolia and mainnet releases. It does not authorize publishing, deploying, transferring assets or ownership, funding a subscription, or accepting agreements. The current Sepolia deployment and source-registration checkpoint is [the v3 activation record](docs/build/v3-sepolia-registration-20261008.md). The user-signed deployment and Safe acceptance have been verified, and labx.art serves the deployment. A real VRF lifecycle test remains a separate gate.
 
 ## 1. Freeze the source candidate
 
