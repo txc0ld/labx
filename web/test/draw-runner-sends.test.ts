@@ -440,6 +440,58 @@ describe("draw runner record written before the broadcast (state-machines.md kno
   });
 });
 
+describe("draw runner record when a record write that timed out commits later (XR-1)", () => {
+  /** The runner's send record, whatever its keys: everything it writes except its lease, cursor and low-water mark. */
+  const recordKey = (key: string) => !key.startsWith("draw-runner:lease:") && key !== "draw-runner:cursor" && key !== "draw-runner:low-water";
+  /**
+   * A store that loses its answer to one write of the send record: the write reports failure, as when the store client
+   * gives up waiting, and the store applies it later, at commit() or right before the next record write. A delayed
+   * setIfAbsent writes only when none of its keys exist at that point, as the database decides when the statement runs.
+   */
+  function delayedCommitStore() {
+    const memory = new MemoryStore(), delayed: (() => Promise<unknown>)[] = [];
+    let delayNext = false, commitBeforeNext = false;
+    const commit = async () => { for (const write of delayed.splice(0)) await write(); };
+    async function write<T>(keys: string[], apply: () => Promise<T>): Promise<T> {
+      if (keys.some(recordKey)) {
+        if (delayNext) { delayNext = false; delayed.push(apply); throw new Error("Store request failed."); }
+        if (commitBeforeNext) { commitBeforeNext = false; await commit(); }
+      }
+      return apply();
+    }
+    const store: Store = {
+      get: key => memory.get(key),
+      set: (key, value) => write([key], () => memory.set(key, value)),
+      setIfAbsent: entries => write(Object.keys(entries), () => memory.setIfAbsent(entries))
+    };
+    return { store, commit, delayNextWrite: () => { delayNext = true; }, commitBeforeNextWrite: () => { commitBeforeNext = true; } };
+  }
+
+  it.each([
+    ["replaces the close the node holds when the delayed record of a close that was never broadcast commits after the next run's record", false],
+    ["guard: replaces the close the node holds when the delayed record of a close that was never broadcast commits just before the next run's record", true]
+  ] as const)("%s", async (_, beforeNextRecord) => {
+    const { store, commit, delayNextWrite, commitBeforeNextWrite } = delayedCommitStore(), { chain, state, broadcasts, held } = poolChain();
+    // The first run signs a 2 gwei close. Its record write reports failure, so the close is never broadcast.
+    delayNextWrite();
+    const refused = await run(chain, store, at(0));
+    expect(refused).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
+    expect(outcomes(refused)).toEqual(["1:close:failed:Other"]);
+    expect(broadcasts).toEqual([]);
+    // The next run records a 3 gwei close at the same nonce and broadcasts it. The node takes it, and it is not mined.
+    if (beforeNextRecord) commitBeforeNextWrite();
+    state.quote = fees("3", "1");
+    expect(await run(chain, store, at(1))).toMatchObject({ ...waiting, sends: 1 });
+    expect(held()).toEqual(["close:0:3:1"]);
+    await commit();
+    // Fees rise past the 3 gwei close, so a later run replaces it.
+    state.quote = fees("20", "1");
+    state.mine = true;
+    expect(await run(chain, store, at(2))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts).toEqual(["close:0:3:1", "close:0:20:1.1", "snapshot:1:20:1", "requestRandomness:2:20:1"]);
+  });
+});
+
 describe("draw runner stored record of its sends", () => {
   const filler = (index: number) => ({ hash: pad(toHex(index), { size: 32 }), maxFeePerGas: parseGwei("3").toString(), maxPriorityFeePerGas: parseGwei("1").toString() });
   const records: [string, (close: Version) => unknown][] = [
