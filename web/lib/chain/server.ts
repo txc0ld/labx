@@ -54,8 +54,8 @@ function reverted(error: unknown) {
 export function historyClient(historyRpc: string) {
   return createPublicClient({ ccipRead: false, transport: http(historyRpc, { timeout: 8_000, retryCount: 0 }) });
 }
-/** A check serverWorkflow runs with the configured context and the node's signature check, before the deployment attestation's reads. */
-export type WorkflowPrecheck = (configured: { context: WorkflowContext; verify: SignatureVerifier }) => Promise<void>;
+/** A check serverWorkflow runs with the configured context, before the deployment attestation's reads. */
+export type WorkflowPrecheck = (configured: { context: WorkflowContext }) => Promise<void>;
 /**
  * A signed route passes a precheck that throws for a signature it can refuse without the node, such as an expired one, so
  * such a request costs no read. Any other signature is left to the route's signed step, which checks it against the
@@ -79,7 +79,7 @@ export async function serverWorkflow(precheck?: WorkflowPrecheck) {
   if (!manifest) throw new Error("A reviewed raffle deployment is not configured.");
   const client = serverClient(rpc);
   const context: WorkflowContext = { origin, chainId: manifest.chainId, contract: manifest.address, termsHash: PUBLISHED_TERMS_HASH, termsVersion: TERMS_VERSION };
-  await precheck?.({ context, verify: signatureVerifier(client) });
+  await precheck?.({ context });
   const attested = await attestDeployment(client, manifest);
   if (attested.kind !== "verified") throw new Error(attested.reason);
   const fullHistory = NETWORKS[manifest.chainId].history;
@@ -97,6 +97,12 @@ export function refuseUnsigned(operation: Parameters<typeof workflowMessage>[0],
   return ({ context }) => verifyWorkflowAuthorization({ operation, context, account: request.address, input: request.input, deadline: request.deadline, signature: request.signature, verify })
     .then(() => undefined, (error: unknown) => { if (error instanceof WorkflowRefusal) throw error; });
 }
+/**
+ * The signature check a route's precheck passes to authorizedRequest. Like refuseUnsigned's, it never asks the node: it
+ * refuses what signatureVerifier refuses before any node request and passes the rest, so a signature only the node can judge
+ * is checked once, by the route's signed step.
+ */
+export const precheckVerifier: SignatureVerifier = input => signatureVerifier({ request: async () => { throw new Error("The precheck does not ask the node."); } })(input).catch(() => true);
 export async function verifyWorkflowAuthorization(args: {
   operation: Parameters<typeof workflowMessage>[0]; context: WorkflowContext; account: Address; input: unknown; deadline: string; signature: Hex;
   verify: (args: { address: Address; message: string; signature: Hex }) => Promise<boolean>; now?: number;

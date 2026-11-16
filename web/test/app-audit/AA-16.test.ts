@@ -208,14 +208,17 @@ const routeNames = Object.keys(signedRoutes);
 const ATTESTATION = ["eth_getBlockByNumber:latest", "eth_chainId", "eth_getCode", "eth_call:contractVersion", "eth_call:usdc"];
 const workflowRoutes = ["POST /api/reserve", "POST /api/reserve/reveal", "POST /api/reserve/preparation", "POST /api/records"];
 
-/** Posts one request through the route and returns what the client saw and every RPC request the server made for it. */
-async function post(name: string, signature: Hex | ((message: string) => Promise<Hex>)) {
+/**
+ * Posts one request through the route, with `fields` replacing those of its body, and returns what the client saw and every
+ * RPC request the server made for it.
+ */
+async function post(name: string, signature: Hex | ((message: string) => Promise<Hex>), fields: Record<string, unknown> = {}) {
   const route = signedRoutes[name]!;
   const deadline = String(Math.floor(Date.now() / 1000) + 120);
   const signed = typeof signature === "function" ? await signature(route.message(deadline)) : signature;
   const before = rpc.length;
   const response = await route.handler(new Request(`${SITE}${name.slice(5)}`, {
-    method: "POST", headers: { "content-type": "application/json", ...CLIENT }, body: JSON.stringify({ ...route.body(deadline), signature: signed })
+    method: "POST", headers: { "content-type": "application/json", ...CLIENT }, body: JSON.stringify({ ...route.body(deadline), ...fields, signature: signed })
   }));
   const body = await response.json() as { ok: boolean; error?: string };
   return { status: response.status, ok: body.ok, error: body.error, rpc: rpc.slice(before) };
@@ -238,8 +241,9 @@ describe("AA-16: signed routes check the signature before reading the chain", ()
 
   it.each(routeNames)("%s refuses another wallet's signature after one node signature check", async name => {
     const result = await post(name, message => stranger.signMessage({ message }));
-    // FU-8: the workflow routes' precheck never asks the node, so their signed step checks the signature after the deployment check.
-    const rpc = workflowRoutes.includes(name) ? [...ATTESTATION, "eth_call:signature check"] : ["eth_call:signature check"];
+    // FU-8 and FU2-4: no route's precheck asks the node, so the signed step checks the signature after the deployment check
+    // and, for an agreement, the raffle's policy.
+    const rpc = name === "POST /api/agreements" ? [...ATTESTATION, "eth_call:getRafflePolicy", "eth_call:signature check"] : [...ATTESTATION, "eth_call:signature check"];
     expect({ status: result.status, error: result.error, rpc: result.rpc })
       .toEqual({ status: signedRoutes[name]!.refused, error: signedRoutes[name]!.refusal, rpc });
   });
@@ -292,6 +296,23 @@ describe("FU-8: the workflow routes' signature precheck never asks the node", ()
     expect({ status: result.status, rpc: result.rpc, logs: log.mock.calls }).toEqual({
       status: 503, rpc: [...ATTESTATION, "eth_getCode"], logs: [[`workflow-request ${name.slice("POST /api/".length)} 503 records-unavailable`]]
     });
+  });
+});
+
+/** A contract wallet no key signs for, so only the node can say whether it accepts a signature. */
+const CONTRACT_WALLET: Address = "0x9999999999999999999999999999999999999999";
+
+describe("FU2-4: the agreement and receipt routes' signature precheck never asks the node", () => {
+  it.each([
+    // The signed step checks the request's signature, then the agreement record the store saved for it.
+    ["POST /api/agreements", { status: 200, ok: true, error: undefined, rpc: [...ATTESTATION, "eth_call:getRafflePolicy", "eth_call:signature check", "eth_call:signature check"] }],
+    // The node knows no such purchase, so the receipt stops at the purchase check that follows the signature check.
+    ["POST /api/email/receipt", { status: 400, ok: false, error: "A finalized LABx purchase could not be verified.", rpc: [...ATTESTATION, "eth_call:signature check", "eth_chainId", "eth_getTransactionReceipt"] }]
+  ] as const)("%s asks the node about a contract wallet's signature only in the signed step", async (name, expected) => {
+    validator = "valid";
+    try {
+      expect(await post(name, `0x${"12".repeat(66)}`, { address: CONTRACT_WALLET })).toEqual(expected);
+    } finally { validator = "invalid"; }
   });
 });
 
