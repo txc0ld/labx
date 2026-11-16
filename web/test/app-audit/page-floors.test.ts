@@ -11,6 +11,8 @@
  * started with none.
  * FU2-3: the raffle page Create opens took the reader's "Raffle not found." from a node behind the draft's creation as
  * final, although Create had noted a block at which the raffle exists.
+ * FU2-6: the owner review page noted a confirmed approval's block only after the Web Lock that retires its saved intent,
+ * so a page left while another tab held that lock retired the intent without noting the block.
  *
  * The pages render in a React root over the fake DOM with the real raffle service, wallet session and outcome owner. The
  * RPC, the wallet and the clock are fakes. Create's sends are faked at the service's prepare, submit and confirm, as in
@@ -230,7 +232,7 @@ afterEach(async () => {
  * window's interval timers, which a listed raffle's background re-read uses, run on the fake clock. `visible` makes the
  * page report itself visible, as pages that check for something only while seen need. `settle` runs the fake clock until
  * `ready` holds, for up to ten seconds, `remount` unmounts the page and mounts it again, as a client-side navigation away
- * and back does, and `click` presses the one button with that text.
+ * and back does, running `away` in between, and `click` presses the one button with that text.
  */
 async function render<P extends object>(load: () => Promise<(props: P) => React.ReactNode>, props: P, saved: Record<string, string> = {}, visible = false) {
   const { container, window, document } = installFakeDom();
@@ -256,8 +258,9 @@ async function render<P extends object>(load: () => Promise<(props: P) => React.
       for (let step = 0; step < 400 && !ready(); step++) await act(async () => { await vi.advanceTimersByTimeAsync(25); });
       if (!ready()) throw new Error(`The page did not settle: ${text()}`);
     },
-    async remount() {
+    async remount(away?: () => Promise<void>) {
       await act(async () => { root.render(null); });
+      if (away) await act(away);
       await act(async () => { root.render(createElement(component, props)); });
     },
     click: (name: string) => click(container, name)
@@ -433,14 +436,15 @@ describe("FU2-2 the pages that mount after a List the raffle page confirmed", ()
  * The LABx owner's review page for raffle 1 after the owner pressed Approve and the Safe request went out, so the page holds
  * the approval's saved intent and checks for its execution automatically. The draft's NFT is locked at 102. `execute` is
  * the Safe's co-signers executing the approval in block 106, two blocks deep at 107; with `executedBeforeCheck` it happens
- * before the page's first check, and otherwise that check finds the execution still pending.
+ * before the page's first check, and otherwise that check finds the execution still pending. `locks` grants the page's Web
+ * Locks, at once by default.
  */
-async function ownerReviewPage(contract: Address, executedBeforeCheck: boolean) {
+async function ownerReviewPage(contract: Address, executedBeforeCheck: boolean, locks = { request: async (_name: string, run: () => unknown) => run() }) {
   const c = chain(contract, 105n, { created: 100n, nftApproved: 101n, locked: 102n });
   const owner = fixtureTrust.expectedOwner;
   const wallet = await connectWallet(owner);
   // Retiring the saved intent takes a Web Lock; react-dom reads the user agent when it loads.
-  vi.stubGlobal("navigator", { userAgent: navigator.userAgent, locks: { request: async (_name: string, run: () => unknown) => run() } });
+  vi.stubGlobal("navigator", { userAgent: navigator.userAgent, locks });
   const execution = keccak256(toBytes("safe execution"));
   const execute = () => { c.state.steps.reviewed = 106n; c.state.head = 107n; };
   vi.spyOn(c.service, "discoverOwnerExecutions").mockImplementation(async () => {
@@ -462,10 +466,13 @@ async function ownerReviewPage(contract: Address, executedBeforeCheck: boolean) 
   return { c, page, execute };
 }
 
-/** The owner goes back to the queue and opens the raffle again. For the next second, "latest" comes from a node at block 105, before the approval. */
-async function reopenBehindApproval({ c, page }: Awaited<ReturnType<typeof ownerReviewPage>>) {
+/**
+ * The owner goes back to the queue, `away` runs, and the owner opens the raffle again. For the next second, "latest" comes
+ * from a node at block 105, before the approval.
+ */
+async function reopenBehindApproval({ c, page }: Awaited<ReturnType<typeof ownerReviewPage>>, away?: () => Promise<void>) {
   c.state.lag = { block: 105n, until: Date.now() + 1_000 };
-  await page.remount();
+  await page.remount(away);
   await page.settle(() => !page.text().includes("Loading exact review data"));
 }
 
@@ -488,6 +495,46 @@ describe("FU-11 the owner review page after a confirmed approval", () => {
     await act(async () => { review.page.click("Check execution again"); });
     await review.page.settle(() => review.page.text().includes("Approval recorded") && review.page.text().includes("Approved for current draft"));
     await reopenBehindApproval(review);
+    expect(review.page.text()).toContain("Approved for current draft");
+    expect(review.page.text()).not.toContain("Approve this raffle");
+    expect(review.page.text()).toContain("Review block107");
+  });
+});
+
+/** A Web Lock another tab of the owner holds, as while it saves its own review: each request waits until `release`. */
+function heldLock() {
+  const queue: (() => void)[] = [];
+  let held = true;
+  return {
+    get waiting() { return queue.length; },
+    locks: { request: async (_name: string, run: () => unknown) => { if (held) await new Promise<void>(resolve => queue.push(resolve)); return run(); } },
+    release() { held = false; for (const resume of queue.splice(0)) resume(); }
+  };
+}
+
+describe("FU2-6 the owner review page left while its confirmed approval waits for the Web Lock", () => {
+  it("does not offer Approve again when it mounts again behind an approval its automatic check confirmed", async () => {
+    vi.useFakeTimers();
+    const lock = heldLock();
+    const review = await ownerReviewPage("0x666666666666666666666666666666666666660c", true, lock.locks);
+    // The automatic check confirmed the approval and waits for the lock to retire the saved intent.
+    await review.page.settle(() => lock.waiting > 0);
+    // The owner goes back to the queue, the other tab releases the lock, and the owner opens the raffle again.
+    await reopenBehindApproval(review, async () => { lock.release(); });
+    expect(review.page.text()).toContain("Approved for current draft");
+    expect(review.page.text()).not.toContain("Approve this raffle");
+    expect(review.page.text()).toContain("Review block107");
+  });
+
+  it("does not offer Approve again when it mounts again behind an approval the owner's Check execution again confirmed", async () => {
+    vi.useFakeTimers();
+    const lock = heldLock();
+    const review = await ownerReviewPage("0x666666666666666666666666666666666666660d", false, lock.locks);
+    await review.page.settle(() => review.page.text().includes("Check execution again"));
+    review.execute();
+    await act(async () => { review.page.click("Check execution again"); });
+    await review.page.settle(() => lock.waiting > 0);
+    await reopenBehindApproval(review, async () => { lock.release(); });
     expect(review.page.text()).toContain("Approved for current draft");
     expect(review.page.text()).not.toContain("Approve this raffle");
     expect(review.page.text()).toContain("Review block107");
