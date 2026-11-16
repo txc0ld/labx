@@ -22,6 +22,10 @@ function connected(wallet: WalletSessionPort, chainId: number) {
 function sameTransaction(a: { to: Address; data: Hex; value: bigint }, b: { to: Address; data: Hex; value: bigint }) {
   return sameAddress(a.to, b.to) && a.data.toLowerCase() === b.data.toLowerCase() && a.value === b.value;
 }
+/** Account code other than an EIP-7702 delegation marker: a contract wallet, which LABx sends nothing directly from. */
+function contractCode(code: Hex | undefined) {
+  return !!code && code !== "0x" && !/^0xef0100[0-9a-f]{40}$/i.test(code);
+}
 /** Whether a chain read failed because the RPC does not know the transaction hash. */
 export function isTransactionNotFound(error: unknown): boolean {
   const missing = (cause: unknown) => cause instanceof TransactionNotFoundError;
@@ -40,8 +44,9 @@ export const RECEIPT_CONFIRMATIONS = 2;
 const CREATION_LOG_WINDOW = 2_000n;
 /**
  * A log read answered by a node behind the one that answered the nonce reads finds nothing in the blocks it has not seen.
- * So findCreation answers that no draft was made only when a second search, once the head is this many blocks past the
- * first search's head, finds none either.
+ * So findCreation answers that no draft was made only when a second search finds none either, once the head is this many
+ * blocks past the first search's head and past the block the nonce reads showed the nonce used by. The head can be read
+ * from a node behind the nonce reads too.
  */
 const CREATION_RECHECK_BLOCKS = 2n;
 const RAFFLE_CREATED = getAbiItem({ abi: raffleAbi, name: "RaffleCreated" });
@@ -52,6 +57,7 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
   const submitting = new Set<string>();
   const canonicalReceipts = new WeakMap<CanonicalReceipt, { account: Address; nonce: number }>();
   const outcomeLineages = new WeakMap<OutcomeLineage, { account: Address; journal: Readonly<PendingIntent> }>();
+  const contractWallets = new Map<string, Promise<boolean>>();
   const unresolved = "This wallet has an unresolved transaction. Reconcile its hash before another action.";
   function draftData(draft: DraftInput) {
     return encodeFunctionData({ abi: raffleAbi, functionName: "createRaffle", args: [draft.nft, draft.tokenId, draft.salesEnd, draft.reserveNonce, draft.reserveCommit, draft.title, draft.packs] });
@@ -108,6 +114,14 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
       assertIntent();
     }, () => { assertIntent(); onDispatch(); });
   }
+  function contractWallet({ account }: Parameters<RaffleService["contractWallet"]>[0]) {
+    const key = account.toLowerCase(), known = contractWallets.get(key);
+    if (known) return known;
+    const answer = client.getCode({ address: account }).then(contractCode);
+    contractWallets.set(key, answer);
+    answer.catch(() => { if (contractWallets.get(key) === answer) contractWallets.delete(key); });
+    return answer;
+  }
   async function resolveCreatedDraft({ receipt, draft }: Parameters<RaffleService["resolveCreatedDraft"]>[0]) {
     if (!canonicalReceipts.has(receipt) || receipt.status !== "success" || !receipt.to || !sameAddress(receipt.to, manifest.address) || receipt.value !== 0n) throw new Error("Verify the exact canonical draft transaction first.");
     const data = encodeFunctionData({ abi: raffleAbi, functionName: "createRaffle", args: [draft.nft, draft.tokenId, draft.salesEnd, draft.reserveNonce, draft.reserveCommit, draft.title, draft.packs] });
@@ -143,7 +157,7 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     const account = entry.session.account, key = account.toLowerCase();
     await wallet.assertCurrent(entry.session);
     const accountCode = await client.getCode({ address: account });
-    if (accountCode && accountCode !== "0x" && !/^0xef0100[0-9a-f]{40}$/i.test(accountCode)) {
+    if (contractCode(accountCode)) {
       throw new Error("Direct transactions from contract wallets are unsupported. Owner approval and revocation require the reviewed payload for external execution and its executed Ethereum transaction hash.");
     }
     if (entry.used) throw new Error("This review is invalid or already submitted. Review again.");
@@ -244,9 +258,10 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
    * P == N, so every earlier nonce is mined and nothing is pending at N; "expired" once 25 blocks have also passed since the
    * record started. "spent": N and every later mined nonce have the receipt's confirmation depth, and nothing is pending.
    * Anything else is "waiting": something is pending, a mined nonce is not yet that deep, or a gap below N (L < N or P < N)
-   * can hold the send in the node's queue until the gap fills.
+   * can hold the send in the node's queue until the gap fills. For "spent", `onSpent` receives the block that depth was
+   * read at: whatever used N was mined at or before it.
    */
-  async function nonceState(account: Address, entry: Readonly<PendingIntent>) {
+  async function nonceState(account: Address, entry: Readonly<PendingIntent>, onSpent?: (block: bigint) => void) {
     const [latest, pendingNonce, block] = await Promise.all([
       client.getTransactionCount({ address: account, blockTag: "latest" }),
       client.getTransactionCount({ address: account, blockTag: "pending" }),
@@ -255,8 +270,11 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     if (pendingNonce < latest) throw new Error("The network returned inconsistent nonces. Check again.");
     if (latest === entry.nonce && pendingNonce === entry.nonce) return block >= BigInt(entry.startedBlock) + UNSENT_CLEAR_BLOCKS ? "expired" : "unsent";
     if (latest <= entry.nonce || pendingNonce > latest) return "waiting";
-    const deep = await client.getTransactionCount({ address: account, blockNumber: block - BigInt(RECEIPT_CONFIRMATIONS - 1) });
-    return deep === latest ? "spent" : "waiting";
+    const pinned = block - BigInt(RECEIPT_CONFIRMATIONS - 1);
+    const deep = await client.getTransactionCount({ address: account, blockNumber: pinned });
+    if (deep !== latest) return "waiting";
+    onSpent?.(pinned);
+    return "spent";
   }
   /** Whether the chain knows the transaction, mined or pending. Read failures other than "not found" are thrown. */
   async function knownTransaction(txHash: Hex) {
@@ -292,16 +310,18 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
   async function settleCheckpoint({ wallet, checkpoint, hash: txHash = null }: Parameters<RaffleService["settleCheckpoint"]>[0]) {
     const session = connected(wallet, manifest.chainId); await wallet.assertCurrent(session);
     const account = session.account;
-    return journal.exclusive(account, async (): Promise<"unsent" | "spent" | "waiting" | "known"> => {
-      if (journal.read(account)) return "waiting";
-      if (txHash !== null && await knownTransaction(txHash)) return "known";
-      if (submitting.has(account.toLowerCase()) || await journal.requestOpen(account)) return "waiting";
-      const state = await nonceState(account, { ...checkpoint, hash: null });
-      if (state === "spent" && journal.readCleared(account)?.nonce === checkpoint.nonce) journal.writeCleared(account, null);
-      return state === "expired" ? "unsent" : state;
+    return journal.exclusive(account, async (): ReturnType<RaffleService["settleCheckpoint"]> => {
+      if (journal.read(account)) return { kind: "waiting" };
+      if (txHash !== null && await knownTransaction(txHash)) return { kind: "known" };
+      if (submitting.has(account.toLowerCase()) || await journal.requestOpen(account)) return { kind: "waiting" };
+      let spentBy = 0n;
+      const state = await nonceState(account, { ...checkpoint, hash: null }, block => { spentBy = block; });
+      if (state !== "spent") return { kind: state === "expired" ? "unsent" : state };
+      if (journal.readCleared(account)?.nonce === checkpoint.nonce) journal.writeCleared(account, null);
+      return { kind: "spent", block: spentBy };
     });
   }
-  async function findCreation({ account, checkpoint }: Parameters<RaffleService["findCreation"]>[0]) {
+  async function findCreation({ account, checkpoint, spentAt }: Parameters<RaffleService["findCreation"]>[0]) {
     const start = BigInt(checkpoint.startedBlock);
     async function search(head: bigint) {
       for (let fromBlock = start; fromBlock <= head; fromBlock += CREATION_LOG_WINDOW) {
@@ -321,7 +341,7 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     if (found) return found;
     let head = first;
     const deadline = Date.now() + 60_000;
-    while (head < first + CREATION_RECHECK_BLOCKS) {
+    while (head < (first > spentAt ? first : spentAt) + CREATION_RECHECK_BLOCKS) {
       if (Date.now() >= deadline) throw new Error("Creation stopped. The network hasn't caught up yet. Click Create again in a moment.");
       await new Promise(resolve => setTimeout(resolve, 2_000));
       head = await client.getBlockNumber({ cacheTime: 0 });
@@ -508,5 +528,5 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     return current ? { id: current.id, hash: current.hash, nonce: current.nonce, ...(expectedIntent ? { checkpoint: { id: current.id, intentHash: current.intentHash, nonce: current.nonce, startedBlock: current.startedBlock } } : {}) } : null;
   }
   return { manifest, pending, captureOutcomeLineage, retainOutcome, acknowledgeOutcome, attest: () => attestDeployment(client, manifest), ...reader, ...sellerReader, inspectOutcome, prepare, exportOwnerExecution, requestOwnerExecution, resolveCreatedDraft,
-    discoverOwnerExecutions: ownerExecutionDiscoverer(client, manifest, reader), confirmOwnerExecution: ownerExecutionConfirmer(client, manifest, reader), submit, confirm, resume, settlePending, settleCheckpoint, findCreation, hashReplaced };
+    discoverOwnerExecutions: ownerExecutionDiscoverer(client, manifest, reader), confirmOwnerExecution: ownerExecutionConfirmer(client, manifest, reader), submit, confirm, resume, settlePending, settleCheckpoint, findCreation, hashReplaced, contractWallet };
 }

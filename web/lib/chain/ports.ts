@@ -46,6 +46,11 @@ export interface RaffleService {
   readRaffle(input: { id: bigint; block?: BlockRef }): Promise<RaffleSnapshot>;
   readArtwork(input: { id: bigint; block?: BlockRef }): Promise<ArtworkMetadata>;
   readAccount(input: { id: bigint; account: Address; block?: BlockRef }): Promise<AccountRaffleState>;
+  /**
+   * Whether `account` holds contract code other than an EIP-7702 delegation marker, the rule by which submit refuses a direct
+   * send. Each account's code is read once; a failed read is tried again at the next call. It writes nothing.
+   */
+  contractWallet(input: { account: Address }): Promise<boolean>;
   listLots(input: { id: bigint; cursor?: bigint; limit?: number; block?: BlockRef }): Promise<Page<Lot>>;
   /** Newest first: one 2,000-block page ending at `toBlock`, the latest block by default. */
   history(input: { account: Address; toBlock?: bigint; block?: BlockRef }): Promise<Page<HistoryItem>>;
@@ -81,12 +86,18 @@ export interface RaffleService {
    * Reads the chain for a send at `checkpoint` whose pending record is gone and whose `hash` was never saved or is no
    * longer known to the chain: "known" when the chain still knows `hash`, "unsent" when nothing is at its nonce, "spent"
    * when that nonce is mined two blocks deep with nothing pending, otherwise "waiting", as also while the account has a
-   * pending record. "spent" removes an earlier cleared record's marker at that nonce, because the caller then shows what
-   * landed there.
+   * pending record. "spent" also gives `block`, the block that depth was read at: whatever used the nonce was mined at or
+   * before it. "spent" removes an earlier cleared record's marker at that nonce, because the caller then shows what landed
+   * there.
    */
-  settleCheckpoint(input: { wallet: WalletSessionPort; checkpoint: SubmissionCheckpoint; hash?: Hex | null }): Promise<"unsent" | "spent" | "waiting" | "known">;
-  /** The hash of `account`'s createRaffle call at `checkpoint`'s nonce, mined at or after its block, or null when that nonce went to another transaction. */
-  findCreation(input: { account: Address; checkpoint: SubmissionCheckpoint }): Promise<Hex | null>;
+  settleCheckpoint(input: { wallet: WalletSessionPort; checkpoint: SubmissionCheckpoint; hash?: Hex | null }): Promise<{ kind: "unsent" | "waiting" | "known" } | { kind: "spent"; block: bigint }>;
+  /**
+   * The hash of `account`'s mined transaction with `checkpoint`'s exact createRaffle call, at any nonce, from `checkpoint`'s
+   * block on, for a draft send whose nonce settleCheckpoint found used by block `spentAt`. It returns null only when a second
+   * search, once the head is two blocks past both the first search's head and `spentAt`, finds none either. It waits at most
+   * a minute for that head, then rejects.
+   */
+  findCreation(input: { account: Address; checkpoint: SubmissionCheckpoint; spentAt: bigint }): Promise<Hex | null>;
 }
 
 export type BrowserService =

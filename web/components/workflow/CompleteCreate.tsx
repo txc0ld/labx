@@ -6,6 +6,7 @@ import type { RaffleSnapshot } from "@/lib/chain/types";
 import type { Hex } from "viem";
 import { CreateRecoveryControls } from "./CreateRecoveryControls";
 import { isEarlierSend } from "@/lib/chain/submission-errors";
+import { transactionOutcomes } from "@/lib/chain/transaction-outcomes";
 import { createStepMessage, unnumberedStep } from "./create-progress";
 import { useWalletSnapshot } from "./WalletGate";
 
@@ -37,10 +38,10 @@ export function CompleteCreate({ service, wallet, snapshot, disabled, onConfirme
         const { key, record } = await raffleCreateRecord({ service, wallet, storage: localStorage, baseKey, id: snapshot.id, draft, assertIntent });
         if (recoveryHash) {
           setState({ kind: "busy", message: "Checking the saved creation transaction…" });
-          await recoverCreateTransaction({ service, wallet, record, save: next => writeCreateRecord(localStorage, key, next), assertIntent, hash: recoveryHash });
+          await recoverCreateTransaction({ service, wallet, record, save: next => writeCreateRecord(localStorage, key, next), assertIntent, hash: recoveryHash, outcomes: transactionOutcomes(service) });
           assertIntent(); setState({ kind: "idle" }); return;
         }
-        const result = await finishCreate({ service, wallet, draft, record, save: next => writeCreateRecord(localStorage, key, next), assertIntent, onStep: message => { assertIntent(); setState({ kind: "busy", message: unnumberedStep(createStepMessage(message, r.tokenId)) }); } });
+        const result = await finishCreate({ service, wallet, draft, record, save: next => writeCreateRecord(localStorage, key, next), assertIntent, onStep: message => { assertIntent(); setState({ kind: "busy", message: unnumberedStep(createStepMessage(message, r.tokenId)) }); }, outcomes: transactionOutcomes(service) });
         assertIntent();
         const completed = readCreateRecord(localStorage, key);
         if (completed?.kind !== "draft") throw new Error("Creation recovery changed.");

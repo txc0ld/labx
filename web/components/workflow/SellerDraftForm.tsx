@@ -15,6 +15,7 @@ import { STANDARD_MEMBERSHIP_TIERS, type MembershipTierName } from "@/lib/member
 import { canApplyWalletNftSelection, fetchWalletNfts, mergeWalletNftItems, nftTitle, shouldAutofillWalletNftTitle, type WalletNft } from "@/lib/wallet-nfts";
 import { captureCreateGeneration, assertCreateGeneration, advanceCreateGeneration, retireUnsentCreate, retireStaleCreate, recoverCreateTransaction, createStorageKey, decodeDraft, encodeDraft, finishCreate, readCreateRecord, serializeCreateRecord, writeCreateRecord, retireCompletedCreate, type CreateRecord } from "@/lib/chain/create-flow";
 import { recoverPreparation, WorkflowMissingError } from "@/lib/chain/api";
+import { transactionOutcomes } from "@/lib/chain/transaction-outcomes";
 import { CreateRecoveryControls } from "./CreateRecoveryControls";
 import { TransactionFlow } from "./TransactionFlow";
 import { CREATE_STEPS, createStepMessage } from "./create-progress";
@@ -491,11 +492,11 @@ export function SellerDraftForm({ service, wallet, saveCommitment, existing, edi
         }
         if (recoveryHash) {
           status("Checking the saved creation transaction…");
-          await recoverCreateTransaction({ service, wallet, record: saved, save: persist, assertIntent, hash: recoveryHash });
+          await recoverCreateTransaction({ service, wallet, record: saved, save: persist, assertIntent, hash: recoveryHash, outcomes: transactionOutcomes(service) });
           assertIntent(); setCreation({ kind: "idle" }); return;
         }
         const savedDraft = decodeDraft(saved.data);
-        const result = await finishCreate({ service, wallet, draft: savedDraft, record: saved, save: persist, assertIntent, onStep: step => status(createStepMessage(step, savedDraft.tokenId)) });
+        const result = await finishCreate({ service, wallet, draft: savedDraft, record: saved, save: persist, assertIntent, onStep: step => status(createStepMessage(step, savedDraft.tokenId)), outcomes: transactionOutcomes(service) });
         assertIntent();
         const completed = readCreateRecord(localStorage, key);
         if (completed?.kind !== "draft" || completed.id !== result.id.toString() || completed.pending !== null || completed.data !== saved.data) throw new Error("Creation recovery changed before completion.");

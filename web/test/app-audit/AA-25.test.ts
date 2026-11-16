@@ -27,25 +27,34 @@ const CODE: Hex = "0x6080604052";
 const SAVED: Hex = `0x${"ab".repeat(32)}`;
 const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 11155111, version: 3, address: CONTRACT, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
 
+/** The block a mined copy of the saved send is in, five blocks under the head. */
+const MINED = { number: 195n, hash: `0x${"34".repeat(32)}` as Hex, timestamp: 1_799_999_940n };
+
 /**
  * The RPC. While it is down every read fails the way an unreachable endpoint does. Once it is up, the deployment attests
- * and the saved send is known but not mined yet, so inspectOutcome reports it pending. `unmined` counts those reads.
+ * and the saved send is known but not mined yet, so inspectOutcome reports it pending. `unmined` counts those reads. With
+ * `mined` set, the send is mined in MINED instead, with that receipt status.
  */
 function rpc() {
-  const state = { up: false, unmined: 0 };
+  const state = { up: false, unmined: 0, mined: null as "success" | "reverted" | null };
   function answer<T>(value: T): T {
     if (!state.up) throw new HttpRequestError({ url: "http://127.0.0.1:8545", status: 503 });
     return value;
   }
   const client = {
-    async getBlock() { return answer({ number: 200n, hash: `0x${"12".repeat(32)}` as Hex, timestamp: 1_800_000_000n }); },
+    async getBlock({ blockNumber }: { blockNumber?: bigint } = {}) { return answer(blockNumber === MINED.number ? MINED : { number: 200n, hash: `0x${"12".repeat(32)}` as Hex, timestamp: 1_800_000_000n }); },
+    async getBlockNumber() { return answer(200n); },
     async getChainId() { return answer(manifest.chainId); },
     async getCode() { return answer(CODE); },
     async readContract({ functionName }: { functionName: string }) { return answer(functionName === "contractVersion" ? 3n : functionName === "usdc" ? USDC : undefined); },
     async getTransaction({ hash }: { hash: Hex }) {
+      if (state.mined) return answer({ hash, from: ACCOUNT, to: CONTRACT, input: "0x" as Hex, value: 0n, nonce: 18, blockNumber: MINED.number, blockHash: MINED.hash });
       const transaction = answer({ hash, from: ACCOUNT, to: CONTRACT, input: "0x" as Hex, value: 0n, nonce: 18, blockNumber: null });
       state.unmined += 1;
       return transaction;
+    },
+    async getTransactionReceipt({ hash }: { hash: Hex }) {
+      return answer({ transactionHash: hash, from: ACCOUNT, blockNumber: MINED.number, blockHash: MINED.hash, status: state.mined });
     }
   } as unknown as PublicClient;
   return { client, state };
@@ -152,6 +161,22 @@ describe("AA-25 a saved-hash check after the RPC recovers", () => {
     expect(first.status()).toBe("attention");
     await first.close();
     // The send is still pending, so the next page's check keeps the manual panel instead of waiting three more minutes.
+    const second = await openPage(service, wallet);
+    await elapse(30_000);
+    expect(journal.read(ACCOUNT)?.hash).toBe(SAVED);
+    expect(second.seen.filter(status => status !== "attention")).toEqual([]);
+  });
+
+  // CF-4: the record keeps a saved intent that no mined call matches, so a successful copy at its nonce is a different action.
+  it.each([["a reverted receipt", "reverted"], ["a receipt of a different action", "success"]] as const)("keeps asking for a person on a later page after %s, well inside the three minutes", async (_name, status) => {
+    const { chain, journal, service, wallet } = savedPurchase();
+    chain.state.up = true;
+    chain.state.mined = status;
+    const first = await openPage(service, wallet);
+    await elapse(100);
+    // Control: the first check found the receipt and asked for a person.
+    expect(first.status()).toBe("attention");
+    await first.close();
     const second = await openPage(service, wallet);
     await elapse(30_000);
     expect(journal.read(ACCOUNT)?.hash).toBe(SAVED);

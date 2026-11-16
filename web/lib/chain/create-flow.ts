@@ -3,12 +3,16 @@ import { transactionIntent } from "./pending-journal";
 import { raffleAbi } from "./abi";
 import { hash, sameAddress } from "./validation";
 import type { RaffleService, WalletSessionPort } from "./ports";
-import type { CanonicalReceipt, DraftInput, RaffleSnapshot, SubmissionCheckpoint, SubmittedAction, WorkflowAction } from "./types";
+import type { TransactionOutcomes } from "./transaction-outcomes";
+import type { CanonicalReceipt, DeploymentManifest, DraftInput, RaffleSnapshot, SubmissionCheckpoint, SubmittedAction, WorkflowAction } from "./types";
 
 type Step = "createDraft" | "approvePrize" | "escrow";
 type Pending = { step: Step; hash: Hex | null; checkpoint?: SubmissionCheckpoint };
 type Failure = { step: Step; hash: Hex; nonce: number; blockNumber: string };
-/** confirmedBlock is the block of the newest step this Create confirmed. Create acts only on reads at or after it. */
+/**
+ * confirmedBlock is the block of the newest step this Create confirmed, or the block by which a lost custody step's nonce
+ * was mined. Create acts only on reads at or after it.
+ */
 export type CreateRecord =
   | { kind: "preparing"; data: Hex; requestIdentity: Hex | null }
   | { kind: "draft"; data: Hex; creationHash: Hex | null; id: string | null; pending: Pending | null; lastFailure?: Failure; confirmedBlock?: string };
@@ -165,6 +169,8 @@ export function retireCompletedCreate(storage: Storage, key: string, expected: E
   if (storage.getItem(key) !== null) throw new Error("The completed creation could not be retired.");
 }
 type DraftRecord = Extract<CreateRecord, { kind: "draft" }>;
+/** The page's outcome owner, which retires the outcomes of a send that a step's own watch finds replaced. */
+type CreateOutcomes = Pick<TransactionOutcomes, "retireReplaced">;
 function stepTransaction(service: RaffleService, draft: DraftInput, step: Step, id: string | null) {
   if (step === "createDraft") return { to: service.manifest.address, data: encodeDraft(draft), value: 0n };
   if (!id) throw new Error("Recover the created raffle before its custody transaction.");
@@ -172,9 +178,9 @@ function stepTransaction(service: RaffleService, draft: DraftInput, step: Step, 
     ? { to: draft.nft, data: encodeFunctionData({ abi: erc721Abi, functionName: "approve", args: [service.manifest.address, draft.tokenId] }), value: 0n }
     : { to: service.manifest.address, data: encodeFunctionData({ abi: raffleAbi, functionName: "escrow", args: [BigInt(id)] }), value: 0n };
 }
-async function settleCreateStep({ service, wallet, record, save, assertIntent, transaction, recoveryHash }: {
+async function settleCreateStep({ service, wallet, record, save, assertIntent, transaction, recoveryHash, outcomes }: {
   service: RaffleService; wallet: WalletSessionPort; record: DraftRecord; save: (record: DraftRecord) => void;
-  assertIntent: () => void; transaction?: SubmittedAction; recoveryHash?: Hex;
+  assertIntent: () => void; transaction?: SubmittedAction; recoveryHash?: Hex; outcomes?: CreateOutcomes;
 }): Promise<CanonicalReceipt> {
   const session = wallet.getSnapshot();
   if (session.kind !== "connected" || !record.pending) throw new Error("Recover the saved creation transaction first.");
@@ -203,7 +209,7 @@ async function settleCreateStep({ service, wallet, record, save, assertIntent, t
   let tx: SubmittedAction | null | undefined = transaction;
   if (!tx && journal) tx = await service.resume({ hash: txHash, wallet, expectedJournal: journal });
   const outcome = tx
-    ? await service.confirm({ transaction: tx, timeoutMs: 120_000, beforeJournalClear: ({ receipt }) => persistHash(receipt) })
+    ? await service.confirm({ transaction: tx, timeoutMs: 120_000, beforeJournalClear: cleared => { persistHash(cleared.receipt); outcomes?.retireReplaced(cleared); } })
     : await service.inspectOutcome({ hash: txHash, account: session.account, timeoutMs: 120_000 });
   if (outcome.kind === "pending" || outcome.kind === "unknown") throw new Error("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
   const receipt = outcome.receipt;
@@ -218,14 +224,14 @@ async function settleCreateStep({ service, wallet, record, save, assertIntent, t
   persistHash(receipt);
   return receipt;
 }
-export async function recoverCreateTransaction({ service, wallet, record, save, assertIntent, hash: recoveryHash }: {
-  service: RaffleService; wallet: WalletSessionPort; record: DraftRecord; save: (record: DraftRecord) => void; assertIntent: () => void; hash: Hex;
+export async function recoverCreateTransaction({ service, wallet, record, save, assertIntent, hash: recoveryHash, outcomes }: {
+  service: RaffleService; wallet: WalletSessionPort; record: DraftRecord; save: (record: DraftRecord) => void; assertIntent: () => void; hash: Hex; outcomes?: CreateOutcomes;
 }) {
   let current = record;
   const persist = (next: DraftRecord) => { save(next); current = next; };
   const step = record.pending?.step;
   if (!step) throw new Error("There is no saved creation transaction to recover.");
-  const receipt = await settleCreateStep({ service, wallet, record, save: persist, assertIntent, recoveryHash });
+  const receipt = await settleCreateStep({ service, wallet, record, save: persist, assertIntent, recoveryHash, outcomes });
   assertIntent();
   const confirmedBlock = receipt.blockNumber.toString();
   if (step === "createDraft") {
@@ -234,10 +240,34 @@ export async function recoverCreateTransaction({ service, wallet, record, save, 
     persist({ ...current, creationHash: receipt.hash, id: snapshot.id.toString(), pending: null, confirmedBlock });
   } else persist({ ...current, pending: null, confirmedBlock });
 }
-export async function finishCreate({ service, wallet, draft, record, save, assertIntent, onStep }: {
+type Deployment = Pick<DeploymentManifest, "chainId" | "address">;
+/**
+ * The newest block of a transaction this page session confirmed for each raffle, by chain and raffle contract: Create's
+ * last step, or an owner review's approval or revocation. A page that mounts afterwards, such as the raffle page Create
+ * opens, reads from it rather than from a node still behind it. It lives only in this document's memory, so no link can
+ * set it, and a full reload starts again with no minimum.
+ */
+const confirmedBlocks = new Map<string, Map<bigint, bigint>>();
+const deploymentKey = (deployment: Deployment) => `${deployment.chainId}:${deployment.address.toLowerCase()}`;
+export function noteConfirmedBlock(deployment: Deployment, id: bigint, block: bigint) {
+  const raffles = confirmedBlocks.get(deploymentKey(deployment)) ?? new Map<bigint, bigint>();
+  if (block > (raffles.get(id) ?? 0n)) raffles.set(id, block);
+  confirmedBlocks.set(deploymentKey(deployment), raffles);
+}
+/** The block noted for raffle `id`, or 0n. */
+export function confirmedBlockOf(deployment: Deployment, id: bigint) {
+  return confirmedBlocks.get(deploymentKey(deployment))?.get(id) ?? 0n;
+}
+/** The newest block noted for any raffle of the deployment, or 0n. */
+export function newestConfirmedBlock(deployment: Deployment) {
+  let newest = 0n;
+  for (const block of confirmedBlocks.get(deploymentKey(deployment))?.values() ?? []) if (block > newest) newest = block;
+  return newest;
+}
+export async function finishCreate({ service, wallet, draft, record, save, assertIntent, onStep, outcomes }: {
   service: RaffleService; wallet: WalletSessionPort; draft: DraftInput;
   record: Extract<CreateRecord, { kind: "draft" }>; save: (record: Extract<CreateRecord, { kind: "draft" }>) => void;
-  assertIntent: () => void; onStep: (step: string) => void;
+  assertIntent: () => void; onStep: (step: string) => void; outcomes?: CreateOutcomes;
 }): Promise<RaffleSnapshot> {
   const session = wallet.getSnapshot();
   if (session.kind !== "connected") throw new Error("Connect the seller wallet.");
@@ -290,7 +320,7 @@ export async function finishCreate({ service, wallet, draft, record, save, asser
       });
       persist({ ...current, pending: { step: action.kind, hash: tx.hash, ...(requested ? { checkpoint: requested } : {}) } });
     }
-    return settleCreateStep({ service, wallet, record: current, save: persist, assertIntent, transaction: tx });
+    return settleCreateStep({ service, wallet, record: current, save: persist, assertIntent, transaction: tx, outcomes });
   };
   await check();
   if (encodeDraft(draft) !== current.data) throw new Error("The saved draft differs from this creation intent.");
@@ -301,13 +331,19 @@ export async function finishCreate({ service, wallet, draft, record, save, asser
   if (lost?.checkpoint && !await service.pending({ wallet })) {
     const state = await service.settleCheckpoint({ wallet, checkpoint: lost.checkpoint, hash: lost.hash });
     await check();
-    if (state === "waiting") throw new Error("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
-    if (state !== "known") {
-      const found = state === "spent" && lost.step === "createDraft" ? await service.findCreation({ account: session.account, checkpoint: lost.checkpoint }) : null;
+    if (state.kind === "waiting") throw new Error("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
+    if (state.kind !== "known") {
+      let found: Hex | null = null;
+      if (state.kind === "spent" && lost.step === "createDraft") {
+        onStep("Checking the network for your draft…");
+        found = await service.findCreation({ account: session.account, checkpoint: lost.checkpoint, spentAt: state.block });
+      }
       await check();
+      // Whatever used a lost custody step's nonce was mined by the block the service proved it spent at, so reads start there.
+      const raised = state.kind === "spent" && lost.step !== "createDraft" && BigInt(current.confirmedBlock ?? 0) < state.block ? { confirmedBlock: state.block.toString() } : {};
       // A found draft continues from its receipt. Otherwise nothing of this step can land any more, or nothing is at its nonce
       // yet and the next send uses that nonce, so the steps below send only what the chain still needs.
-      persist({ ...current, pending: found ? { ...lost, hash: found } : null });
+      persist({ ...current, pending: found ? { ...lost, hash: found } : null, ...raised });
     }
   }
   let snapshot: RaffleSnapshot;
@@ -346,5 +382,6 @@ export async function finishCreate({ service, wallet, draft, record, save, asser
   await check();
   account = await readCustody(snapshot.id);
   if (!account.snapshot.raffle.escrowed || !account.nftOwner || !sameAddress(account.nftOwner, service.manifest.address)) throw new Error("NFT custody could not be confirmed.");
+  noteConfirmedBlock(service.manifest, account.snapshot.id, account.snapshot.block.number);
   return account.snapshot;
 }

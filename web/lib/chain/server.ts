@@ -86,11 +86,14 @@ export async function serverWorkflow(precheck?: WorkflowPrecheck) {
   return { context, manifest, client, history, block: attested.block };
 }
 /**
- * The precheck for a signed workflow request: it throws the WorkflowRefusal for an expired or refused signature. A node that
- * gives no verdict is left to the signed step, so the request then fails as it did before the precheck.
+ * The precheck for a signed workflow request. It never asks the node: it throws the WorkflowRefusal for an expired signature
+ * or one the signed step refuses before any node request, such as an ERC-8010 envelope that does not unwrap. Any other
+ * signature, including a 65-byte one that recovers to another address, which a contract or EIP-7702 wallet may still accept,
+ * goes to the signed step and costs the reads it cost before the precheck.
  */
 export function refuseUnsigned(operation: Parameters<typeof workflowMessage>[0], request: { address: Address; input: unknown; deadline: string; signature: Hex }): WorkflowPrecheck {
-  return ({ context, verify }) => verifyWorkflowAuthorization({ operation, context, account: request.address, input: request.input, deadline: request.deadline, signature: request.signature, verify })
+  const verify = signatureVerifier({ request: async () => { throw new Error("The precheck does not ask the node."); } });
+  return ({ context }) => verifyWorkflowAuthorization({ operation, context, account: request.address, input: request.input, deadline: request.deadline, signature: request.signature, verify })
     .then(() => undefined, (error: unknown) => { if (error instanceof WorkflowRefusal) throw error; });
 }
 export async function verifyWorkflowAuthorization(args: {

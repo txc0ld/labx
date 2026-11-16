@@ -198,4 +198,43 @@ describe("AA-06 the outcome checkpoint of a replaced draft send", () => {
     expect({ thisTab: blocking(owner), afterReload, afterWaysOut: blocking(reloaded), checkpoints: checkpoints().filter(hash => hash === "STUCK") })
       .toEqual({ thisTab: [], afterReload: [], afterWaysOut: [], checkpoints: [] });
   });
+
+  it("leaves no checkpoint that pauses the wallet's actions when the seller reloads right after Create's own watch clears the record", async () => {
+    const chain = sellerChain(), journal = memoryPendingJournal(), wallet = sellerWallet(chain);
+    const service = createRaffleService(chain.client, manifest, journal);
+    const { map, storage } = memoryStorage();
+    const checkpoints = () => [...map.entries()].filter(([key]) => key.startsWith("labx:outcome:v1:")).map(([, value]) => name(value));
+    // The page's outcome owner, which the Studio hands to every Create press.
+    const owner = createTransactionOutcomes(service, () => storage);
+    let record: Extract<CreateRecord, { kind: "draft" }> = { kind: "draft", data: encodeDraft(draft), creationHash: null, id: null, pending: null };
+    const press = () => finishCreate({ service, wallet, draft, record, save: next => { record = next; }, assertIntent: () => {}, onStep: () => {}, outcomes: owner });
+
+    await expect(press()).rejects.toThrow("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
+    expect(await owner.resume(STUCK, wallet)).toMatchObject({ kind: "pending", submitted: { hash: STUCK } });
+    expect(checkpoints()).toEqual(["STUCK"]);
+    // The seller speeds the send up while the next press waits on STUCK, and that press's watch clears the journal record.
+    chain.speedUpDuringNextWait();
+    await expect(press()).rejects.toThrow("Expected one canonical creation event.");
+    expect(journal.read(SELLER)).toBeNull();
+
+    // The seller reloads before any check of the saved hash or rescan runs in this document.
+    const reloaded = createTransactionOutcomes(service, () => storage);
+    await reloaded.recover(SELLER);
+    expect({ thisTab: blocking(owner), afterReload: blocking(reloaded), checkpoints: checkpoints() }).toEqual({ thisTab: [], afterReload: [], checkpoints: [] });
+    // The page's saved-hash check still reports STUCK replaced.
+    expect(await savedHashCheck(owner, service, wallet)).toBe("replaced");
+  });
+
+  it("control: a speed-up during Create's first watch, which the page never checked, is not reported as a replaced send", async () => {
+    const chain = sellerChain(), journal = memoryPendingJournal(), wallet = sellerWallet(chain);
+    const service = createRaffleService(chain.client, manifest, journal);
+    const { storage } = memoryStorage();
+    const owner = createTransactionOutcomes(service, () => storage);
+    let record: Extract<CreateRecord, { kind: "draft" }> = { kind: "draft", data: encodeDraft(draft), creationHash: null, id: null, pending: null };
+    chain.speedUpDuringNextWait();
+    await expect(finishCreate({ service, wallet, draft, record, save: next => { record = next; }, assertIntent: () => {}, onStep: () => {}, outcomes: owner }))
+      .rejects.toThrow("Expected one canonical creation event.");
+    expect(record.pending).toMatchObject({ step: "createDraft", hash: SPEED_UP });
+    expect({ replacedSends: owner.replacedSendCount(SELLER), check: await savedHashCheck(owner, service, wallet) }).toEqual({ replacedSends: 0, check: "settled" });
+  });
 });

@@ -1,12 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { decodeFunctionData, encodeFunctionData, erc721Abi, keccak256, toBytes, toHex, type Address, type Hex } from "viem";
+import { decodeFunctionData, encodeFunctionData, erc721Abi, keccak256, toBytes, toHex, type Address, type Hex, type PublicClient } from "viem";
 import { raffleAbi } from "../../lib/chain/abi";
 import { encodeDraft, finishCreate, type CreateRecord } from "../../lib/chain/create-flow";
-import { transactionIntent } from "../../lib/chain/pending-journal";
+import { memoryPendingJournal, transactionIntent } from "../../lib/chain/pending-journal";
 import { createRaffleService } from "../../lib/chain/service";
 import type { RaffleService, WalletSessionPort } from "../../lib/chain/ports";
-import type { BlockRef, CanonicalReceipt, Confirmation, DraftInput, RaffleSnapshot, WorkflowAction } from "../../lib/chain/types";
+import type { BlockRef, CanonicalReceipt, Confirmation, DeploymentManifest, DraftInput, RaffleSnapshot, WorkflowAction } from "../../lib/chain/types";
 import { STANDARD_MEMBERSHIP_TIERS } from "../../lib/membership-tiers";
+import { fixtureTrust } from "../fixtures/deployment";
 import { localChain, type LocalChain } from "../fixtures/local-chain";
 
 /**
@@ -76,13 +77,18 @@ function sellerWallet(): WalletSessionPort {
   };
 }
 
+/** What the service throws when the wallet may have sent the request but its answer never arrived. */
+const LOST = "The wallet response is uncertain. Check its activity and reconcile the transaction hash before retrying.";
+
 /**
  * The chain behind the RaffleService port, and the seller's Create button. Each wallet send mines one block. Once the
  * `behindAt` step is mined, the RPC answers "latest" from the block before it for LAG_MS on the fake clock, as a
  * load-balanced node behind the chain does: reads, the draft lookup and the review's simulation all see that block.
- * Receipts come from the canonical chain, as the service's receipt checks do.
+ * Receipts come from the canonical chain, as the service's receipt checks do. The first `lostAt` send is mined but its
+ * wallet answer is lost, so Create keeps the step without a hash, and the page's check of the seller's nonces has
+ * already cleared its pending record. The nonce read then finds the step's nonce spent by the block that mined it.
  */
-function createFlow(behindAt: Step | null) {
+function createFlow(behindAt: Step | null, lostAt: Step | null = null) {
   let head = 20n;
   const states = new Map<bigint, ChainState>([[head, { created: false, approved: false, escrowed: false }]]);
   const receipts = new Map<Hex, CanonicalReceipt>();
@@ -91,6 +97,7 @@ function createFlow(behindAt: Step | null) {
   let lag: { stuckAt: bigint; until: number } | null = null;
   let staleReads = 0;
   let nonce = 0;
+  let answerLost = false;
 
   function stateAt(number: bigint) {
     const state = states.get(number);
@@ -132,7 +139,11 @@ function createFlow(behindAt: Step | null) {
   const ports: CreatePorts = {
     pending: async () => null,
     resume: async () => null,
-    settleCheckpoint: async ({ hash }) => hash && receipts.has(hash) ? "known" : "unsent",
+    async settleCheckpoint({ checkpoint, hash }) {
+      if (hash && receipts.has(hash)) return { kind: "known" };
+      const landed = [...receipts.values()].find(receipt => receipt.nonce === checkpoint.nonce);
+      return landed ? { kind: "spent", block: landed.blockNumber } : { kind: "unsent" };
+    },
     findCreation: async () => null,
     async prepare({ action }) {
       // Like the service's review, it simulates at the block the RPC calls latest.
@@ -148,6 +159,7 @@ function createFlow(behindAt: Step | null) {
       beforeRequest?.({ id: `aa-02 request ${walletRequests.length + 1}`, nonce, intentHash: transactionIntent(tx), startedBlock: head.toString() });
       walletRequests.push(step);
       const receipt = mine(step, tx);
+      if (step === lostAt && !answerLost) { answerLost = true; throw new Error(LOST); }
       return { hash: receipt.hash, account: SELLER, chainId: 31337, ...tx };
     },
     async confirm({ transaction, beforeJournalClear }) {
@@ -233,6 +245,39 @@ describe("AA-02 Create after a step confirms while the RPC node answering latest
     expect(flow.reverted).toEqual([]);
     expect(results.at(-1)).toBe("completed");
   });
+
+  it("asks the wallet for the NFT approval once when its answer was lost and the reads after it come from a node behind it", async () => {
+    vi.useFakeTimers();
+    const flow = createFlow("approvePrize", "approvePrize");
+    const results = await createUntilDone(flow);
+    expect(flow.staleReads()).toBeGreaterThan(0);
+    expect(flow.walletRequests, `press results: ${JSON.stringify(results)}`).toEqual(["createDraft", "approvePrize", "escrow"]);
+    expect(results).toEqual([LOST, "completed"]);
+  });
+
+  it("asks the wallet for the escrow once when its answer was lost and the reads after it come from a node behind it", async () => {
+    vi.useFakeTimers();
+    const flow = createFlow("escrow", "escrow");
+    const results = await createUntilDone(flow);
+    expect(flow.staleReads()).toBeGreaterThan(0);
+    expect(flow.walletRequests, `press results: ${JSON.stringify(results)}`).toEqual(["createDraft", "approvePrize", "escrow"]);
+    expect(flow.reverted).toEqual([]);
+    expect(results).toEqual([LOST, "completed"]);
+  });
+});
+
+describe("FU-2 the block the service names for a lost step's spent nonce", () => {
+  it("is the block its nonce read was pinned at, so whatever used the nonce was mined by then", async () => {
+    // The seller's nonce 7 is mined at least two blocks deep below head 104: nonce 8 is next at the head and at block 103.
+    const client = {
+      async getBlockNumber() { return 104n; },
+      async getTransactionCount() { return 8; }
+    } as unknown as PublicClient;
+    const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, version: 3, address: RAFFLE, usdc: "0x4444444444444444444444444444444444444444", runtimeCodeHash: keccak256("0x6001"), deploymentBlock: 1n };
+    const service = createRaffleService(client, manifest, memoryPendingJournal());
+    const checkpoint = { id: "escrow request", intentHash: transactionIntent(transactionFor({ kind: "escrow", id: ID })), nonce: 7, startedBlock: "100" };
+    expect(await service.settleCheckpoint({ wallet: sellerWallet(), checkpoint, hash: null })).toEqual({ kind: "spent", block: 103n });
+  });
 });
 
 const chainIntegration = process.env.RUN_CHAIN_INTEGRATION === "1" ? describe : describe.skip;
@@ -246,9 +291,10 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
   /**
    * The seller's Create on the studio, through the real service and wallet session. Once the `behindAt` step is mined, the
    * RPC answers "latest" with the block before it until the test clears `lag.behind`, as lagLatest does in
-   * frontend-consistency.browser.test.ts. `prompts` lists each call the seller's wallet is asked to send.
+   * frontend-consistency.browser.test.ts. `prompts` lists each call the seller's wallet is asked to send. With `lost`, the
+   * wallet sends the `behindAt` step but its answer never reaches LABx.
    */
-  async function setup(behindAt: "approvePrize" | "escrow") {
+  async function setup(behindAt: "approvePrize" | "escrow", lost = false) {
     const wallet = c.wallet(c.seller);
     await wallet.session.connect();
     const chainDraft: DraftInput = { ...draft, nft: c.nft.address, tokenId: 1n, salesEnd: (await c.client.getBlock()).timestamp + 86_400n };
@@ -262,9 +308,14 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
     const prompts: string[] = [];
     const mined: string[] = [];
     const requestTransaction = wallet.session.requestTransaction.bind(wallet.session);
-    vi.spyOn(wallet.session, "requestTransaction").mockImplementation((expected, transaction, beforeRequest, onProviderRequest) => {
+    let answerLost = false;
+    vi.spyOn(wallet.session, "requestTransaction").mockImplementation(async (expected, transaction, beforeRequest, onProviderRequest) => {
       prompts.push(walletCall(transaction.data));
-      return requestTransaction(expected, transaction, beforeRequest, onProviderRequest);
+      const sent = await requestTransaction(expected, transaction, beforeRequest, onProviderRequest);
+      if (!lost || answerLost || walletCall(transaction.data) !== (behindAt === "escrow" ? "escrow" : "approve")) return sent;
+      answerLost = true;
+      lag.behind = (await c.client.waitForTransactionReceipt({ hash: sent })).blockNumber - 1n;
+      throw new Error("The wallet stopped answering.");
     });
     const submit = c.service.submit;
     vi.spyOn(c.service, "submit").mockImplementation(async input => {
@@ -278,7 +329,7 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
     });
     const press = () => finishCreate({ service: c.service, wallet: wallet.session, draft: chainDraft, record, save: next => { record = next; }, assertIntent: () => undefined, onStep: () => undefined })
       .then(() => "completed", (error: unknown) => error instanceof Error ? error.message : String(error));
-    return { lag, prompts, mined, press };
+    return { lag, prompts, mined, press, wallet: wallet.session };
   }
   function walletCall(data: Hex) {
     try { return decodeFunctionData({ abi: raffleAbi, data }).functionName; }
@@ -303,6 +354,27 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
     const flow = await setup("escrow");
     // Two presses while the node is behind the escrow, then one after it has caught up.
     const results = [await flow.press(), await flow.press()];
+    flow.lag.behind = null;
+    results.push(await flow.press());
+
+    expect(flow.lag.staleReads).toBeGreaterThan(0);
+    expect(flow.prompts, `press results: ${JSON.stringify(results)}; mined: ${JSON.stringify(flow.mined)}`).toEqual(["createRaffle", "approve", "escrow"]);
+    expect(await nftOwner()).toBe(c.raffle.address);
+    expect(results.at(-1)).toBe("completed");
+  }, 90_000);
+
+  it("asks the wallet for the escrow once when its answer was lost and the reads after it come from a node behind it", async () => {
+    const flow = await setup("escrow", true);
+    const results = [await flow.press()];
+    expect(results).toEqual([LOST]);
+    // The page's pending-send check clears the record from the nonces once the escrow is two blocks deep.
+    await c.mine();
+    const pending = await c.service.pending({ wallet: flow.wallet });
+    if (!pending) throw new Error("The lost escrow left no pending record.");
+    expect(pending.hash).toBeNull();
+    expect(await c.service.settlePending({ wallet: flow.wallet, expected: pending })).toEqual({ kind: "spent" });
+    // One press while the node is behind the escrow, then one after it has caught up.
+    results.push(await flow.press());
     flow.lag.behind = null;
     results.push(await flow.press());
 

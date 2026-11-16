@@ -54,7 +54,7 @@ function ownCheckFailed(outcomes: readonly TransactionOutcome[], hash: Hex) {
  * knows was replaced or dropped, so owner.settlePending decides that record from the account's nonces and clears only
  * that record and the hash's own unfinished outcomes. A reverted receipt, a different intent, an unknown hash the nonces
  * cannot settle, a failed confirmation in this tab, or a send still pending after three minutes calls onAttention and
- * leaves the decision to the person.
+ * leaves the decision to the person. onAttention gets true when two failed reads in a row ask for it.
  * onSettled reports that the journal no longer holds the hash, with true when a nonce read in this tab cleared its record:
  * this check's own, or a person's check from the recovery panel. When something else cleared the record,
  * owner.settleUnfinished first drops the rows of a hash that can no longer be mined, which also reports true.
@@ -67,7 +67,7 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
   wallet: WalletSessionPort;
   account: Address;
   hash: Hex;
-  onAttention(): void;
+  onAttention(failedReads?: boolean): void;
   onSettled(replaced?: boolean): void;
   onChecking?(): void;
   visibility?: PageVisibility;
@@ -76,7 +76,7 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
 }) {
   let delay = FIRST_RETRY_MS, failures = 0, running = false, stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const attention = () => { if (!stopped) onAttention(); };
+  const attention = (failedReads = false) => { if (!stopped) onAttention(failedReads); };
   async function tick() {
     timer = undefined;
     if (stopped || running || !visibility.visible()) return;
@@ -104,7 +104,7 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
         const settled = await owner.settlePending({ wallet, expected: pending });
         if (stopped) return;
         if (settled.kind === "spent" || settled.kind === "dropped") { onSettled(true); return; }
-        if (++failures >= 2) attention();
+        if (++failures >= 2) attention(true);
       } else if (inspection.kind === "confirmed" && sameHash(inspection.hash, hash) && inspection.receipt.to) {
         const expectedIntent = transactionIntent({ to: inspection.receipt.to, data: inspection.receipt.data, value: inspection.receipt.value });
         const journal = await service.pending({ wallet, expectedIntent }).catch(() => null);
@@ -115,7 +115,7 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
         else delay = 0;
       } else attention();
     } catch {
-      if (++failures >= 2) attention();
+      if (++failures >= 2) attention(true);
     } finally {
       running = false;
       if (!stopped && !timer) {
@@ -139,14 +139,15 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
   };
 }
 
-// started is when the first check of this entry began, so a later page keeps the same three-minute wait.
-type CheckEntry = { status: SavedHashCheck; users: number; listeners: Set<() => void>; stop: (() => void) | null; started: number | null };
+// started is when the first check of this entry began, so a later page keeps the same three-minute wait. failedReads is
+// whether the last request for attention came from failed reads.
+type CheckEntry = { status: SavedHashCheck; users: number; listeners: Set<() => void>; stop: (() => void) | null; started: number | null; failedReads: boolean };
 const savedHashChecks = new WeakMap<TransactionOutcomes, Map<string, CheckEntry>>();
 function checkEntry(owner: TransactionOutcomes, key: string) {
   let entries = savedHashChecks.get(owner);
   if (!entries) { entries = new Map(); savedHashChecks.set(owner, entries); }
   let entry = entries.get(key);
-  if (!entry) { entry = { status: "checking", users: 0, listeners: new Set(), stop: null, started: null }; entries.set(key, entry); }
+  if (!entry) { entry = { status: "checking", users: 0, listeners: new Set(), stop: null, started: null, failedReads: false }; entries.set(key, entry); }
   return entry;
 }
 
@@ -173,15 +174,15 @@ export function useSavedHashCheck(service: RaffleService, wallet: WalletSessionP
     };
     if (entry.users++ === 0) {
       entry.started ??= Date.now();
-      entry.stop = startSavedHashCheck({ owner, service, wallet, account, hash, onAttention: () => publish("attention"), onSettled: replaced => publish(replaced ? "replaced" : "settled"), onChecking: () => publish("checking"), started: entry.started });
+      entry.stop = startSavedHashCheck({ owner, service, wallet, account, hash, onAttention: failedReads => { entry.failedReads = failedReads === true; publish("attention"); }, onSettled: replaced => publish(replaced ? "replaced" : "settled"), onChecking: () => publish("checking"), started: entry.started });
     }
     return () => {
       if (--entry.users > 0) return;
       entry.stop?.();
       entry.stop = null;
       // The next page starts a new check with no failed reads, so attention they asked for ends here. A send pending for
-      // three minutes still needs a person.
-      if (entry.status === "attention" && Date.now() - (entry.started ?? 0) < SAVED_HASH_ATTENTION_MS) entry.status = "checking";
+      // three minutes, a reverted receipt or a receipt of another action still needs a person.
+      if (entry.status === "attention" && entry.failedReads && Date.now() - (entry.started ?? 0) < SAVED_HASH_ATTENTION_MS) entry.status = "checking";
     };
   }, [entry, owner, service, wallet, account, hash]);
   if (!status || !account || !hash) return null;
