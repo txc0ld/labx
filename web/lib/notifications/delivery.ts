@@ -4,8 +4,6 @@ import type { Store } from "../points";
 import type { MailPayload, MailSender } from "../receipt-delivery";
 import type { NotificationEvent } from "./events";
 
-export type { NotificationEvent } from "./events";
-
 export const ADMIN_NOTIFICATION_RECIPIENT = "team@fantomlabs.io";
 const RETRY_WINDOW_MS = 23 * 60 * 60 * 1_000;
 /** A reservation dated at most this far ahead was written by a server whose clock runs ahead, or by an overlapping run. It is the hour the retry window leaves before the provider's 24-hour retention ends. */

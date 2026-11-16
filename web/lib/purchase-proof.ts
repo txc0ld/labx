@@ -1,7 +1,6 @@
-import { createPublicClient, decodeEventLog, http, parseAbiItem, type Address, type Hex } from "viem";
+import { decodeEventLog, parseAbiItem, type Address, type Hex } from "viem";
 import { formatUsdcAmount } from "../components/workflow/format";
 import { raffleAbi } from "./chain/abi";
-import { NETWORKS, type SupportedChainId } from "./chain/networks";
 import type { Receipt } from "./email";
 import type { RequestContext } from "./request-auth";
 
@@ -37,10 +36,4 @@ export async function verifiedPurchase(identity: PurchaseIdentity, context: Requ
       entries: event.bonusEntries, priceUsdc: formatUsdcAmount(event.principal), feeUsdc: formatUsdcAmount(event.fee)
     };
   } catch { throw new Error("A finalized LABx purchase could not be verified."); }
-}
-
-export function receiptChainReader(chainId: SupportedChainId): PurchaseReader {
-  // Only configured RPC, chain and contract are used; request bodies cannot choose a provider.
-  const network = NETWORKS[chainId];
-  return createPublicClient({ chain: network.chain, ccipRead: false, transport: http(process.env.NEXT_PUBLIC_RPC_URL || network.rpc, { timeout: 10_000, retryCount: 1 }) });
 }

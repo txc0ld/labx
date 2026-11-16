@@ -58,10 +58,6 @@ type DiscoveryState =
 const EMPTY_ATTESTATIONS: Attestations = { canonicalProvenance: false, transferRestrictions: false, drawFunding: false };
 const EMPTY_REVIEW_ATTESTATIONS: ReviewAttestationState = { ...EMPTY_ATTESTATIONS, attestedDigest: null };
 
-export function changeReviewAttestation(current: ReviewAttestationState, reviewHash: Hex | null, key: keyof Attestations, value: boolean): ReviewAttestationState {
-  return { ...(current.attestedDigest === reviewHash ? current : EMPTY_REVIEW_ATTESTATIONS), attestedDigest: reviewHash, [key]: value };
-}
-
 /**
  * Reads the admission until its block is at least `minBlock`. A load-balanced RPC can answer "latest" from a node a block
  * behind the approval that was just confirmed, which left the header on "Pending review" (Sepolia raffle 3).

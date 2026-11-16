@@ -1,0 +1,963 @@
+{
+  "agreements deployment-fails": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Agreement was not saved. Verify the published terms, wallet authorization and persistent storage.\"}",
+    "console": []
+  },
+  "agreements malformed": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Agreement was not saved. Verify the published terms, wallet authorization and persistent storage.\"}",
+    "console": []
+  },
+  "agreements ok": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"recorded\":true,\"key\":\"agree:v2:0xc161918d92a015ec5a78dfcffc355f18079b67ac73dab8adc5dd6e6588d4ad30\",\"termsHash\":\"0x653a59619128ccbd7b75b40db072ff9aab5c5a547caf1ccaf9de67079c463f25\",\"version\":\"labx-membership-2026-10-07-v3\"}",
+    "console": []
+  },
+  "agreements other-signer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Agreement was not saved. Verify the published terms, wallet authorization and persistent storage.\"}",
+    "console": []
+  },
+  "agreements store-broken": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Agreement was not saved. Verify the published terms, wallet authorization and persistent storage.\"}",
+    "console": []
+  },
+  "amoe/challenge": {
+    "status": 410,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"This entry route is retired. Bonus entries are included only with purchased memberships.\"}",
+    "console": []
+  },
+  "amoe/claim": {
+    "status": 410,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"This entry route is retired. Bonus entries are included only with purchased memberships.\"}",
+    "console": []
+  },
+  "bot/check-in bad-signature": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Check-in signature does not match this wallet.\"}",
+    "console": []
+  },
+  "bot/check-in malformed": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Wallet and signature are required.\"}",
+    "console": []
+  },
+  "bot/check-in ok": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"balance\":10,\"lastDay\":\"2026-11-15\",\"awarded\":10}",
+    "console": []
+  },
+  "bot/check-in oversize": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Workflow request is too large.\"}",
+    "console": []
+  },
+  "bot/check-in repeat": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"balance\":10,\"lastDay\":\"2026-11-15\",\"awarded\":0}",
+    "console": []
+  },
+  "bot/check-in store-broken": {
+    "status": 503,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Check-in could not be completed.\"}",
+    "console": [
+      "error: bot-check-in unavailable"
+    ]
+  },
+  "bot/check-in wrong-token": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Bot gate refused the check-in.\"}",
+    "console": []
+  },
+  "cron/draw bad-bearer": {
+    "status": 401,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Draw runner authorization failed.\"}",
+    "console": []
+  },
+  "cron/draw chain-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The draw runner could not check the deployment.\"}",
+    "console": [
+      "error: draw-runner {\n  ok: false,\n  error: 'The draw runner could not check the deployment.',\n  runner: '0x5CbDd86a2FA8Dc4bDdd8a8f69dBa48572EeC07FB',\n  category: 'Other'\n}"
+    ]
+  },
+  "cron/draw chain-rpc-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The draw runner could not check the deployment.\"}",
+    "console": [
+      "error: draw-runner {\n  ok: false,\n  error: 'The draw runner could not check the deployment.',\n  runner: '0x5CbDd86a2FA8Dc4bDdd8a8f69dBa48572EeC07FB',\n  category: 'Rpc'\n}"
+    ]
+  },
+  "cron/draw malformed-key": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The draw runner key is missing or invalid.\"}",
+    "console": [
+      "error: draw-runner {\n  ok: false,\n  error: 'The draw runner key is missing or invalid.',\n  key: 'malformed'\n}"
+    ]
+  },
+  "cron/draw missing-key": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The draw runner key is missing or invalid.\"}",
+    "console": [
+      "error: draw-runner {\n  ok: false,\n  error: 'The draw runner key is missing or invalid.',\n  key: 'missing'\n}"
+    ]
+  },
+  "cron/draw no-secret": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Draw runner cron is not configured.\"}",
+    "console": [
+      "error: draw-runner { ok: false, error: 'Draw runner cron is not configured.' }"
+    ]
+  },
+  "cron/draw ok": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"status\":\"complete\",\"runner\":\"0x5CbDd86a2FA8Dc4bDdd8a8f69dBa48572EeC07FB\",\"sends\":0,\"items\":[],\"nextCursor\":\"1\"}",
+    "console": [
+      "info: draw-runner {\n  ok: true,\n  status: 'complete',\n  runner: '0x5CbDd86a2FA8Dc4bDdd8a8f69dBa48572EeC07FB',\n  sends: 0,\n  items: [],\n  nextCursor: '1'\n}"
+    ]
+  },
+  "cron/draw privileged": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The draw runner key must not belong to the LABx owner, a Safe signer or the treasury.\"}",
+    "console": [
+      "error: draw-runner {\n  ok: false,\n  error: 'The draw runner key must not belong to the LABx owner, a Safe signer or the treasury.',\n  runner: '0x5CbDd86a2FA8Dc4bDdd8a8f69dBa48572EeC07FB'\n}"
+    ]
+  },
+  "cron/draw run-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The draw runner did not complete.\"}",
+    "console": [
+      "error: draw-runner {\n  ok: false,\n  error: 'The draw runner did not complete.',\n  runner: '0x5CbDd86a2FA8Dc4bDdd8a8f69dBa48572EeC07FB',\n  category: 'Other'\n}"
+    ]
+  },
+  "cron/notifications GET bad-bearer": {
+    "status": 401,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification cron authorization failed.\"}",
+    "console": []
+  },
+  "cron/notifications GET degraded": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"status\":\"degraded\",\"activationBlock\":\"1\",\"finalizedBlock\":\"2\",\"ingestedPages\":1,\"ingestedEvents\":0,\"checkedEvents\":0,\"sends\":0,\"accepted\":0,\"pending\":0,\"processingFailures\":0,\"reconciliationRequired\":0,\"ingestionNextBlock\":\"3\",\"retryNextBlock\":\"3\",\"ingestion\":{\"status\":\"idle\"}}",
+    "console": [
+      "info: notification-cron {\n  status: 'degraded',\n  ingestedPages: 1,\n  ingestedEvents: 0,\n  checkedEvents: 0,\n  sends: 0,\n  accepted: 0,\n  pending: 0,\n  processingFailures: 0,\n  reconciliationRequired: 0,\n  ingestion: { status: 'idle' },\n  ingestionNextBlock: '3',\n  retryNextBlock: '3',\n  lastIncident: undefined\n}"
+    ]
+  },
+  "cron/notifications GET mail-not-configured": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification delivery is not configured.\"}",
+    "console": [
+      "error: notification-cron { ok: false, error: 'Notification delivery is not configured.' }"
+    ]
+  },
+  "cron/notifications GET no-secret": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification cron is not configured.\"}",
+    "console": [
+      "error: notification-cron { ok: false, error: 'Notification cron is not configured.' }"
+    ]
+  },
+  "cron/notifications GET ok": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"status\":\"ok\",\"activationBlock\":\"1\",\"finalizedBlock\":\"2\",\"ingestedPages\":1,\"ingestedEvents\":0,\"checkedEvents\":0,\"sends\":0,\"accepted\":0,\"pending\":0,\"processingFailures\":0,\"reconciliationRequired\":0,\"ingestionNextBlock\":\"3\",\"retryNextBlock\":\"3\",\"ingestion\":{\"status\":\"idle\"}}",
+    "console": [
+      "info: notification-cron {\n  status: 'ok',\n  ingestedPages: 1,\n  ingestedEvents: 0,\n  checkedEvents: 0,\n  sends: 0,\n  accepted: 0,\n  pending: 0,\n  processingFailures: 0,\n  reconciliationRequired: 0,\n  ingestion: { status: 'idle' },\n  ingestionNextBlock: '3',\n  retryNextBlock: '3',\n  lastIncident: undefined\n}"
+    ]
+  },
+  "cron/notifications GET processing-rpc-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification processing did not complete.\"}",
+    "console": [
+      "error: notification-cron {\n  ok: false,\n  error: 'Notification processing did not complete.',\n  stage: 'processing',\n  category: 'rpc'\n}"
+    ]
+  },
+  "cron/notifications GET processing-store-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification processing did not complete.\"}",
+    "console": [
+      "error: notification-cron {\n  ok: false,\n  error: 'Notification processing did not complete.',\n  stage: 'processing',\n  category: 'store'\n}"
+    ]
+  },
+  "cron/notifications GET reconciliation-required": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"status\":\"reconciliation-required\",\"activationBlock\":\"1\",\"finalizedBlock\":\"2\",\"ingestedPages\":1,\"ingestedEvents\":0,\"checkedEvents\":0,\"sends\":0,\"accepted\":0,\"pending\":0,\"processingFailures\":0,\"reconciliationRequired\":0,\"ingestionNextBlock\":\"3\",\"retryNextBlock\":\"3\",\"ingestion\":{\"status\":\"idle\"}}",
+    "console": [
+      "info: notification-cron {\n  status: 'reconciliation-required',\n  ingestedPages: 1,\n  ingestedEvents: 0,\n  checkedEvents: 0,\n  sends: 0,\n  accepted: 0,\n  pending: 0,\n  processingFailures: 0,\n  reconciliationRequired: 0,\n  ingestion: { status: 'idle' },\n  ingestionNextBlock: '3',\n  retryNextBlock: '3',\n  lastIncident: undefined\n}"
+    ]
+  },
+  "cron/notifications GET short-secret": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification cron is not configured.\"}",
+    "console": [
+      "error: notification-cron { ok: false, error: 'Notification cron is not configured.' }"
+    ]
+  },
+  "cron/notifications GET source-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification processing did not complete.\"}",
+    "console": [
+      "error: notification-cron {\n  ok: false,\n  error: 'Notification processing did not complete.',\n  stage: 'source',\n  category: 'other'\n}"
+    ]
+  },
+  "cron/notifications GET source-timeout": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification processing did not complete.\"}",
+    "console": [
+      "error: notification-cron {\n  ok: false,\n  error: 'Notification processing did not complete.',\n  stage: 'source',\n  category: 'timeout'\n}"
+    ]
+  },
+  "cron/notifications POST bad-bearer": {
+    "status": 401,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification cron authorization failed.\"}",
+    "console": []
+  },
+  "cron/notifications POST body": {
+    "status": 400,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Connection test does not accept a request body.\"}",
+    "console": []
+  },
+  "cron/notifications POST ok": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"status\":\"accepted\",\"providerAccepted\":true,\"repeated\":false}",
+    "console": []
+  },
+  "cron/notifications POST pending": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"status\":\"pending\",\"providerAccepted\":false,\"repeated\":false}",
+    "console": []
+  },
+  "cron/notifications POST reconciliation-required": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"status\":\"reconciliation-required\",\"providerAccepted\":false,\"repeated\":false}",
+    "console": []
+  },
+  "cron/notifications POST source-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification connection test did not complete.\"}",
+    "console": [
+      "error: notification-cron { ok: false, error: 'Notification connection test did not complete.' }"
+    ]
+  },
+  "email/receipt delivered": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"delivered\":true,\"repeated\":false}",
+    "console": []
+  },
+  "email/receipt deployment-fails": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Receipt request could not be completed.\"}",
+    "console": []
+  },
+  "email/receipt invalid-email": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"A valid wallet and receipt email are required.\"}",
+    "console": []
+  },
+  "email/receipt invalid-log-index": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"A purchase transaction and log index are required.\"}",
+    "console": []
+  },
+  "email/receipt malformed": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Receipt request is invalid.\"}",
+    "console": []
+  },
+  "email/receipt not-configured": {
+    "status": 503,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Receipt delivery is not configured.\"}",
+    "console": []
+  },
+  "email/receipt not-delivered": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"delivered\":false,\"reason\":\"Receipt delivery was not acknowledged; retry the same purchase and email.\"}",
+    "console": []
+  },
+  "email/receipt other-signer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Receipt authorization was refused.\"}",
+    "console": []
+  },
+  "email/receipt purchase-unverified": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"A finalized LABx purchase could not be verified.\"}",
+    "console": []
+  },
+  "email/receipt repeated": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"delivered\":true,\"repeated\":true}",
+    "console": []
+  },
+  "email/receipt store-broken": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Receipt request could not be completed.\"}",
+    "console": []
+  },
+  "notifications bad-cursor": {
+    "status": 400,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification pagination is invalid.\"}",
+    "console": []
+  },
+  "notifications limit-50": {
+    "status": 200,
+    "headers": {
+      "cache-control": "public, max-age=30, s-maxage=60, stale-while-revalidate=60",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"kind\":\"available\",\"items\":[],\"range\":null,\"fresh\":true}",
+    "console": []
+  },
+  "notifications limit-51": {
+    "status": 400,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification pagination is invalid.\"}",
+    "console": []
+  },
+  "notifications limit-zero": {
+    "status": 400,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Notification pagination is invalid.\"}",
+    "console": []
+  },
+  "notifications ok": {
+    "status": 200,
+    "headers": {
+      "cache-control": "public, max-age=30, s-maxage=60, stale-while-revalidate=60",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"kind\":\"available\",\"items\":[],\"range\":null,\"fresh\":true}",
+    "console": []
+  },
+  "notifications rate-limited": {
+    "status": 429,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"kind\":\"unavailable\",\"items\":[],\"range\":null,\"fresh\":false,\"error\":\"Finalized raffle activity requests are temporarily limited. Try again in a minute.\"}",
+    "console": []
+  },
+  "notifications read-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"kind\":\"unavailable\",\"items\":[],\"range\":null,\"fresh\":false,\"error\":\"Finalized raffle activity is temporarily unavailable.\"}",
+    "console": []
+  },
+  "points invalid": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"A wallet address is required.\"}",
+    "console": []
+  },
+  "points ok": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"address\":\"0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A\",\"balance\":0,\"lastDay\":\"\",\"persistent\":false}",
+    "console": []
+  },
+  "points persistent": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"address\":\"0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A\",\"balance\":0,\"lastDay\":\"\",\"persistent\":true}",
+    "console": []
+  },
+  "points store-broken": {
+    "status": 503,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Points are unavailable.\"}",
+    "console": [
+      "error: points unavailable"
+    ]
+  },
+  "records deployment-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Private records couldn't be loaded right now. Try again in a minute.\"}",
+    "console": [
+      "error: workflow-request records 503 deployment-unavailable"
+    ]
+  },
+  "records malformed": {
+    "status": 400,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The records request was invalid.\"}",
+    "console": [
+      "error: workflow-request records 400 invalid-request"
+    ]
+  },
+  "records not-json": {
+    "status": 400,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The records request was invalid.\"}",
+    "console": [
+      "error: workflow-request records 400 invalid-request"
+    ]
+  },
+  "records ok": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"agreements\":[{\"raffleId\":\"1\",\"recorded\":false,\"at\":null}],\"receipts\":[]}",
+    "console": []
+  },
+  "records other-signer": {
+    "status": 401,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Private records could not be verified for this wallet.\"}",
+    "console": [
+      "error: workflow-request records 401 refused"
+    ]
+  },
+  "records oversize": {
+    "status": 400,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The records request was invalid.\"}",
+    "console": [
+      "error: workflow-request records 400 invalid-request"
+    ]
+  },
+  "records store-broken": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Private records couldn't be loaded right now. Try again in a minute.\"}",
+    "console": [
+      "error: workflow-request records 503 records-unavailable"
+    ]
+  },
+  "records with-records": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"agreements\":[{\"raffleId\":\"1\",\"recorded\":true,\"at\":\"2026-11-15T12:00:00.000Z\"},{\"raffleId\":\"2\",\"recorded\":false,\"at\":null},{\"raffleId\":\"3\",\"recorded\":false,\"at\":null}],\"receipts\":[{\"transactionHash\":\"0x21a54c395fa140984a9b0a773962386ef9665bf65bb9734960d63d151542c541\",\"logIndex\":0,\"sent\":[{\"to\":\"buyer@example.com\",\"status\":\"delivered\"}],\"full\":false,\"status\":\"delivered\"}]}",
+    "console": [
+      "warn: private-records stored-agreement-unverified { raffleId: '2' }"
+    ]
+  },
+  "reserve deployment-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The raffle setup couldn't be saved right now. Try again in a minute.\"}",
+    "console": [
+      "error: workflow-request reserve 503 deployment-unavailable"
+    ]
+  },
+  "reserve malformed": {
+    "status": 400,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The raffle setup request was invalid.\"}",
+    "console": [
+      "error: workflow-request reserve 400 invalid-request"
+    ]
+  },
+  "reserve ok": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"seller\":\"0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A\",\"nft\":\"0x2222222222222222222222222222222222222222\",\"tokenId\":\"1\",\"publicSummary\":\"Escrowed NFT prize.\",\"publicHash\":\"0xc2fdf523e0f3ec60c9d3e699a45d2d7643e1e9a0dea486ade9502bafcb050c2c\",\"nonce\":\"0x23b1a9241247bfced38d92628eee48416a71c070579001a95edf0b25ff436faa\",\"commit\":\"0xbc4e3f91aa8ca22bdc74a52ded5acf513e0bd78ac9090ef8b01954b1a2b678f2\",\"chainId\":\"11155111\",\"labx\":\"0x1111111111111111111111111111111111111111\"}",
+    "console": []
+  },
+  "reserve other-signer": {
+    "status": 401,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The signature wasn't accepted, or this wallet doesn't own the NFT.\"}",
+    "console": [
+      "error: workflow-request reserve 401 refused"
+    ]
+  },
+  "reserve owner-no-code": {
+    "status": 404,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"That NFT couldn't be found. Check the contract and token ID.\"}",
+    "console": [
+      "error: workflow-request reserve 404 missing"
+    ]
+  },
+  "reserve owner-other": {
+    "status": 401,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The signature wasn't accepted, or this wallet doesn't own the NFT.\"}",
+    "console": [
+      "error: workflow-request reserve 401 refused"
+    ]
+  },
+  "reserve owner-reverts": {
+    "status": 404,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"That NFT couldn't be found. Check the contract and token ID.\"}",
+    "console": [
+      "error: workflow-request reserve 404 missing"
+    ]
+  },
+  "reserve owner-unavailable": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The raffle setup couldn't be saved right now. Try again in a minute.\"}",
+    "console": [
+      "error: workflow-request reserve 503 records-unavailable"
+    ]
+  },
+  "reserve store-broken": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The raffle setup couldn't be saved right now. Try again in a minute.\"}",
+    "console": [
+      "error: workflow-request reserve 503 records-unavailable"
+    ]
+  },
+  "reserve/preparation deployment-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Your raffle setup couldn't be restored right now. Try again in a minute.\"}",
+    "console": [
+      "error: workflow-request reserve/preparation 503 deployment-unavailable"
+    ]
+  },
+  "reserve/preparation malformed": {
+    "status": 400,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The raffle setup request was invalid.\"}",
+    "console": [
+      "error: workflow-request reserve/preparation 400 invalid-request"
+    ]
+  },
+  "reserve/preparation missing": {
+    "status": 404,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Your raffle setup wasn't saved. Press Create to start again.\"}",
+    "console": [
+      "error: workflow-request reserve/preparation 404 missing"
+    ]
+  },
+  "reserve/preparation ok": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"seller\":\"0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A\",\"nft\":\"0x2222222222222222222222222222222222222222\",\"tokenId\":\"1\",\"chainId\":\"11155111\",\"labx\":\"0x1111111111111111111111111111111111111111\",\"publicSummary\":\"Escrowed NFT prize.\",\"publicHash\":\"0xc2fdf523e0f3ec60c9d3e699a45d2d7643e1e9a0dea486ade9502bafcb050c2c\",\"nonce\":\"0x23b1a9241247bfced38d92628eee48416a71c070579001a95edf0b25ff436faa\",\"commit\":\"0xbc4e3f91aa8ca22bdc74a52ded5acf513e0bd78ac9090ef8b01954b1a2b678f2\"}",
+    "console": []
+  },
+  "reserve/preparation other-signer": {
+    "status": 401,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The signature wasn't accepted. Use the wallet that created this raffle and try again.\"}",
+    "console": [
+      "error: workflow-request reserve/preparation 401 refused"
+    ]
+  },
+  "reserve/preparation store-broken": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"Your raffle setup couldn't be restored right now. Try again in a minute.\"}",
+    "console": [
+      "error: workflow-request reserve/preparation 503 records-unavailable"
+    ]
+  },
+  "reserve/reveal deployment-fails": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The draw setup couldn't be loaded right now. Try again in a minute.\"}",
+    "console": [
+      "error: workflow-request reserve/reveal 503 deployment-unavailable"
+    ]
+  },
+  "reserve/reveal malformed": {
+    "status": 400,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The draw setup request was invalid.\"}",
+    "console": [
+      "error: workflow-request reserve/reveal 400 invalid-request"
+    ]
+  },
+  "reserve/reveal missing": {
+    "status": 404,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"This raffle's draw setup wasn't saved on this site, so the draw can't be confirmed here. The raffle can still finish 7 days after the draw.\"}",
+    "console": [
+      "error: workflow-request reserve/reveal 404 missing"
+    ]
+  },
+  "reserve/reveal ok": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"seller\":\"0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A\",\"nft\":\"0x2222222222222222222222222222222222222222\",\"tokenId\":\"1\",\"chainId\":\"11155111\",\"labx\":\"0x1111111111111111111111111111111111111111\",\"publicSummary\":\"Escrowed NFT prize.\",\"publicHash\":\"0xc2fdf523e0f3ec60c9d3e699a45d2d7643e1e9a0dea486ade9502bafcb050c2c\",\"privateHash\":\"0x25693dab27e2da3ab8014d763a71f803764f3700643950e392c343206b0690ed\",\"salt\":\"0xa5e4e1847d16129c5d74758f55ac8f7c0c0c04a3409502f68031e7fbd31405c9\",\"nonce\":\"0x23b1a9241247bfced38d92628eee48416a71c070579001a95edf0b25ff436faa\",\"commit\":\"0xbc4e3f91aa8ca22bdc74a52ded5acf513e0bd78ac9090ef8b01954b1a2b678f2\"}",
+    "console": []
+  },
+  "reserve/reveal other-seller": {
+    "status": 401,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The signature wasn't accepted. Use the seller wallet and try again.\"}",
+    "console": [
+      "error: workflow-request reserve/reveal 401 refused"
+    ]
+  },
+  "reserve/reveal other-signer": {
+    "status": 401,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The signature wasn't accepted. Use the seller wallet and try again.\"}",
+    "console": [
+      "error: workflow-request reserve/reveal 401 refused"
+    ]
+  },
+  "reserve/reveal store-broken": {
+    "status": 503,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"The draw setup couldn't be loaded right now. Try again in a minute.\"}",
+    "console": [
+      "error: workflow-request reserve/reveal 503 records-unavailable"
+    ]
+  },
+  "wallet-nfts invalid": {
+    "status": 400,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff"
+    },
+    "text": "{\"ok\":false,\"error\":\"The wallet NFT request is invalid.\"}",
+    "console": []
+  },
+  "wallet-nfts not-configured": {
+    "status": 503,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff"
+    },
+    "text": "{\"ok\":false,\"error\":\"Wallet NFT inventory is unavailable. Enter the NFT contract and token ID manually.\"}",
+    "console": []
+  },
+  "wallet-nfts ok": {
+    "status": 200,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff"
+    },
+    "text": "{\"ok\":true,\"items\":[{\"contract\":\"0x2222222222222222222222222222222222222222\",\"tokenId\":\"1\",\"name\":\"Piece one\",\"collection\":\"Characterization collection\",\"image\":\"https://nft-cdn.alchemy.com/eth-sepolia/piece-one\"}],\"nextCursor\":\"next-page\",\"chainId\":11155111}",
+    "console": []
+  },
+  "wallet-nfts rate-limited": {
+    "status": 429,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff"
+    },
+    "text": "{\"ok\":false,\"error\":\"Wallet NFT requests are temporarily limited. Enter the NFT manually or try again later.\"}",
+    "console": []
+  },
+  "wallet-nfts upstream-error": {
+    "status": 502,
+    "headers": {
+      "cache-control": "private, no-store",
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff"
+    },
+    "text": "{\"ok\":false,\"error\":\"Wallet NFT inventory is temporarily unavailable.\"}",
+    "console": []
+  },
+  "workflow/context deployment-fails": {
+    "status": 503,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":false,\"error\":\"A verified workflow deployment is not available.\"}",
+    "console": []
+  },
+  "workflow/context ok": {
+    "status": 200,
+    "headers": {
+      "cache-control": "no-store",
+      "content-type": "application/json"
+    },
+    "text": "{\"ok\":true,\"context\":{\"origin\":\"https://labx.example\",\"chainId\":11155111,\"contract\":\"0x1111111111111111111111111111111111111111\",\"termsHash\":\"0x653a59619128ccbd7b75b40db072ff9aab5c5a547caf1ccaf9de67079c463f25\",\"termsVersion\":\"labx-membership-2026-10-07-v3\"}}",
+    "console": []
+  }
+}

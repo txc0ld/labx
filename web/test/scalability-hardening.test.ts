@@ -14,8 +14,7 @@ import {
   zeroAddress,
   zeroHash,
   type Address,
-  type Hex,
-  type PublicClient
+  type Hex
 } from "viem";
 import { describe, expect, it, vi } from "vitest";
 import { raffleAbi } from "../lib/chain/abi";

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { keccak256, toBytes } from "viem";
 import { MemoryStore } from "@/lib/store";
-import { ADMIN_NOTIFICATION_RECIPIENT, deliverAdminConnectionTest, deliverNotification, type NotificationEvent } from "@/lib/notifications/delivery";
+import { ADMIN_NOTIFICATION_RECIPIENT, deliverAdminConnectionTest, deliverNotification } from "@/lib/notifications/delivery";
+import type { NotificationEvent } from "@/lib/notifications/events";
 
 const event: NotificationEvent = {
   kind: "draft-created",

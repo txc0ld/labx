@@ -1,7 +1,6 @@
 import { openWalletActivity } from "./fixtures/wallet-activity";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { raffleAbi } from "../lib/chain/abi";
-import { PUBLISHED_TERMS_HASH } from "../lib/published-terms";
 import { createReserve } from "../lib/reserve";
 import { MemoryStore } from "../lib/store";
 import type { RaffleService, WalletSessionPort } from "../lib/chain/ports";

@@ -11,7 +11,6 @@ import { PUBLISHED_TERMS_HASH, TERMS_VERSION } from "../published-terms";
 import { hashCommitment } from "../commitment";
 import type { WalletSessionPort } from "./ports";
 import type { AgreementResult, CommitmentInput, PrivateRecords, PublicReserve, PreparationRecoveryInput, ReceiptInput, ReceiptResult, RecordsInput, ReserveRecord, WorkflowContext } from "./api-types";
-export type { AgreementResult, CommitmentInput, PrivateRecords, PublicReserve, PreparationRecoveryInput, ReceiptInput, ReceiptResult, RecordsInput, ReserveRecord, WorkflowContext } from "./api-types";
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid workflow response.");

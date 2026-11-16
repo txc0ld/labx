@@ -1,12 +1,11 @@
 import { fixtureTrust } from "./fixtures/deployment";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { TransactionNotFoundError, encodeFunctionData, keccak256, toBytes, type Address, type Hex } from "viem";
-import { raffleAbi } from "../lib/chain/abi";
+import { TransactionNotFoundError, keccak256, toBytes, type Address, type Hex } from "viem";
 import { memoryPendingJournal } from "../lib/chain/pending-journal";
 import type { RaffleService, WalletSessionPort } from "../lib/chain/ports";
 import { createRaffleService } from "../lib/chain/service";
 import { createTransactionOutcomes, type OutcomeStorage } from "../lib/chain/transaction-outcomes";
-import type { CanonicalReceipt, OutcomeInspection, OutcomeLineage, PreparedAction, SubmittedAction, WalletSnapshot, WorkflowAction } from "../lib/chain/types";
+import type { CanonicalReceipt, OutcomeInspection, OutcomeLineage, PreparedAction, SubmittedAction, WorkflowAction } from "../lib/chain/types";
 import { localChain, type LocalChain } from "./fixtures/local-chain";
 import { standardMembershipPacks } from "./fixtures/membership-tiers";
 
