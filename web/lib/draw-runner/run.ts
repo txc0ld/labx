@@ -28,7 +28,12 @@ export const MAX_FEE_PER_GAS = parseGwei("50");
  * Largest gas limit the runner signs for each call. snapshot(100) measured about 4.9M gas locally. On Sepolia raffle 3,
  * close used 34,698 and requestRandomness 649,603 against the real VRF coordinator, so its cap leaves room for the estimate plus a fifth.
  */
-export const GAS_CAP: Readonly<Record<RunnerAction["kind"], bigint>> = { close: 400_000n, snapshot: 7_000_000n, requestRandomness: 1_200_000n, settle: 400_000n };
+export const GAS_CAP: Readonly<Record<RunnerAction["kind"], bigint>> = {
+  close: 400_000n,
+  snapshot: 7_000_000n,
+  requestRandomness: 1_200_000n,
+  settle: 400_000n
+};
 /** The vercel.json schedule runs every five minutes on the clock. */
 export const LEASE_BUCKET_MS = 300_000;
 const CURSOR_KEY = "draw-runner:cursor";
@@ -93,8 +98,24 @@ export type DrawChain = {
 
 export type RunOutcome = "succeeded" | "reverted" | "unknown" | "failed" | "skipped" | "low-funds" | "gas-cap";
 /** "Refused" marks a prepared call that the runner's own allowlist rejected. */
-export type RunItem = { id: string; action: RunnerAction["kind"]; hash: Hex | null; outcome: RunOutcome; error: ErrorCategory | "Refused" | null };
-export type RunStatus = "complete" | "busy" | "send-cap" | "deadline" | "low-funds" | "fee-cap" | "pending-transaction" | "record-full" | "send-failed" | "interrupted";
+export type RunItem = {
+  id: string;
+  action: RunnerAction["kind"];
+  hash: Hex | null;
+  outcome: RunOutcome;
+  error: ErrorCategory | "Refused" | null;
+};
+export type RunStatus =
+  | "complete"
+  | "busy"
+  | "send-cap"
+  | "deadline"
+  | "low-funds"
+  | "fee-cap"
+  | "pending-transaction"
+  | "record-full"
+  | "send-failed"
+  | "interrupted";
 export type RunReport = { ok: boolean; status: RunStatus; runner: Address; sends: number; items: RunItem[]; nextCursor: string | null };
 const HEALTHY: ReadonlySet<RunStatus> = new Set(["complete", "busy", "send-cap", "deadline"]);
 
@@ -104,18 +125,19 @@ const HEALTHY: ReadonlySet<RunStatus> = new Set(["complete", "busy", "send-cap",
  * ends inside its own bucket and writes one row.
  */
 export function leaseKeys(start: number, deadline: number): string[] {
-  const first = Math.floor(start / LEASE_BUCKET_MS), last = Math.floor(deadline / LEASE_BUCKET_MS);
+  const first = Math.floor(start / LEASE_BUCKET_MS),
+    last = Math.floor(deadline / LEASE_BUCKET_MS);
   return Array.from({ length: last - first + 1 }, (_, offset) => `draw-runner:lease:5m:${first + offset}`);
 }
 
 /** Balance a send needs: every unit of its gas limit at the maximum fee, plus a tenth for fee movement before it lands. */
 export function requiredBalance(quote: Quote): bigint {
-  return quote.gasLimit * quote.maxFeePerGas * 11n / 10n;
+  return (quote.gasLimit * quote.maxFeePerGas * 11n) / 10n;
 }
 
 /** Nodes accept a transaction at a pending nonce only when its max fee and its tip are both at least a tenth higher. */
 const bumped = (fee: bigint) => (fee * 11n + 9n) / 10n;
-const larger = (left: bigint, right: bigint) => left > right ? left : right;
+const larger = (left: bigint, right: bigint) => (left > right ? left : right);
 
 type RecordedSend = { hash: Hex; maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
 
@@ -125,22 +147,42 @@ type RecordedSend = { hash: Hex; maxFeePerGas: bigint; maxPriorityFeePerGas: big
  */
 function slotSend(raw: string | null, slot: number, runner: Address, nonce: number): RecordedSend | null {
   let send: unknown;
-  try { send = raw === null ? null : JSON.parse(raw); } catch { return null; }
+  try {
+    send = raw === null ? null : JSON.parse(raw);
+  } catch {
+    return null;
+  }
   if (
-    !send || typeof send !== "object"
-    || slot === 0 && (!("runner" in send) || typeof send.runner !== "string" || !sameAddress(send.runner, runner) || !("nonce" in send) || send.nonce !== nonce)
-    || !("hash" in send) || typeof send.hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(send.hash)
-    || !("maxFeePerGas" in send) || typeof send.maxFeePerGas !== "string" || !/^\d{1,30}$/.test(send.maxFeePerGas)
-    || !("maxPriorityFeePerGas" in send) || typeof send.maxPriorityFeePerGas !== "string" || !/^\d{1,30}$/.test(send.maxPriorityFeePerGas)
-  ) return null;
+    !send ||
+    typeof send !== "object" ||
+    (slot === 0 &&
+      (!("runner" in send) ||
+        typeof send.runner !== "string" ||
+        !sameAddress(send.runner, runner) ||
+        !("nonce" in send) ||
+        send.nonce !== nonce)) ||
+    !("hash" in send) ||
+    typeof send.hash !== "string" ||
+    !/^0x[0-9a-fA-F]{64}$/.test(send.hash) ||
+    !("maxFeePerGas" in send) ||
+    typeof send.maxFeePerGas !== "string" ||
+    !/^\d{1,30}$/.test(send.maxFeePerGas) ||
+    !("maxPriorityFeePerGas" in send) ||
+    typeof send.maxPriorityFeePerGas !== "string" ||
+    !/^\d{1,30}$/.test(send.maxPriorityFeePerGas)
+  )
+    return null;
   return { hash: send.hash as Hex, maxFeePerGas: BigInt(send.maxFeePerGas), maxPriorityFeePerGas: BigInt(send.maxPriorityFeePerGas) };
 }
 
 /** The saved mark and its list. A malformed mark, or a list that is not ascending below the mark, starts the scan over from the first raffle. */
 function savedMark(value: string | null): { lowWater: bigint; open: bigint[] } {
   const fields = value?.match(/^([1-9]\d{0,77})(?::([1-9]\d{0,77}(?:,[1-9]\d{0,77})*))?$/);
-  const lowWater = fields ? BigInt(fields[1]) : 1n, open = fields?.[2]?.split(",").map(id => BigInt(id)) ?? [];
-  return open.every((id, index) => id < lowWater && (index === 0 || open[index - 1] < id)) ? { lowWater, open } : { lowWater: 1n, open: [] };
+  const lowWater = fields ? BigInt(fields[1]) : 1n,
+    open = fields?.[2]?.split(",").map(id => BigInt(id)) ?? [];
+  return open.every((id, index) => id < lowWater && (index === 0 || open[index - 1] < id))
+    ? { lowWater, open }
+    : { lowWater: 1n, open: [] };
 }
 
 /**
@@ -151,22 +193,40 @@ function savedMark(value: string | null): { lowWater: bigint; open: bigint[] } {
  */
 function replacementQuote(sends: readonly RecordedSend[], held: RecordedSend, quote: Quote): Quote | null {
   if (quote.maxFeePerGas <= held.maxFeePerGas) return null;
-  const passed = sends.filter(send => send.maxFeePerGas < quote.maxFeePerGas && (send === held || bumped(send.maxFeePerGas) <= MAX_FEE_PER_GAS));
+  const passed = sends.filter(
+    send => send.maxFeePerGas < quote.maxFeePerGas && (send === held || bumped(send.maxFeePerGas) <= MAX_FEE_PER_GAS)
+  );
   const highest = (fee: "maxFeePerGas" | "maxPriorityFeePerGas") => passed.reduce((top, send) => larger(top, send[fee]), 0n);
-  return { gasLimit: quote.gasLimit, maxFeePerGas: larger(quote.maxFeePerGas, bumped(highest("maxFeePerGas"))), maxPriorityFeePerGas: larger(quote.maxPriorityFeePerGas, bumped(highest("maxPriorityFeePerGas"))) };
+  return {
+    gasLimit: quote.gasLimit,
+    maxFeePerGas: larger(quote.maxFeePerGas, bumped(highest("maxFeePerGas"))),
+    maxPriorityFeePerGas: larger(quote.maxPriorityFeePerGas, bumped(highest("maxPriorityFeePerGas")))
+  };
 }
 
-export async function runDraw({ chain, store, now, deadline }: { chain: DrawChain; store: Store; now: () => number; deadline: number }): Promise<RunReport> {
+export async function runDraw({
+  chain,
+  store,
+  now,
+  deadline
+}: {
+  chain: DrawChain;
+  store: Store;
+  now: () => number;
+  deadline: number;
+}): Promise<RunReport> {
   const workEnd = deadline - FINISH_RESERVE_MS;
   const bounded = <T>(work: Promise<T>) => within(work, workEnd - now());
   const started = now();
-  const leased = await bounded(store.setIfAbsent(Object.fromEntries(leaseKeys(started, deadline).map(key => [key, new Date(started).toISOString()]))));
+  const leased = await bounded(
+    store.setIfAbsent(Object.fromEntries(leaseKeys(started, deadline).map(key => [key, new Date(started).toISOString()])))
+  );
   const report: RunReport = { ok: true, status: "complete", runner: chain.runner, sends: 0, items: [], nextCursor: null };
   if (!leased) return { ...report, status: "busy" };
-  if (await bounded(chain.balance()) < MIN_BALANCE) return { ...report, ok: false, status: "low-funds" };
+  if ((await bounded(chain.balance())) < MIN_BALANCE) return { ...report, ok: false, status: "low-funds" };
 
   const [savedCursor, savedLowWater] = await bounded(Promise.all([store.get(CURSOR_KEY), store.get(LOW_WATER_KEY)]));
-  const savedId = (value: string | null) => value && /^[1-9]\d{0,77}$/.test(value) ? BigInt(value) : 1n;
+  const savedId = (value: string | null) => (value && /^[1-9]\d{0,77}$/.test(value) ? BigInt(value) : 1n);
   // The mark names its contract, so a mark saved for another deployment is ignored.
   const markPrefix = `${chain.contract.toLowerCase()}:`;
   const { lowWater, open } = savedMark(savedLowWater?.startsWith(markPrefix) ? savedLowWater.slice(markPrefix.length) : null);
@@ -179,7 +239,10 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
   // A scan that ran out of time or hit a failed read still hands over the raffles it read; the cursor resumes after them.
   if (scan.stop) report.status = scan.stop;
   // A failed scan read stays in the report even when the run later stops for another reason.
-  const stop = (status: RunStatus, id: bigint) => { if (HEALTHY.has(report.status)) report.status = status; nextCursor = id; };
+  const stop = (status: RunStatus, id: bigint) => {
+    if (HEALTHY.has(report.status)) report.status = status;
+    nextCursor = id;
+  };
   raffles: for (const id of scan.candidates) {
     const record = (action: RunnerAction, hash: Hex | null, outcome: RunOutcome, error: RunItem["error"]) => {
       progressed = true;
@@ -192,15 +255,27 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
     let confirmed: { kind: RunnerAction["kind"]; lotCursor: bigint } | null = null;
     try {
       for (;;) {
-        if (deadline - now() < SEND_MIN_REMAINING_MS) { stop("deadline", id); break raffles; }
+        if (deadline - now() < SEND_MIN_REMAINING_MS) {
+          stop("deadline", id);
+          break raffles;
+        }
         const read = await bounded(chain.read(id));
         const next = nextRunnerAction(read, chain.runner);
-        if (!next) { progressed = true; break; }
+        if (!next) {
+          progressed = true;
+          break;
+        }
         const action: RunnerAction = next.kind === "snapshot" ? { ...next, maxSteps: batch } : next;
         // A confirmed step changes the phase or moves the count on. A read that calls for it again from the same position
         // came from a node behind that step's block, so the raffle is left for a later run and the step is not sent twice.
-        if (confirmed !== null && confirmed.kind === action.kind && confirmed.lotCursor === read.raffle.lotCursor) { record(action, null, "skipped", null); break; }
-        if (report.sends >= MAX_SENDS) { stop("send-cap", id); break raffles; }
+        if (confirmed !== null && confirmed.kind === action.kind && confirmed.lotCursor === read.raffle.lotCursor) {
+          record(action, null, "skipped", null);
+          break;
+        }
+        if (report.sends >= MAX_SENDS) {
+          stop("send-cap", id);
+          break raffles;
+        }
         let prepared: PreparedAction;
         try {
           prepared = await bounded(chain.prepare(action));
@@ -228,63 +303,109 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
         } catch (error) {
           const category = errorCategory(error);
           // Someone else took the step after the pinned simulation. Nothing was sent; go on to the next raffle.
-          if (category === "EstimateGasRevert") { record(action, null, "skipped", category); break; }
-          if (category === "InsufficientFunds") { record(action, null, "low-funds", category); break; }
+          if (category === "EstimateGasRevert") {
+            record(action, null, "skipped", category);
+            break;
+          }
+          if (category === "InsufficientFunds") {
+            record(action, null, "low-funds", category);
+            break;
+          }
           record(action, null, "failed", category);
-          stop("interrupted", id + 1n); break raffles;
+          stop("interrupted", id + 1n);
+          break raffles;
         }
-        if (quote.maxFeePerGas > MAX_FEE_PER_GAS) { stop("fee-cap", id); break raffles; }
+        if (quote.maxFeePerGas > MAX_FEE_PER_GAS) {
+          stop("fee-cap", id);
+          break raffles;
+        }
         if (quote.gasLimit > GAS_CAP[action.kind]) {
           if (action.kind === "snapshot" && batch > 1n) {
             // Each smaller batch is quoted on its own until one fits or one lot is left, and only that batch is read,
             // prepared and checked again before it is sent. A quote that fails ends the halving there.
             for (batch /= 2n; batch > 1n; batch /= 2n) {
-              const smaller: PreparedAction = { ...prepared, action: { ...action, maxSteps: batch }, data: encodeFunctionData({ abi: raffleAbi, functionName: "snapshot", args: [action.id, batch] }) };
+              const smaller: PreparedAction = {
+                ...prepared,
+                action: { ...action, maxSteps: batch },
+                data: encodeFunctionData({ abi: raffleAbi, functionName: "snapshot", args: [action.id, batch] })
+              };
               const next = await bounded(chain.quote(smaller)).catch(() => null);
               if (!next || next.gasLimit <= GAS_CAP.snapshot) break;
             }
             continue;
           }
-          record(action, null, "gas-cap", null); break;
+          record(action, null, "gas-cap", null);
+          break;
         }
         // An unaffordable step is left for a later run. Cheaper steps on later raffles still go ahead.
-        if (await bounded(chain.balance()) < requiredBalance(quote)) { record(action, null, "low-funds", null); break; }
+        if ((await bounded(chain.balance())) < requiredBalance(quote)) {
+          record(action, null, "low-funds", null);
+          break;
+        }
         // The second read decides what is sent, so a transaction that reached the pool during the estimate is seen.
         const nonce = await bounded(chain.nonces());
-        if (nonce.latest !== before.latest) { stop("pending-transaction", id); break raffles; }
+        if (nonce.latest !== before.latest) {
+          stop("pending-transaction", id);
+          break raffles;
+        }
         // Every transaction the runner signed at this nonce stays its own until the nonce is used. The record lists them in
         // slot 0 and in slots from 1 up to the first empty one, `free`, which a send takes. A failed read sends nothing.
-        let sends: RecordedSend[], free = 1;
+        let sends: RecordedSend[],
+          free = 1;
         try {
           const raws = await bounded(Promise.all([store.get(LAST_SEND_KEY), store.get(sendKey(chain.runner, nonce.latest, 1))]));
-          while (raws[free] !== null && ++free <= MAX_RECORDED_SENDS) raws.push(await bounded(store.get(sendKey(chain.runner, nonce.latest, free))));
+          while (raws[free] !== null && ++free <= MAX_RECORDED_SENDS)
+            raws.push(await bounded(store.get(sendKey(chain.runner, nonce.latest, free))));
           sends = raws.map((raw, slot) => slotSend(raw, slot, chain.runner, nonce.latest)).filter(send => send !== null);
         } catch (error) {
           record(action, null, "failed", errorCategory(error));
-          stop("interrupted", id); break raffles;
+          stop("interrupted", id);
+          break raffles;
         }
         let held: RecordedSend | undefined;
         if (nonce.pending !== nonce.latest) {
           // Only one of the runner's own recorded sends, alone in the pool, is replaced, and only once fees have risen past
           // it. A transaction that took its place, such as an operator's cancellation, is waited for. So is a failed read.
           for (const send of nonce.pending === nonce.latest + 1 ? [...sends].reverse() : []) {
-            if (await bounded(chain.pendingAt(send.hash, nonce.latest)).catch(() => false)) { held = send; break; }
+            if (await bounded(chain.pendingAt(send.hash, nonce.latest)).catch(() => false)) {
+              held = send;
+              break;
+            }
           }
           const replacement = held ? replacementQuote(sends, held, quote) : null;
-          if (!replacement) { stop("pending-transaction", id); break raffles; }
-          if (replacement.maxFeePerGas > MAX_FEE_PER_GAS) { stop("fee-cap", id); break raffles; }
-          if (await bounded(chain.balance()) < requiredBalance(replacement)) { record(action, null, "low-funds", null); break; }
+          if (!replacement) {
+            stop("pending-transaction", id);
+            break raffles;
+          }
+          if (replacement.maxFeePerGas > MAX_FEE_PER_GAS) {
+            stop("fee-cap", id);
+            break raffles;
+          }
+          if ((await bounded(chain.balance())) < requiredBalance(replacement)) {
+            record(action, null, "low-funds", null);
+            break;
+          }
           quote = replacement;
         }
-        if (deadline - now() < SEND_MIN_REMAINING_MS) { stop("deadline", id); break raffles; }
+        if (deadline - now() < SEND_MIN_REMAINING_MS) {
+          stop("deadline", id);
+          break raffles;
+        }
         const signed = await chain.sign(prepared, nonce.latest, quote);
         // The transaction is stored before it is broadcast, so a later run knows it as its own whatever becomes of the
         // broadcast. One that cannot be stored is not broadcast. A slot that another write filled since the read is read
         // again and the next one tried. With every slot filled, a transaction the record does not list is not sent.
-        const value = JSON.stringify({ hash: signed.hash, maxFeePerGas: quote.maxFeePerGas.toString(), maxPriorityFeePerGas: quote.maxPriorityFeePerGas.toString() });
+        const value = JSON.stringify({
+          hash: signed.hash,
+          maxFeePerGas: quote.maxFeePerGas.toString(),
+          maxPriorityFeePerGas: quote.maxPriorityFeePerGas.toString()
+        });
         try {
           for (let slot = free; !sends.some(send => send.hash === signed.hash); slot++) {
-            if (slot > MAX_RECORDED_SENDS) { stop("record-full", id); break raffles; }
+            if (slot > MAX_RECORDED_SENDS) {
+              stop("record-full", id);
+              break raffles;
+            }
             const key = sendKey(chain.runner, nonce.latest, slot);
             if (await bounded(store.setIfAbsent({ [key]: value }))) break;
             const send = slotSend(await bounded(store.get(key)), slot, chain.runner, nonce.latest);
@@ -292,25 +413,32 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
           }
         } catch (error) {
           record(action, null, "failed", errorCategory(error));
-          stop("interrupted", id); break raffles;
+          stop("interrupted", id);
+          break raffles;
         }
         const sent = await chain.broadcast(signed, Math.min(SEND_TIMEOUT_MS, workEnd - now()));
         if (sent.kind === "refused") {
-          if (sent.error === "InsufficientFunds") { record(action, null, "low-funds", sent.error); break; }
+          if (sent.error === "InsufficientFunds") {
+            record(action, null, "low-funds", sent.error);
+            break;
+          }
           record(action, null, "failed", sent.error);
-          stop("send-failed", id + 1n); break raffles;
+          stop("send-failed", id + 1n);
+          break raffles;
         }
         report.sends++;
         if (sent.kind === "unknown") {
           record(action, sent.hash, "unknown", sent.error);
-          stop("pending-transaction", id); break raffles;
+          stop("pending-transaction", id);
+          break raffles;
         }
         let outcome: "succeeded" | "reverted";
         try {
           outcome = await bounded(chain.wait(sent.hash, workEnd - now()));
         } catch (error) {
           record(action, sent.hash, "unknown", errorCategory(error));
-          stop("pending-transaction", id); break raffles;
+          stop("pending-transaction", id);
+          break raffles;
         }
         record(action, sent.hash, outcome, null);
         if (outcome === "reverted") break;
@@ -318,15 +446,28 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
       }
     } catch {
       // A read failed or ran out of time. Resume after this raffle so one unreadable raffle cannot stall the scan.
-      stop("interrupted", id + 1n); break;
+      stop("interrupted", id + 1n);
+      break;
     }
   }
   // A failed write keeps an earlier stop's status, which is the only trace of a fee-cap or pending-transaction stop.
   try {
-    await within(Promise.all([store.set(CURSOR_KEY, nextCursor.toString()), store.set(LOW_WATER_KEY, `${markPrefix}${scan.lowWater}${scan.open.length ? `:${scan.open.join(",")}` : ""}`)]), CURSOR_WRITE_MS);
-  } catch { if (HEALTHY.has(report.status)) report.status = "interrupted"; }
+    await within(
+      Promise.all([
+        store.set(CURSOR_KEY, nextCursor.toString()),
+        store.set(LOW_WATER_KEY, `${markPrefix}${scan.lowWater}${scan.open.length ? `:${scan.open.join(",")}` : ""}`)
+      ]),
+      CURSOR_WRITE_MS
+    );
+  } catch {
+    if (HEALTHY.has(report.status)) report.status = "interrupted";
+  }
   // A run that hit its deadline without finishing a single check has stalled, so it is not ok.
-  report.ok = HEALTHY.has(report.status) && (report.status !== "deadline" || progressed)
-    && report.items.every(item => item.outcome === "succeeded" || (item.outcome === "skipped" && (item.error === null || item.error === "EstimateGasRevert")));
+  report.ok =
+    HEALTHY.has(report.status) &&
+    (report.status !== "deadline" || progressed) &&
+    report.items.every(
+      item => item.outcome === "succeeded" || (item.outcome === "skipped" && (item.error === null || item.error === "EstimateGasRevert"))
+    );
   return { ...report, nextCursor: nextCursor.toString() };
 }

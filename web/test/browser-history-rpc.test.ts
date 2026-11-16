@@ -1,7 +1,17 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createPublicClient, decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult, keccak256, numberToHex, toBytes, type Hex } from "viem";
+import {
+  createPublicClient,
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeEventTopics,
+  encodeFunctionResult,
+  keccak256,
+  numberToHex,
+  toBytes,
+  type Hex
+} from "viem";
 import { raffleAbi } from "../lib/chain/abi";
 import { browserReadTransport } from "../lib/chain/history-rpc";
 import { NETWORKS } from "../lib/chain/networks";
@@ -34,19 +44,47 @@ const blockAt = (number: bigint): BlockRef => ({ number, hash: blockHash(number)
 const rpcBlock = (number: bigint) => ({ number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) });
 
 function eventLog(block: bigint, topics: Hex[], data: Hex) {
-  return { address: LABX, topics, data, blockNumber: numberToHex(block), blockHash: blockHash(block), transactionHash: keccak256(toBytes(`tx-${block}`)), transactionIndex: "0x0", logIndex: "0x0", removed: false };
+  return {
+    address: LABX,
+    topics,
+    data,
+    blockNumber: numberToHex(block),
+    blockHash: blockHash(block),
+    transactionHash: keccak256(toBytes(`tx-${block}`)),
+    transactionIndex: "0x0",
+    logIndex: "0x0",
+    removed: false
+  };
 }
-const purchase = (block: bigint) => eventLog(block, encodeEventTopics({ abi: raffleAbi, eventName: "PackPurchased", args: { id: 7n, buyer: BUYER } }) as Hex[],
-  encodeAbiParameters([{ type: "uint8" }, { type: "uint32" }, { type: "uint32" }, { type: "uint256" }, { type: "uint256" }, { type: "bool" }], [1, 2, 6, 50_000_000n, 2_500_000n, false]));
-const reveal = (block: bigint) => eventLog(block, encodeEventTopics({ abi: raffleAbi, eventName: "Revealed", args: { id: 7n } }) as Hex[],
-  encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [keccak256(toBytes("public")), keccak256(toBytes("private"))]));
+const purchase = (block: bigint) =>
+  eventLog(
+    block,
+    encodeEventTopics({ abi: raffleAbi, eventName: "PackPurchased", args: { id: 7n, buyer: BUYER } }) as Hex[],
+    encodeAbiParameters(
+      [{ type: "uint8" }, { type: "uint32" }, { type: "uint32" }, { type: "uint256" }, { type: "uint256" }, { type: "bool" }],
+      [1, 2, 6, 50_000_000n, 2_500_000n, false]
+    )
+  );
+const reveal = (block: bigint) =>
+  eventLog(
+    block,
+    encodeEventTopics({ abi: raffleAbi, eventName: "Revealed", args: { id: 7n } }) as Hex[],
+    encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [keccak256(toBytes("public")), keccak256(toBytes("private"))])
+  );
 const LOGS = [purchase(OLD), ...RECENT.map(purchase), reveal(REVEAL)];
 
 type Filter = { fromBlock: Hex; toBlock: Hex; topics?: readonly (Hex | readonly Hex[] | null)[] };
 function logsIn(filter: Filter) {
-  const from = BigInt(filter.fromBlock), to = BigInt(filter.toBlock);
-  return LOGS.filter(log => BigInt(log.blockNumber) >= from && BigInt(log.blockNumber) <= to
-    && (filter.topics ?? []).every((topic, index) => topic === null || (Array.isArray(topic) ? topic.includes(log.topics[index]) : topic === log.topics[index])));
+  const from = BigInt(filter.fromBlock),
+    to = BigInt(filter.toBlock);
+  return LOGS.filter(
+    log =>
+      BigInt(log.blockNumber) >= from &&
+      BigInt(log.blockNumber) <= to &&
+      (filter.topics ?? []).every(
+        (topic, index) => topic === null || (Array.isArray(topic) ? topic.includes(log.topics[index]) : topic === log.topics[index])
+      )
+  );
 }
 
 const calls: { node: string; method: string; params: readonly unknown[] }[] = [];
@@ -54,13 +92,18 @@ const calls: { node: string; method: string; params: readonly unknown[] }[] = []
 function node(name: string, answer: (method: string, params: readonly unknown[]) => unknown) {
   return createServer((request, response) => {
     let raw = "";
-    request.on("data", chunk => { raw += chunk; });
+    request.on("data", chunk => {
+      raw += chunk;
+    });
     request.on("end", () => {
       const { id, method, params } = JSON.parse(raw) as { id: number; method: string; params: readonly unknown[] };
       calls.push({ node: name, method, params });
       let body: object;
-      try { body = { jsonrpc: "2.0", id, result: answer(method, params) }; }
-      catch (error) { body = { jsonrpc: "2.0", id, error: { code: (error as { code?: number }).code ?? -32000, message: (error as Error).message } }; }
+      try {
+        body = { jsonrpc: "2.0", id, result: answer(method, params) };
+      } catch (error) {
+        body = { jsonrpc: "2.0", id, error: { code: (error as { code?: number }).code ?? -32000, message: (error as Error).message } };
+      }
       response.setHeader("content-type", "application/json");
       response.end(JSON.stringify(body));
     });
@@ -68,10 +111,14 @@ function node(name: string, answer: (method: string, params: readonly unknown[])
 }
 const configured = node("configured", (method, params) => {
   switch (method) {
-    case "eth_chainId": return numberToHex(11155111);
-    case "eth_getBlockByNumber": return rpcBlock(params[0] === "latest" ? HEAD : BigInt(params[0] as Hex));
-    case "eth_getBlockByHash": return rpcBlock(hashes.get(params[0] as Hex)!);
-    case "eth_getCode": return CODE;
+    case "eth_chainId":
+      return numberToHex(11155111);
+    case "eth_getBlockByNumber":
+      return rpcBlock(params[0] === "latest" ? HEAD : BigInt(params[0] as Hex));
+    case "eth_getBlockByHash":
+      return rpcBlock(hashes.get(params[0] as Hex)!);
+    case "eth_getCode":
+      return CODE;
     case "eth_call": {
       const { functionName } = decodeFunctionData({ abi: raffleAbi, data: (params[0] as { data: Hex }).data });
       if (functionName === "contractVersion") return encodeFunctionResult({ abi: raffleAbi, functionName, result: 3n });
@@ -84,7 +131,8 @@ const configured = node("configured", (method, params) => {
       if (BigInt(filter.fromBlock) === DENSE_FROM) throw new Error("query returned more than 10000 results");
       return logsIn(filter);
     }
-    default: throw new Error(`unexpected method ${method}`);
+    default:
+      throw new Error(`unexpected method ${method}`);
   }
 });
 /** How the full-history RPC changes the logs it answers with; unchanged by default. */
@@ -94,29 +142,51 @@ const archive = node("archive", (method, params) => {
   return archiveAnswer(logsIn(params[0] as Filter));
 });
 /** Answers with an internal error, which viem retries unless told not to. */
-const down = node("down", () => { throw Object.assign(new Error("backend unavailable"), { code: -32603 }); });
+const down = node("down", () => {
+  throw Object.assign(new Error("backend unavailable"), { code: -32603 });
+});
 let urls: Record<"configured" | "archive" | "down", string>;
 
 beforeAll(async () => {
   const servers = { configured, archive, down };
   for (const server of Object.values(servers)) await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  urls = Object.fromEntries(Object.entries(servers).map(([name, server]) => [name, `http://127.0.0.1:${(server.address() as AddressInfo).port}`])) as typeof urls;
+  urls = Object.fromEntries(
+    Object.entries(servers).map(([name, server]) => [name, `http://127.0.0.1:${(server.address() as AddressInfo).port}`])
+  ) as typeof urls;
 });
-afterAll(async () => { for (const server of [configured, archive, down] as Server[]) await new Promise(resolve => server.close(resolve)); });
-beforeEach(() => { calls.length = 0; archiveAnswer = logs => logs; });
+afterAll(async () => {
+  for (const server of [configured, archive, down] as Server[]) await new Promise(resolve => server.close(resolve));
+});
+beforeEach(() => {
+  calls.length = 0;
+  archiveAnswer = logs => logs;
+});
 
-const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 11155111, address: LABX, runtimeCodeHash: keccak256(CODE), version: 3, deploymentBlock: DEPLOYMENT, usdc: USDC };
+const manifest: DeploymentManifest = {
+  ...fixtureTrust,
+  chainId: 11155111,
+  address: LABX,
+  runtimeCodeHash: keccak256(CODE),
+  version: 3,
+  deploymentBlock: DEPLOYMENT,
+  usdc: USDC
+};
 /** Sepolia's full-history facts with the RPC replaced by a stub node. */
 const sepoliaHistory = (rpc: string) => ({ rpc, refusal: NETWORKS[11155111].history!.refusal });
 /** The browser's public client, as browser.ts builds it, over the stub nodes. */
-const client = (history: "archive" | "down" | null) => createPublicClient({ transport: browserReadTransport(urls.configured, history && sepoliaHistory(urls[history])) });
+const client = (history: "archive" | "down" | null) =>
+  createPublicClient({ transport: browserReadTransport(urls.configured, history && sepoliaHistory(urls[history])) });
 const reader = (history: "archive" | "down" | null) => createReader(client(history), manifest);
 /** Sales and payouts over the stub nodes, for a raffle created at `created` (the deployment block by default). */
-const sellerActivity = (history: "archive" | "down" | null, created = DEPLOYMENT) => createSellerReader(client(history), manifest, {
-  checkedBlock: async () => blockAt(HEAD), readRaffle: vi.fn(async () => ({ raffle: { createdAt: blockTime(created) } }) as unknown as RaffleSnapshot), listRaffles: vi.fn()
-});
+const sellerActivity = (history: "archive" | "down" | null, created = DEPLOYMENT) =>
+  createSellerReader(client(history), manifest, {
+    checkedBlock: async () => blockAt(HEAD),
+    readRaffle: vi.fn(async () => ({ raffle: { createdAt: blockTime(created) } }) as unknown as RaffleSnapshot),
+    listRaffles: vi.fn()
+  });
 const logReads = () => calls.filter(call => call.method === "eth_getLogs").map(call => call.node);
-const headerReads = (number: bigint) => calls.filter(call => call.method === "eth_getBlockByNumber" && call.params[0] === numberToHex(number)).map(call => call.node);
+const headerReads = (number: bigint) =>
+  calls.filter(call => call.method === "eth_getBlockByNumber" && call.params[0] === numberToHex(number)).map(call => call.node);
 
 describe("browser log reads past publicnode's pruned history", () => {
   it("reads an old Profile history page through the full-history RPC once, with block checks on the configured RPC", async () => {
@@ -138,14 +208,22 @@ describe("browser log reads past publicnode's pruned history", () => {
   });
 
   it.each<{ name: string; change: (log: object) => object }>([
-    { name: "a block hash the configured RPC does not have", change: (log: object) => ({ ...log, blockHash: keccak256(toBytes("other-fork")) }) },
+    {
+      name: "a block hash the configured RPC does not have",
+      change: (log: object) => ({ ...log, blockHash: keccak256(toBytes("other-fork")) })
+    },
     { name: "another contract's address", change: (log: object) => ({ ...log, address: USDC }) },
-    { name: "a block outside the requested range", change: (log: object) => ({ ...log, blockNumber: numberToHex(OLD + 5_000n), blockHash: blockHash(OLD + 5_000n) }) },
+    {
+      name: "a block outside the requested range",
+      change: (log: object) => ({ ...log, blockNumber: numberToHex(OLD + 5_000n), blockHash: blockHash(OLD + 5_000n) })
+    },
     { name: "a removed log", change: (log: object) => ({ ...log, removed: true }) }
   ])("rejects an old Profile history page when the full-history RPC answers with $name", async ({ change }) => {
     archiveAnswer = logs => logs.map(change);
 
-    await expect(reader("archive").history({ account: BUYER, toBlock: OLD + 1_000n })).rejects.toThrow("Older activity from the full-history RPC did not match this network.");
+    await expect(reader("archive").history({ account: BUYER, toBlock: OLD + 1_000n })).rejects.toThrow(
+      "Older activity from the full-history RPC did not match this network."
+    );
 
     expect(logReads()).toEqual(["configured", "archive"]);
   });
@@ -153,7 +231,9 @@ describe("browser log reads past publicnode's pruned history", () => {
   it("rejects an old Sales and payouts page whose full-history log is on another fork", async () => {
     archiveAnswer = logs => logs.map(log => ({ ...log, blockHash: keccak256(toBytes("other-fork")) }));
 
-    await expect(sellerActivity("archive").listRaffleActivity({ id: 7n, cursor: OLD + 1_000n })).rejects.toThrow("Older activity from the full-history RPC did not match this network.");
+    await expect(sellerActivity("archive").listRaffleActivity({ id: 7n, cursor: OLD + 1_000n })).rejects.toThrow(
+      "Older activity from the full-history RPC did not match this network."
+    );
   });
 
   it("keeps a recent page on the configured RPC", async () => {
@@ -203,32 +283,50 @@ describe("checking a dense page of old logs", () => {
    * in 10 ms and refuses, without a retryable code, any header read beyond LIMIT at once or for the `broken` block.
    */
   async function denseRead(blocks: number, broken: bigint | null = null) {
-    let active = 0, maximum = 0, headers = 0;
+    let active = 0,
+      maximum = 0,
+      headers = 0;
     const dense = createServer((request, response) => {
       let raw = "";
-      request.on("data", chunk => { raw += chunk; });
+      request.on("data", chunk => {
+        raw += chunk;
+      });
       request.on("end", () => {
         const { id, method, params } = JSON.parse(raw) as { id: number; method: string; params: [Hex] };
         response.setHeader("content-type", "application/json");
-        if (method === "eth_getLogs") return void response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: "pruned history unavailable" } }));
-        headers++; active++; maximum = Math.max(maximum, active);
+        if (method === "eth_getLogs")
+          return void response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: "pruned history unavailable" } }));
+        headers++;
+        active++;
+        maximum = Math.max(maximum, active);
         const refused = active > LIMIT || BigInt(params[0]) === broken;
         setTimeout(() => {
           active--;
-          response.end(JSON.stringify(refused ? { jsonrpc: "2.0", id, error: { code: -32000, message: "too many concurrent requests" } } : { jsonrpc: "2.0", id, result: rpcBlock(BigInt(params[0])) }));
+          response.end(
+            JSON.stringify(
+              refused
+                ? { jsonrpc: "2.0", id, error: { code: -32000, message: "too many concurrent requests" } }
+                : { jsonrpc: "2.0", id, result: rpcBlock(BigInt(params[0])) }
+            )
+          );
         }, 10);
       });
     });
     await new Promise<void>(resolve => dense.listen(0, "127.0.0.1", resolve));
-    archiveAnswer = () => Array.from({ length: blocks }, (_, index) => purchase(OLD + BigInt(index))).flatMap(log => [log, { ...log, logIndex: "0x1" }]);
+    archiveAnswer = () =>
+      Array.from({ length: blocks }, (_, index) => purchase(OLD + BigInt(index))).flatMap(log => [log, { ...log, logIndex: "0x1" }]);
     try {
-      const page = createPublicClient({ transport: browserReadTransport(`http://127.0.0.1:${(dense.address() as AddressInfo).port}`, sepoliaHistory(urls.archive)) })
-        .request({ method: "eth_getLogs", params: [{ address: LABX, fromBlock: numberToHex(OLD), toBlock: numberToHex(OLD + 1_999n) }] });
+      const page = createPublicClient({
+        transport: browserReadTransport(`http://127.0.0.1:${(dense.address() as AddressInfo).port}`, sepoliaHistory(urls.archive))
+      }).request({ method: "eth_getLogs", params: [{ address: LABX, fromBlock: numberToHex(OLD), toBlock: numberToHex(OLD + 1_999n) }] });
       const logs = await page.catch((error: Error) => error);
       // Header reads still running after the page settles would show up here.
       await new Promise(resolve => setTimeout(resolve, 50));
       return { logs, maximum, headers };
-    } finally { dense.closeAllConnections(); await new Promise(resolve => dense.close(resolve)); }
+    } finally {
+      dense.closeAllConnections();
+      await new Promise(resolve => dense.close(resolve));
+    }
   }
 
   it("checks a valid page across 64 blocks without more header reads at once than the configured RPC allows", async () => {
@@ -277,7 +375,10 @@ describe("Sales and payouts", () => {
     do {
       const before = logReads().filter(name => name === "configured").length;
       const page = await activity.listRaffleActivity({ id: 7n, cursor });
-      loads.push({ blocks: page.items.map(item => item.blockNumber), windows: logReads().filter(name => name === "configured").length - before });
+      loads.push({
+        blocks: page.items.map(item => item.blockNumber),
+        windows: logReads().filter(name => name === "configured").length - before
+      });
       cursor = page.nextCursor ?? undefined;
     } while (cursor !== undefined);
 
@@ -313,13 +414,18 @@ describe("Sales and payouts", () => {
   });
 
   it("fails a load whose later window fails, and a retry from the same cursor reads the same windows again", async () => {
-    const ranges = () => calls.filter(call => call.node === "configured" && call.method === "eth_getLogs")
-      .map(call => [BigInt((call.params[0] as Filter).fromBlock), BigInt((call.params[0] as Filter).toBlock)]);
+    const ranges = () =>
+      calls
+        .filter(call => call.node === "configured" && call.method === "eth_getLogs")
+        .map(call => [BigInt((call.params[0] as Filter).fromBlock), BigInt((call.params[0] as Filter).toBlock)]);
     const cursor = HEAD - 22_000n;
 
     await expect(sellerActivity("down").listRaffleActivity({ id: 7n, cursor })).rejects.toThrow(/backend unavailable/);
     const failed = ranges();
-    expect(failed).toEqual([[cursor - 1_999n, cursor], [cursor - 3_999n, cursor - 2_000n]]);
+    expect(failed).toEqual([
+      [cursor - 1_999n, cursor],
+      [cursor - 3_999n, cursor - 2_000n]
+    ]);
 
     calls.length = 0;
     const retried = await sellerActivity("archive").listRaffleActivity({ id: 7n, cursor });

@@ -95,7 +95,6 @@ export async function createReserve(
     }
   } else await store.set(`reserve:${commit}`, JSON.stringify(record));
   return publishedReserve(record);
-
 }
 
 export async function revealReserve(
@@ -136,12 +135,34 @@ export async function readReserveRecord(store: Store, commit: Hex): Promise<Rese
     if (typeof value !== "string") throw new Error("Commitment record is invalid.");
     return value;
   };
-  const wallet = (key: string): Address => { const value = text(key); if (!isAddress(value)) throw new Error("Commitment wallet is invalid."); return value; };
-  const digest = (key: string): Hex => { const value = text(key); if (!isHex(value, { strict: true }) || value.length !== 66) throw new Error("Commitment hash is invalid."); return value; };
-  const tokenId = text("tokenId"), chainId = text("chainId");
+  const wallet = (key: string): Address => {
+    const value = text(key);
+    if (!isAddress(value)) throw new Error("Commitment wallet is invalid.");
+    return value;
+  };
+  const digest = (key: string): Hex => {
+    const value = text(key);
+    if (!isHex(value, { strict: true }) || value.length !== 66) throw new Error("Commitment hash is invalid.");
+    return value;
+  };
+  const tokenId = text("tokenId"),
+    chainId = text("chainId");
   if (!/^\d{1,78}$/.test(tokenId) || !isSupportedChainText(chainId)) throw new Error("Commitment identifiers are invalid.");
-  const record: ReserveRecord = { seller: wallet("seller"), nft: wallet("nft"), tokenId, chainId, labx: wallet("labx"), publicSummary: text("publicSummary"), publicHash: digest("publicHash"), privateHash: digest("privateHash"), salt: digest("salt"), nonce: digest("nonce"), commit: digest("commit") };
+  const record: ReserveRecord = {
+    seller: wallet("seller"),
+    nft: wallet("nft"),
+    tokenId,
+    chainId,
+    labx: wallet("labx"),
+    publicSummary: text("publicSummary"),
+    publicHash: digest("publicHash"),
+    privateHash: digest("privateHash"),
+    salt: digest("salt"),
+    nonce: digest("nonce"),
+    commit: digest("commit")
+  };
   const expected = hashCommitment({ ...record, chainId: BigInt(chainId), tokenId: BigInt(tokenId) });
-  if (expected !== commit || record.commit !== commit || keccak256(toBytes(record.publicSummary)) !== record.publicHash) throw new Error("Commitment record failed integrity checks.");
+  if (expected !== commit || record.commit !== commit || keccak256(toBytes(record.publicSummary)) !== record.publicHash)
+    throw new Error("Commitment record failed integrity checks.");
   return record;
 }

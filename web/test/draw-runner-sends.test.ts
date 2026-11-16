@@ -9,8 +9,20 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createPublicClient, encodeFunctionData, formatGwei, http, keccak256, pad, parseEther, parseGwei, toHex, WaitForTransactionReceiptTimeoutError,
-  zeroAddress, zeroHash, type Address, type Hex
+  createPublicClient,
+  encodeFunctionData,
+  formatGwei,
+  http,
+  keccak256,
+  pad,
+  parseEther,
+  parseGwei,
+  toHex,
+  WaitForTransactionReceiptTimeoutError,
+  zeroAddress,
+  zeroHash,
+  type Address,
+  type Hex
 } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { raffleAbi } from "../lib/chain/abi";
@@ -34,7 +46,8 @@ const contract: Address = "0x5555555555555555555555555555555555555555";
 const seller: Address = "0x1111111111111111111111111111111111111111";
 const owner: Address = "0x3333333333333333333333333333333333333333";
 const secret = "draw-cron-secret-0123456789";
-const GRACE = 7n * 86_400n, SALES_END = 1_000_000n;
+const GRACE = 7n * 86_400n,
+  SALES_END = 1_000_000n;
 // 200 s into a five-minute bucket, so a 56 s run ends inside it.
 const START = 1_700_000_000_000;
 /** The start of the kth scheduled run, each in its own lease bucket. */
@@ -46,39 +59,109 @@ const slotKey = (nonce: number, slot: number) => `draw-runner:send:${runner.toLo
 /** Every key of the runner's send record. */
 const isRecordKey = (key: string) => key === LAST_SEND_KEY || key.startsWith("draw-runner:send:");
 const policy = {
-  treasury: owner, termsHash: zeroHash, coordinator: zeroAddress, keyHash: zeroHash,
-  subscriptionId: 1n, callbackGasLimit: 500_000, requestConfirmations: 3, nativePayment: true, buyerFeeBps: 200, sellerFeeBps: 200, minBuyerFeeUsdc: 2_500_000n
+  treasury: owner,
+  termsHash: zeroHash,
+  coordinator: zeroAddress,
+  keyHash: zeroHash,
+  subscriptionId: 1n,
+  callbackGasLimit: 500_000,
+  requestConfirmations: 3,
+  nativePayment: true,
+  buyerFeeBps: 200,
+  sellerFeeBps: 200,
+  minBuyerFeeUsdc: 2_500_000n
 };
-const manifest = { chainId: 31337 as const, version: 3 as const, address: contract, usdc: seller, runtimeCodeHash: zeroHash, deploymentBlock: 0n, expectedOwner: owner, expectedPolicy: policy };
+const manifest = {
+  chainId: 31337 as const,
+  version: 3 as const,
+  address: contract,
+  usdc: seller,
+  runtimeCodeHash: zeroHash,
+  deploymentBlock: 0n,
+  expectedOwner: owner,
+  expectedPolicy: policy
+};
 
 type FakeRaffle = { phase: number; lots: bigint; cursor: bigint; snapshotted: boolean };
 function snapshotOf(id: bigint, r: FakeRaffle): RaffleSnapshot {
   return {
-    id, block: { number: 1n, hash: zeroHash, timestamp: SALES_END + 1n },
+    id,
+    block: { number: 1n, hash: zeroHash, timestamp: SALES_END + 1n },
     raffle: {
-      seller, nft: "0x2222222222222222222222222222222222222222", tokenId: 1n,
-      salesEnd: SALES_END, createdAt: 1n, drawnAt: SALES_END, vrfRequestedAt: 0n, phase: r.phase, escrowed: true, snapshotted: r.snapshotted, revealed: false,
-      reserveNonce: zeroHash, reserveCommit: zeroHash, publicHash: zeroHash, lotCursor: r.cursor, snapshotTotal: r.snapshotted ? r.lots : 0n,
-      principalEscrow: 2_000_000n, feeEscrow: 40_000n, vrfRequestId: 0n, randomWord: 0n, winner: zeroAddress, packCount: 1, title: "Fixture"
+      seller,
+      nft: "0x2222222222222222222222222222222222222222",
+      tokenId: 1n,
+      salesEnd: SALES_END,
+      createdAt: 1n,
+      drawnAt: SALES_END,
+      vrfRequestedAt: 0n,
+      phase: r.phase,
+      escrowed: true,
+      snapshotted: r.snapshotted,
+      revealed: false,
+      reserveNonce: zeroHash,
+      reserveCommit: zeroHash,
+      publicHash: zeroHash,
+      lotCursor: r.cursor,
+      snapshotTotal: r.snapshotted ? r.lots : 0n,
+      principalEscrow: 2_000_000n,
+      feeEscrow: 40_000n,
+      vrfRequestId: 0n,
+      randomWord: 0n,
+      winner: zeroAddress,
+      packCount: 1,
+      title: "Fixture"
     },
-    admission: { status: "opened", reviewHash: null, record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: owner, approvedAtOpening: true } },
-    packs: [], policy, lotCount: r.lots, paused: false, owner, ethEnabled: false,
-    accounting: { grossPrincipal: 2_000_000n, buyerFees: 40_000n }, drawStartGrace: GRACE, randomnessGrace: GRACE, revealGrace: GRACE
+    admission: {
+      status: "opened",
+      reviewHash: null,
+      record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: owner, approvedAtOpening: true }
+    },
+    packs: [],
+    policy,
+    lotCount: r.lots,
+    paused: false,
+    owner,
+    ethEnabled: false,
+    accounting: { grossPrincipal: 2_000_000n, buyerFees: 40_000n },
+    drawStartGrace: GRACE,
+    randomnessGrace: GRACE,
+    revealGrace: GRACE
   };
 }
 function advance(r: FakeRaffle, action: RunnerAction) {
   if (action.kind === "close") r.phase = 2;
-  if (action.kind === "snapshot") { r.cursor += action.maxSteps; if (r.cursor >= r.lots) r.snapshotted = true; }
+  if (action.kind === "snapshot") {
+    r.cursor += action.maxSteps;
+    if (r.cursor >= r.lots) r.snapshotted = true;
+  }
   if (action.kind === "requestRandomness") r.phase = 3;
   if (action.kind === "settle") r.phase = 5;
 }
 function prepared(action: RunnerAction): PreparedAction {
-  const data = action.kind === "snapshot"
-    ? encodeFunctionData({ abi: raffleAbi, functionName: "snapshot", args: [action.id, action.maxSteps] })
-    : encodeFunctionData({ abi: raffleAbi, functionName: action.kind, args: [action.id] });
-  return { action, account: runner, chainId: 31337, to: contract, value: 0n, data, title: action.kind, amountUsdc: 0n, recipient: contract, block: { number: 1n, hash: zeroHash, timestamp: 1n }, walletRevision: 0 };
+  const data =
+    action.kind === "snapshot"
+      ? encodeFunctionData({ abi: raffleAbi, functionName: "snapshot", args: [action.id, action.maxSteps] })
+      : encodeFunctionData({ abi: raffleAbi, functionName: action.kind, args: [action.id] });
+  return {
+    action,
+    account: runner,
+    chainId: 31337,
+    to: contract,
+    value: 0n,
+    data,
+    title: action.kind,
+    amountUsdc: 0n,
+    recipient: contract,
+    block: { number: 1n, hash: zeroHash, timestamp: 1n },
+    walletRevision: 0
+  };
 }
-const fees = (maxFee: string, tip: string): Quote => ({ gasLimit: 100_000n, maxFeePerGas: parseGwei(maxFee), maxPriorityFeePerGas: parseGwei(tip) });
+const fees = (maxFee: string, tip: string): Quote => ({
+  gasLimit: 100_000n,
+  maxFeePerGas: parseGwei(maxFee),
+  maxPriorityFeePerGas: parseGwei(tip)
+});
 
 /** One transaction the runner signed. */
 type Version = { hash: Hex; action: RunnerAction; nonce: number; maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
@@ -98,9 +181,14 @@ type Delivery =
   /** The node takes the transaction into its pool, and the run is killed before the answer arrives. */
   | "killed after broadcast";
 /** A step, its nonce and its fees in gwei, as each broadcast is listed. */
-const label = (version: Version) => `${version.action.kind}:${version.nonce}:${formatGwei(version.maxFeePerGas)}:${formatGwei(version.maxPriorityFeePerGas)}`;
+const label = (version: Version) =>
+  `${version.action.kind}:${version.nonce}:${formatGwei(version.maxFeePerGas)}:${formatGwei(version.maxPriorityFeePerGas)}`;
 /** A send as the runner's record lists it. */
-const listed = (version: Version) => ({ hash: version.hash, maxFeePerGas: version.maxFeePerGas.toString(), maxPriorityFeePerGas: version.maxPriorityFeePerGas.toString() });
+const listed = (version: Version) => ({
+  hash: version.hash,
+  maxFeePerGas: version.maxFeePerGas.toString(),
+  maxPriorityFeePerGas: version.maxPriorityFeePerGas.toString()
+});
 
 /**
  * One open raffle on a chain of one or more nodes. Each node holds at most one of the runner's transactions per nonce
@@ -110,7 +198,11 @@ const listed = (version: Version) => ({ hash: version.hash, maxFeePerGas: versio
 function poolChain({ nodes = 1, onAccept }: { nodes?: number; onAccept?: (version: Version) => void } = {}) {
   const raffle: FakeRaffle = { phase: 1, lots: 2n, cursor: 0n, snapshotted: false };
   const state = {
-    latest: 0, quote: fees("2", "1"), readFrom: 0, sendTo: 0, mine: false,
+    latest: 0,
+    quote: fees("2", "1"),
+    readFrom: 0,
+    sendTo: 0,
+    mine: false,
     nodes: Array.from({ length: nodes }, () => new Map<number, Version>()),
     deliveries: [] as Delivery[]
   };
@@ -126,46 +218,90 @@ function poolChain({ nodes = 1, onAccept }: { nodes?: number; onAccept?: (versio
     if (succeeded) advance(raffle, version.action);
   }
   function deliver(version: Version): SendResult {
-    const node = state.nodes[state.sendTo], held = node.get(version.nonce);
+    const node = state.nodes[state.sendTo],
+      held = node.get(version.nonce);
     // "nonce too low" and "already known" leave the outcome unknown.
     if (version.nonce < state.latest || held?.hash === version.hash) return { kind: "unknown", hash: version.hash, error: "NonceTooLow" };
     // "replacement transaction underpriced" is a node error the runner does not recognize.
-    if (held && (version.maxFeePerGas * 10n < held.maxFeePerGas * 11n || version.maxPriorityFeePerGas * 10n < held.maxPriorityFeePerGas * 11n)) return { kind: "unknown", hash: version.hash, error: "Rpc" };
+    if (
+      held &&
+      (version.maxFeePerGas * 10n < held.maxFeePerGas * 11n || version.maxPriorityFeePerGas * 10n < held.maxPriorityFeePerGas * 11n)
+    )
+      return { kind: "unknown", hash: version.hash, error: "Rpc" };
     node.set(version.nonce, version);
     onAccept?.(version);
     if (state.mine) mineVersion(version);
     return { kind: "sent", hash: version.hash };
   }
   const chain: DrawChain = {
-    runner, contract,
-    async privilegedAddresses() { return [owner]; },
+    runner,
+    contract,
+    async privilegedAddresses() {
+      return [owner];
+    },
     scan(cursor, lowWater, open, limit, timeoutMs) {
       return scanRaffles({
-        cursor, lowWater, open, nextId: 2n, limit, timeoutMs,
-        async read(id) { return snapshotOf(id, raffle).raffle; },
+        cursor,
+        lowWater,
+        open,
+        nextId: 2n,
+        limit,
+        timeoutMs,
+        async read(id) {
+          return snapshotOf(id, raffle).raffle;
+        },
         keep: r => mayNeedRunner(r, { now: SALES_END + 1n, drawStartGrace: GRACE, revealGrace: GRACE }),
         final: finalPhase
       });
     },
-    async read(id) { return snapshotOf(id, raffle); },
-    async prepare(action) { return prepared(action); },
-    async balance() { return parseEther("1"); },
-    async nonces() { return { latest: state.latest, pending: state.latest + (state.nodes[state.readFrom].has(state.latest) ? 1 : 0) }; },
-    async quote() { return state.quote; },
-    async pendingAt(hash, nonce) { return nonce === state.latest && state.nodes[state.readFrom].get(nonce)?.hash === hash; },
+    async read(id) {
+      return snapshotOf(id, raffle);
+    },
+    async prepare(action) {
+      return prepared(action);
+    },
+    async balance() {
+      return parseEther("1");
+    },
+    async nonces() {
+      return { latest: state.latest, pending: state.latest + (state.nodes[state.readFrom].has(state.latest) ? 1 : 0) };
+    },
+    async quote() {
+      return state.quote;
+    },
+    async pendingAt(hash, nonce) {
+      return nonce === state.latest && state.nodes[state.readFrom].get(nonce)?.hash === hash;
+    },
     async sign(call, nonce, quote) {
       const serializedTransaction = await account.signTransaction({
-        type: "eip1559", chainId: 31337, to: call.to, data: call.data, value: 0n, nonce,
-        gas: quote.gasLimit, maxFeePerGas: quote.maxFeePerGas, maxPriorityFeePerGas: quote.maxPriorityFeePerGas
+        type: "eip1559",
+        chainId: 31337,
+        to: call.to,
+        data: call.data,
+        value: 0n,
+        nonce,
+        gas: quote.gasLimit,
+        maxFeePerGas: quote.maxFeePerGas,
+        maxPriorityFeePerGas: quote.maxPriorityFeePerGas
       });
       const hash = keccak256(serializedTransaction);
-      signed.set(hash, { hash, action: call.action as RunnerAction, nonce, maxFeePerGas: quote.maxFeePerGas, maxPriorityFeePerGas: quote.maxPriorityFeePerGas });
-      if (state.deliveries[0] === "killed after signing") { state.deliveries.shift(); return new Promise<never>(() => {}); }
+      signed.set(hash, {
+        hash,
+        action: call.action as RunnerAction,
+        nonce,
+        maxFeePerGas: quote.maxFeePerGas,
+        maxPriorityFeePerGas: quote.maxPriorityFeePerGas
+      });
+      if (state.deliveries[0] === "killed after signing") {
+        state.deliveries.shift();
+        return new Promise<never>(() => {});
+      }
       return { hash, serializedTransaction };
     },
     async broadcast({ hash }) {
       broadcastCalls++;
-      const version = signed.get(hash)!, delivery = state.deliveries.shift() ?? "answered";
+      const version = signed.get(hash)!,
+        delivery = state.deliveries.shift() ?? "answered";
       if (delivery === "killed before broadcast") return new Promise<never>(() => {});
       broadcasts.push(label(version));
       if (delivery === "lost in transit") return { kind: "unknown", hash, error: "Timeout" };
@@ -180,18 +316,32 @@ function poolChain({ nodes = 1, onAccept }: { nodes?: number; onAccept?: (versio
     }
   };
   // The runner before the split made one call, send, that signed and broadcast. This keeps the sequences runnable against it.
-  Object.assign(chain, { async send(call: PreparedAction, nonce: number, quote: Quote, timeoutMs: number) { return chain.broadcast(await chain.sign(call, nonce, quote), timeoutMs); } });
+  Object.assign(chain, {
+    async send(call: PreparedAction, nonce: number, quote: Quote, timeoutMs: number) {
+      return chain.broadcast(await chain.sign(call, nonce, quote), timeoutMs);
+    }
+  });
   return {
-    chain, state, raffle, broadcasts, mineVersion,
+    chain,
+    state,
+    raffle,
+    broadcasts,
+    mineVersion,
     /** Every transaction signed so far, in signing order. */
     versions: () => [...signed.values()],
     broadcastCalls: () => broadcastCalls,
     /** What each node holds at nonce 0. */
-    held: () => state.nodes.map(node => { const version = node.get(0); return version ? label(version) : null; })
+    held: () =>
+      state.nodes.map(node => {
+        const version = node.get(0);
+        return version ? label(version) : null;
+      })
   };
 }
 
-function request() { return new Request("https://labx.example/api/cron/draw", { headers: { Authorization: `Bearer ${secret}` } }); }
+function request() {
+  return new Request("https://labx.example/api/cron/draw", { headers: { Authorization: `Bearer ${secret}` } });
+}
 async function run(chain: DrawChain, store: Store, start: number): Promise<RunReport> {
   return (await createDrawCronHandler({ store: () => store, chain: async () => chain, now: () => start })(request())).json();
 }
@@ -212,11 +362,15 @@ beforeEach(() => {
   vi.stubEnv("LABX_KEEPER_PRIVATE_KEY", runnerKey);
   vi.spyOn(console, "info").mockImplementation(() => {});
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe("draw runner replacement of its own transactions (state-machines.md issue 2)", () => {
   it("replaces the transaction the node holds when its replacement was lost in transit, at unchanged fees", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, versions } = poolChain();
+    const store = new MemoryStore(),
+      { chain, state, broadcasts, versions } = poolChain();
     expect(await run(chain, store, at(0))).toMatchObject({ ...waiting, sends: 1 });
     state.quote = fees("20", "1");
     state.deliveries.push("lost in transit");
@@ -234,9 +388,14 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
   });
 
   it("guard: replaces each of three replacements the node took without answering, bumping from the last one", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, held } = poolChain();
+    const store = new MemoryStore(),
+      { chain, state, broadcasts, held } = poolChain();
     await run(chain, store, at(0));
-    for (const [k, maxFee] of [[1, "20"], [2, "25"], [3, "30"]] as const) {
+    for (const [k, maxFee] of [
+      [1, "20"],
+      [2, "25"],
+      [3, "30"]
+    ] as const) {
       state.quote = fees(maxFee, "1");
       state.deliveries.push("answer lost");
       expect(await run(chain, store, at(k))).toMatchObject({ ...waiting, sends: 1 });
@@ -246,12 +405,19 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
     state.mine = true;
     expect(await run(chain, store, at(4))).toMatchObject({ ok: true, status: "complete", sends: 3 });
     expect(broadcasts).toEqual([
-      "close:0:2:1", "close:0:20:1.1", "close:0:25:1.21", "close:0:30:1.331", "close:0:35:1.4641", "snapshot:1:35:1", "requestRandomness:2:35:1"
+      "close:0:2:1",
+      "close:0:20:1.1",
+      "close:0:25:1.21",
+      "close:0:30:1.331",
+      "close:0:35:1.4641",
+      "snapshot:1:35:1",
+      "requestRandomness:2:35:1"
     ]);
   });
 
   it("replaces three unanswered replacements that two nodes took, whichever node it reads", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, held } = poolChain({ nodes: 2 });
+    const store = new MemoryStore(),
+      { chain, state, broadcasts, held } = poolChain({ nodes: 2 });
     await run(chain, store, at(0));
     // The first replacement goes to the second node, which takes it without answering. Reads still come from the first.
     state.quote = fees("20", "1");
@@ -274,15 +440,27 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
     state.mine = true;
     expect(await run(chain, store, at(4))).toMatchObject({ ok: true, status: "complete", sends: 3 });
     expect(broadcasts).toEqual([
-      "close:0:2:1", "close:0:20:1.1", "close:0:25:1.21", "close:0:30:1.331", "close:0:30:1.331", "snapshot:1:30:1", "requestRandomness:2:30:1"
+      "close:0:2:1",
+      "close:0:20:1.1",
+      "close:0:25:1.21",
+      "close:0:30:1.331",
+      "close:0:30:1.331",
+      "snapshot:1:30:1",
+      "requestRandomness:2:30:1"
     ]);
   });
 
   it("replaces four unanswered replacements that three nodes took, whichever node it reads", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, held } = poolChain({ nodes: 3 });
+    const store = new MemoryStore(),
+      { chain, state, broadcasts, held } = poolChain({ nodes: 3 });
     await run(chain, store, at(0));
     // Each replacement goes to another node, which takes it without answering, and the next run reads yet another.
-    for (const [k, maxFee, readFrom, sendTo] of [[1, "20", 0, 1], [2, "25", 1, 2], [3, "30", 0, 0], [4, "35", 2, 1]] as const) {
+    for (const [k, maxFee, readFrom, sendTo] of [
+      [1, "20", 0, 1],
+      [2, "25", 1, 2],
+      [3, "30", 0, 0],
+      [4, "35", 2, 1]
+    ] as const) {
       state.quote = fees(maxFee, "1");
       state.readFrom = readFrom;
       state.sendTo = sendTo;
@@ -295,12 +473,20 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
     state.mine = true;
     expect(await run(chain, store, at(5))).toMatchObject({ ok: true, status: "complete", sends: 3 });
     expect(broadcasts).toEqual([
-      "close:0:2:1", "close:0:20:1.1", "close:0:25:1.21", "close:0:30:1.331", "close:0:35:1.4641", "close:0:40:1.61051", "snapshot:1:40:1", "requestRandomness:2:40:1"
+      "close:0:2:1",
+      "close:0:20:1.1",
+      "close:0:25:1.21",
+      "close:0:30:1.331",
+      "close:0:35:1.4641",
+      "close:0:40:1.61051",
+      "snapshot:1:40:1",
+      "requestRandomness:2:40:1"
     ]);
   });
 
   it("replaces the transaction it holds when fees fall after a lost replacement, then outbids every version once they rise", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, held } = poolChain();
+    const store = new MemoryStore(),
+      { chain, state, broadcasts, held } = poolChain();
     await run(chain, store, at(0));
     state.quote = fees("20", "1");
     state.deliveries.push("lost in transit");
@@ -315,20 +501,35 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
     state.quote = fees("25", "1");
     state.mine = true;
     expect(await run(chain, store, at(4))).toMatchObject({ ok: true, status: "complete", sends: 3 });
-    expect(broadcasts).toEqual(["close:0:2:1", "close:0:20:1.1", "close:0:10:1.1", "close:0:25:1.21", "snapshot:1:25:1", "requestRandomness:2:25:1"]);
+    expect(broadcasts).toEqual([
+      "close:0:2:1",
+      "close:0:20:1.1",
+      "close:0:10:1.1",
+      "close:0:25:1.21",
+      "snapshot:1:25:1",
+      "requestRandomness:2:25:1"
+    ]);
   });
 
   it.each([
     ["was refused", "refused", ["close:0:30:1", "close:0:48:1.1", "close:0:49:1.1", "snapshot:1:49:1", "requestRandomness:2:49:1"]],
-    ["was stored but never broadcast", "killed before broadcast", ["close:0:30:1", "close:0:49:1.1", "snapshot:1:49:1", "requestRandomness:2:49:1"]]
+    [
+      "was stored but never broadcast",
+      "killed before broadcast",
+      ["close:0:30:1", "close:0:49:1.1", "snapshot:1:49:1", "requestRandomness:2:49:1"]
+    ]
   ] as const)("replaces the transaction the node holds under the fee cap when a 48 gwei replacement %s", async (_, delivery, expected) => {
-    const store = new MemoryStore(), { chain, state, broadcasts, broadcastCalls } = poolChain();
+    const store = new MemoryStore(),
+      { chain, state, broadcasts, broadcastCalls } = poolChain();
     state.quote = fees("30", "1");
     await run(chain, store, at(0));
     state.quote = fees("48", "1");
     state.deliveries.push(delivery);
     if (delivery === "refused") expect(await run(chain, store, at(1))).toMatchObject({ ok: false, status: "send-failed", sends: 0 });
-    else { void run(chain, store, at(1)); await vi.waitFor(() => expect(broadcastCalls()).toBe(2)); }
+    else {
+      void run(chain, store, at(1));
+      await vi.waitFor(() => expect(broadcastCalls()).toBe(2));
+    }
     // Outbidding the 48 gwei send would take 52.8 gwei, over the cap, and no node holds it.
     state.quote = fees("49", "1");
     state.mine = true;
@@ -337,7 +538,8 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
   });
 
   it("replaces the transaction the node holds under the fee cap when an earlier 48 gwei send at its nonce was lost in transit", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts } = poolChain();
+    const store = new MemoryStore(),
+      { chain, state, broadcasts } = poolChain();
     state.quote = fees("48", "1");
     state.deliveries.push("lost in transit");
     expect(await run(chain, store, at(0))).toMatchObject({ ...waiting, sends: 1 });
@@ -351,7 +553,8 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
   });
 
   it("still outbids a send the node does not hold when that fits under the fee cap", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts } = poolChain();
+    const store = new MemoryStore(),
+      { chain, state, broadcasts } = poolChain();
     state.quote = fees("30", "1");
     await run(chain, store, at(0));
     state.quote = fees("40", "1");
@@ -366,7 +569,8 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
 
 describe("draw runner record written before the broadcast (state-machines.md known limit 3)", () => {
   it("guard: sends a replacement in the next run when the run that signed it was killed before storing it", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, versions } = poolChain();
+    const store = new MemoryStore(),
+      { chain, state, broadcasts, versions } = poolChain();
     await run(chain, store, at(0));
     state.quote = fees("20", "1");
     state.deliveries.push("killed after signing");
@@ -379,7 +583,8 @@ describe("draw runner record written before the broadcast (state-machines.md kno
   });
 
   it("guard: sends at unchanged fees a replacement that was stored but never broadcast before its run was killed", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, broadcastCalls } = poolChain();
+    const store = new MemoryStore(),
+      { chain, state, broadcasts, broadcastCalls } = poolChain();
     await run(chain, store, at(0));
     state.quote = fees("20", "1");
     state.deliveries.push("killed before broadcast");
@@ -392,7 +597,8 @@ describe("draw runner record written before the broadcast (state-machines.md kno
   });
 
   it("replaces a transaction whose run was killed after the node took it, because it was stored first", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, held } = poolChain();
+    const store = new MemoryStore(),
+      { chain, state, broadcasts, held } = poolChain();
     state.deliveries.push("killed after broadcast");
     void run(chain, store, at(0));
     await vi.waitFor(() => expect(held()).toEqual(["close:0:2:1"]));
@@ -407,8 +613,14 @@ describe("draw runner record written before the broadcast (state-machines.md kno
     let failing = true;
     const store: Store = {
       get: key => memory.get(key),
-      async set(key, value) { if (failing && isRecordKey(key)) throw new Error("store unavailable"); return memory.set(key, value); },
-      async setIfAbsent(entries) { if (failing && Object.keys(entries).some(isRecordKey)) throw new Error("store unavailable"); return memory.setIfAbsent(entries); }
+      async set(key, value) {
+        if (failing && isRecordKey(key)) throw new Error("store unavailable");
+        return memory.set(key, value);
+      },
+      async setIfAbsent(entries) {
+        if (failing && Object.keys(entries).some(isRecordKey)) throw new Error("store unavailable");
+        return memory.setIfAbsent(entries);
+      }
     };
     const { chain, state, broadcasts, held } = poolChain();
     const refused = await run(chain, store, at(0));
@@ -426,7 +638,10 @@ describe("draw runner record written before the broadcast (state-machines.md kno
     const memory = new MemoryStore();
     let failing = false;
     const store: Store = {
-      async get(key) { if (failing && isRecordKey(key)) throw new Error("store unavailable"); return memory.get(key); },
+      async get(key) {
+        if (failing && isRecordKey(key)) throw new Error("store unavailable");
+        return memory.get(key);
+      },
       set: (key, value) => memory.set(key, value),
       setIfAbsent: entries => memory.setIfAbsent(entries)
     };
@@ -456,17 +671,26 @@ describe("draw runner record written before the broadcast (state-machines.md kno
     ["its read of the second slot", false],
     ["its second read of a slot that another write took after its first", true]
   ] as const)("broadcasts nothing when %s fails, and replaces the close once it can", async (_, raced) => {
-    const memory = new MemoryStore(), second = slotKey(0, 2);
+    const memory = new MemoryStore(),
+      second = slotKey(0, 2);
     let failing = false;
     const store: Store = {
       async get(key) {
-        if (failing && key === second && (!raced || await memory.get(key) !== null)) throw new Error("store unavailable");
+        if (failing && key === second && (!raced || (await memory.get(key)) !== null)) throw new Error("store unavailable");
         return memory.get(key);
       },
       set: (key, value) => memory.set(key, value),
       async setIfAbsent(entries) {
         // An overlapping write takes the second slot after the run read it empty.
-        if (failing && raced && second in entries) await memory.set(second, JSON.stringify({ hash: pad("0xbb", { size: 32 }), maxFeePerGas: parseGwei("3").toString(), maxPriorityFeePerGas: parseGwei("1").toString() }));
+        if (failing && raced && second in entries)
+          await memory.set(
+            second,
+            JSON.stringify({
+              hash: pad("0xbb", { size: 32 }),
+              maxFeePerGas: parseGwei("3").toString(),
+              maxPriorityFeePerGas: parseGwei("1").toString()
+            })
+          );
         return memory.setIfAbsent(entries);
       }
     };
@@ -487,20 +711,32 @@ describe("draw runner record written before the broadcast (state-machines.md kno
 
 describe("draw runner record when a record write that timed out commits later (XR-1)", () => {
   /** The runner's send record, whatever its keys: everything it writes except its lease, cursor and low-water mark. */
-  const recordKey = (key: string) => !key.startsWith("draw-runner:lease:") && key !== "draw-runner:cursor" && key !== "draw-runner:low-water";
+  const recordKey = (key: string) =>
+    !key.startsWith("draw-runner:lease:") && key !== "draw-runner:cursor" && key !== "draw-runner:low-water";
   /**
    * A store that loses its answer to one write of the send record: the write reports failure, as when the store client
    * gives up waiting, and the store applies it later, at commit() or right before the next record write. A delayed
    * setIfAbsent writes only when none of its keys exist at that point, as the database decides when the statement runs.
    */
   function delayedCommitStore() {
-    const memory = new MemoryStore(), delayed: (() => Promise<unknown>)[] = [];
-    let delayNext = false, commitBeforeNext = false;
-    const commit = async () => { for (const write of delayed.splice(0)) await write(); };
+    const memory = new MemoryStore(),
+      delayed: (() => Promise<unknown>)[] = [];
+    let delayNext = false,
+      commitBeforeNext = false;
+    const commit = async () => {
+      for (const write of delayed.splice(0)) await write();
+    };
     async function write<T>(keys: string[], apply: () => Promise<T>): Promise<T> {
       if (keys.some(recordKey)) {
-        if (delayNext) { delayNext = false; delayed.push(apply); throw new Error("Store request failed."); }
-        if (commitBeforeNext) { commitBeforeNext = false; await commit(); }
+        if (delayNext) {
+          delayNext = false;
+          delayed.push(apply);
+          throw new Error("Store request failed.");
+        }
+        if (commitBeforeNext) {
+          commitBeforeNext = false;
+          await commit();
+        }
       }
       return apply();
     }
@@ -509,14 +745,30 @@ describe("draw runner record when a record write that timed out commits later (X
       set: (key, value) => write([key], () => memory.set(key, value)),
       setIfAbsent: entries => write(Object.keys(entries), () => memory.setIfAbsent(entries))
     };
-    return { store, commit, delayNextWrite: () => { delayNext = true; }, commitBeforeNextWrite: () => { commitBeforeNext = true; } };
+    return {
+      store,
+      commit,
+      delayNextWrite: () => {
+        delayNext = true;
+      },
+      commitBeforeNextWrite: () => {
+        commitBeforeNext = true;
+      }
+    };
   }
 
   it.each([
-    ["replaces the close the node holds when the delayed record of a close that was never broadcast commits after the next run's record", false],
-    ["guard: replaces the close the node holds when the delayed record of a close that was never broadcast commits just before the next run's record", true]
+    [
+      "replaces the close the node holds when the delayed record of a close that was never broadcast commits after the next run's record",
+      false
+    ],
+    [
+      "guard: replaces the close the node holds when the delayed record of a close that was never broadcast commits just before the next run's record",
+      true
+    ]
   ] as const)("%s", async (_, beforeNextRecord) => {
-    const { store, commit, delayNextWrite, commitBeforeNextWrite } = delayedCommitStore(), { chain, state, broadcasts, held } = poolChain();
+    const { store, commit, delayNextWrite, commitBeforeNextWrite } = delayedCommitStore(),
+      { chain, state, broadcasts, held } = poolChain();
     // The first run signs a 2 gwei close. Its record write reports failure, so the close is never broadcast.
     delayNextWrite();
     const refused = await run(chain, store, at(0));
@@ -554,7 +806,8 @@ describe("draw runner stored record of its sends", () => {
     const { chain, state, broadcasts, versions } = poolChain();
     await run(chain, new MemoryStore(), at(0));
     // The next run reads a store that holds only this record, so the close the node holds is listed nowhere else.
-    const store = new MemoryStore(), key = slot === 0 ? LAST_SEND_KEY : slotKey(0, slot);
+    const store = new MemoryStore(),
+      key = slot === 0 ? LAST_SEND_KEY : slotKey(0, slot);
     const value = written(versions()[0]);
     const raw = typeof value === "string" ? value : JSON.stringify(value);
     await store.set(key, raw);
@@ -569,7 +822,8 @@ describe("draw runner stored record of its sends", () => {
     await run(chain, new MemoryStore(), at(0));
     const [close] = versions();
     // The record as the runner wrote it before each send had a slot, alone in the store.
-    const store = new MemoryStore(), earlier = JSON.stringify({ runner, nonce: 0, ...listed(close) });
+    const store = new MemoryStore(),
+      earlier = JSON.stringify({ runner, nonce: 0, ...listed(close) });
     await store.set(LAST_SEND_KEY, earlier);
     state.quote = fees("20", "1");
     state.deliveries.push("answer lost");
@@ -580,7 +834,8 @@ describe("draw runner stored record of its sends", () => {
   });
 
   it("records 16 sends for a nonce, then sends there only a transaction it recorded, and reports record-full", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, versions } = poolChain();
+    const store = new MemoryStore(),
+      { chain, state, broadcasts, versions } = poolChain();
     for (let k = 0; k < 16; k++) {
       state.quote = fees(String(2 + k), "1");
       state.deliveries.push("lost in transit");
@@ -591,7 +846,8 @@ describe("draw runner stored record of its sends", () => {
     // A 17th close would need a 17th slot. Nothing is trimmed, so it is not sent, in this run or a later one.
     state.quote = fees("18", "1");
     state.mine = true;
-    for (const k of [16, 17]) expect(await run(chain, store, at(k))).toEqual({ ok: false, status: "record-full", runner, sends: 0, items: [], nextCursor: "1" });
+    for (const k of [16, 17])
+      expect(await run(chain, store, at(k))).toEqual({ ok: false, status: "record-full", runner, sends: 0, items: [], nextCursor: "1" });
     expect(broadcasts).toHaveLength(16);
     expect(await recorded(store)).toEqual(versions().slice(0, 16).map(listed));
     // At 17 gwei the close is the one recorded last, so it is sent again unchanged.
@@ -601,7 +857,8 @@ describe("draw runner stored record of its sends", () => {
   });
 
   it("keeps the send the node holds in a full record, sends no 17th transaction at its nonce, and goes on once it is mined", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, versions, held, mineVersion } = poolChain();
+    const store = new MemoryStore(),
+      { chain, state, broadcasts, versions, held, mineVersion } = poolChain();
     expect(await run(chain, store, at(0))).toMatchObject({ ...waiting, sends: 1 });
     // The node holds the 2 gwei close. Each replacement is lost in transit while the suggested fee falls from 40 gwei.
     for (let k = 1; k < 16; k++) {
@@ -632,18 +889,29 @@ type Status = "0x1" | "0x0";
  */
 function receiptNode() {
   const FIRST = 16n;
-  const nonces = new Map<Hex, number>(), pool = new Map<number, Hex>(), mined = new Map<Hex, { block: bigint; status: Status }>();
+  const nonces = new Map<Hex, number>(),
+    pool = new Map<number, Hex>(),
+    mined = new Map<Hex, { block: bigint; status: Status }>();
   const blocks: Hex[][] = [[]];
   let builder: { hash: Hex; status: Status } | null = null;
   const head = () => FIRST + BigInt(blocks.length - 1);
   const node = {
     onMined: undefined as ((hash: Hex, status: Status) => void) | undefined,
     /** The pool now holds `hash` at `nonce`, in place of anything it held there. */
-    hold(hash: Hex, nonce: number) { nonces.set(hash, nonce); pool.set(nonce, hash); },
+    hold(hash: Hex, nonce: number) {
+      nonces.set(hash, nonce);
+      pool.set(nonce, hash);
+    },
     /** A builder holds `hash`, which the pool held before, and mines it with `status`. */
-    builderMines(hash: Hex, status: Status) { builder = { hash, status }; },
+    builderMines(hash: Hex, status: Status) {
+      builder = { hash, status };
+    },
     status: (hash: Hex) => mined.get(hash)?.status ?? null,
-    client: createPublicClient({ transport: http("http://127.0.0.1:1/rpc", { fetchFn: fetchFn as typeof fetch, retryCount: 0, timeout: 60_000 }), pollingInterval: 10, cacheTime: 0 })
+    client: createPublicClient({
+      transport: http("http://127.0.0.1:1/rpc", { fetchFn: fetchFn as typeof fetch, retryCount: 0, timeout: 60_000 }),
+      pollingInterval: 10,
+      cacheTime: 0
+    })
   };
   function mine(hash: Hex, status: Status) {
     blocks.push([hash]);
@@ -654,48 +922,103 @@ function receiptNode() {
   function transaction(hash: Hex) {
     const at = mined.get(hash);
     return {
-      hash, from: runner.toLowerCase(), to: contract, nonce: toHex(nonces.get(hash)!), input: "0x", value: "0x0", gas: toHex(100_000n), type: "0x2", chainId: "0x7a69",
-      maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x1", accessList: [], r: "0x1", s: "0x1", yParity: "0x0", v: "0x0",
-      blockHash: at ? pad(toHex(at.block), { size: 32 }) : null, blockNumber: at ? toHex(at.block) : null, transactionIndex: at ? "0x0" : null
+      hash,
+      from: runner.toLowerCase(),
+      to: contract,
+      nonce: toHex(nonces.get(hash)!),
+      input: "0x",
+      value: "0x0",
+      gas: toHex(100_000n),
+      type: "0x2",
+      chainId: "0x7a69",
+      maxFeePerGas: "0x1",
+      maxPriorityFeePerGas: "0x1",
+      accessList: [],
+      r: "0x1",
+      s: "0x1",
+      yParity: "0x0",
+      v: "0x0",
+      blockHash: at ? pad(toHex(at.block), { size: 32 }) : null,
+      blockNumber: at ? toHex(at.block) : null,
+      transactionIndex: at ? "0x0" : null
     };
   }
   function answer(method: string, params: unknown[]): unknown {
     if (method === "eth_blockNumber") return toHex(head());
     if (method === "eth_getBlockByNumber") {
-      const number = BigInt(params[0] as Hex), hashes = blocks[Number(number - FIRST)];
-      return hashes ? { number: toHex(number), hash: pad(toHex(number), { size: 32 }), parentHash: pad(toHex(number - 1n), { size: 32 }), timestamp: toHex(number * 12n), transactions: params[1] ? hashes.map(transaction) : hashes } : null;
+      const number = BigInt(params[0] as Hex),
+        hashes = blocks[Number(number - FIRST)];
+      return hashes
+        ? {
+            number: toHex(number),
+            hash: pad(toHex(number), { size: 32 }),
+            parentHash: pad(toHex(number - 1n), { size: 32 }),
+            timestamp: toHex(number * 12n),
+            transactions: params[1] ? hashes.map(transaction) : hashes
+          }
+        : null;
     }
     if (method === "eth_getTransactionByHash") {
-      const hash = params[0] as Hex, nonce = nonces.get(hash);
-      if (nonce === undefined || pool.get(nonce) !== hash && !mined.has(hash)) return null;
+      const hash = params[0] as Hex,
+        nonce = nonces.get(hash);
+      if (nonce === undefined || (pool.get(nonce) !== hash && !mined.has(hash))) return null;
       const result = transaction(hash);
-      if (builder && pool.get(nonce) === hash && builder.hash !== hash && nonces.get(builder.hash) === nonce) { const held = builder; builder = null; mine(held.hash, held.status); }
+      if (builder && pool.get(nonce) === hash && builder.hash !== hash && nonces.get(builder.hash) === nonce) {
+        const held = builder;
+        builder = null;
+        mine(held.hash, held.status);
+      }
       return result;
     }
     if (method === "eth_getTransactionReceipt") {
-      const hash = params[0] as Hex, at = mined.get(hash);
-      return at ? {
-        transactionHash: hash, transactionIndex: "0x0", blockHash: pad(toHex(at.block), { size: 32 }), blockNumber: toHex(at.block), from: runner.toLowerCase(), to: contract,
-        cumulativeGasUsed: "0x5208", gasUsed: "0x5208", effectiveGasPrice: "0x1", contractAddress: null, logs: [], logsBloom: `0x${"0".repeat(512)}`, status: at.status, type: "0x2"
-      } : null;
+      const hash = params[0] as Hex,
+        at = mined.get(hash);
+      return at
+        ? {
+            transactionHash: hash,
+            transactionIndex: "0x0",
+            blockHash: pad(toHex(at.block), { size: 32 }),
+            blockNumber: toHex(at.block),
+            from: runner.toLowerCase(),
+            to: contract,
+            cumulativeGasUsed: "0x5208",
+            gasUsed: "0x5208",
+            effectiveGasPrice: "0x1",
+            contractAddress: null,
+            logs: [],
+            logsBloom: `0x${"0".repeat(512)}`,
+            status: at.status,
+            type: "0x2"
+          }
+        : null;
     }
     throw new Error(`Unexpected ${method}.`);
   }
   async function fetchFn(_: unknown, init?: RequestInit) {
     const body = JSON.parse(String(init?.body)) as { id: number; method: string; params?: unknown[] };
-    return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: answer(body.method, body.params ?? []) }), { headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: answer(body.method, body.params ?? []) }), {
+      headers: { "Content-Type": "application/json" }
+    });
   }
   return node;
 }
 
 describe("draw runner receipt for a send replaced at its nonce (AA-34)", () => {
-  it.each([["succeeded", "0x1"], ["reverted", "0x0"]] as const)("does not report the %s receipt of the runner's earlier transaction at that nonce as its own", async (earlier, status) => {
-    const node = receiptNode(), chain = createDrawChain({ client: node.client, manifest, account });
-    const a = pad("0xaa", { size: 32 }), b = pad("0xbb", { size: 32 });
+  it.each([
+    ["succeeded", "0x1"],
+    ["reverted", "0x0"]
+  ] as const)("does not report the %s receipt of the runner's earlier transaction at that nonce as its own", async (earlier, status) => {
+    const node = receiptNode(),
+      chain = createDrawChain({ client: node.client, manifest, account });
+    const a = pad("0xaa", { size: 32 }),
+      b = pad("0xbb", { size: 32 });
     node.hold(a, 5);
     node.hold(b, 5);
     node.builderMines(a, status);
-    const outcome = await chain.wait(b, 2_000).then(value => value, error => errorCategory(error));
+    const outcome = await chain.wait(b, 2_000).then(
+      value => value,
+      error => errorCategory(error)
+    );
     // Control: a builder mined the earlier transaction at nonce 5, and its own wait reports it. The later one never was.
     expect(node.status(a)).toBe(status);
     expect(node.status(b)).toBeNull();
@@ -704,8 +1027,11 @@ describe("draw runner receipt for a send replaced at its nonce (AA-34)", () => {
   });
 
   it("records the snapshot it sent as unknown, not with the receipt of the stale close a builder mined at its nonce", async () => {
-    const store = new MemoryStore(), node = receiptNode();
-    const { chain, state, raffle, broadcasts, versions, mineVersion } = poolChain({ onAccept: version => node.hold(version.hash, version.nonce) });
+    const store = new MemoryStore(),
+      node = receiptNode();
+    const { chain, state, raffle, broadcasts, versions, mineVersion } = poolChain({
+      onAccept: version => node.hold(version.hash, version.nonce)
+    });
     // The receipt comes from the real DrawChain.wait, which reads the fake node that mirrors the fake chain's pool.
     chain.wait = createDrawChain({ client: node.client, manifest, account }).wait;
     node.onMined = (hash, status) => mineVersion(versions().find(version => version.hash === hash)!, status === "0x1");
@@ -734,31 +1060,54 @@ describe("draw runner status when the end-of-run cursor write fails (AA-33)", ()
     const memory = new MemoryStore();
     const store: Store = {
       get: name => memory.get(name),
-      set: (name, value) => name !== key ? memory.set(name, value) : failure === "rejects" ? Promise.reject(new Error("store unavailable")) : new Promise<never>(() => {}),
+      set: (name, value) =>
+        name !== key
+          ? memory.set(name, value)
+          : failure === "rejects"
+            ? Promise.reject(new Error("store unavailable"))
+            : new Promise<never>(() => {}),
       setIfAbsent: entries => memory.setIfAbsent(entries)
     };
     return { store, memory };
   }
-  const writes = [["cursor", "draw-runner:cursor"], ["low-water mark", "draw-runner:low-water"]] as const;
+  const writes = [
+    ["cursor", "draw-runner:cursor"],
+    ["low-water mark", "draw-runner:low-water"]
+  ] as const;
 
   it.each(writes)("keeps fee-cap when the %s write fails", async (_, key) => {
-    const { store } = failingStore(key, "rejects"), { chain, state, broadcasts } = poolChain();
+    const { store } = failingStore(key, "rejects"),
+      { chain, state, broadcasts } = poolChain();
     state.quote = fees("60", "1");
     expect(await run(chain, store, at(0))).toMatchObject({ ok: false, status: "fee-cap", sends: 0, items: [], nextCursor: "1" });
     expect(broadcasts).toEqual([]);
   });
 
   it.each(writes)("keeps pending-transaction when the %s write fails", async (_, key) => {
-    const { store } = failingStore(key, "rejects"), { chain, state, broadcasts } = poolChain();
+    const { store } = failingStore(key, "rejects"),
+      { chain, state, broadcasts } = poolChain();
     // A transaction the runner never recorded, such as an operator's cancellation, holds its nonce.
-    state.nodes[0].set(0, { hash: pad("0xca", { size: 32 }), action: { kind: "close", id: 1n }, nonce: 0, maxFeePerGas: parseGwei("3"), maxPriorityFeePerGas: parseGwei("1") });
+    state.nodes[0].set(0, {
+      hash: pad("0xca", { size: 32 }),
+      action: { kind: "close", id: 1n },
+      nonce: 0,
+      maxFeePerGas: parseGwei("3"),
+      maxPriorityFeePerGas: parseGwei("1")
+    });
     state.quote = fees("20", "1");
-    expect(await run(chain, store, at(0))).toMatchObject({ ok: false, status: "pending-transaction", sends: 0, items: [], nextCursor: "1" });
+    expect(await run(chain, store, at(0))).toMatchObject({
+      ok: false,
+      status: "pending-transaction",
+      sends: 0,
+      items: [],
+      nextCursor: "1"
+    });
     expect(broadcasts).toEqual([]);
   });
 
   it("keeps send-failed when the cursor write fails", async () => {
-    const { store } = failingStore("draw-runner:cursor", "rejects"), { chain, state } = poolChain();
+    const { store } = failingStore("draw-runner:cursor", "rejects"),
+      { chain, state } = poolChain();
     state.deliveries.push("refused");
     const body = await run(chain, store, at(0));
     expect(body).toMatchObject({ ok: false, status: "send-failed", sends: 0, nextCursor: "2" });
@@ -766,13 +1115,15 @@ describe("draw runner status when the end-of-run cursor write fails (AA-33)", ()
   });
 
   it("keeps fee-cap when the cursor write does not return within its bound", async () => {
-    const { store } = failingStore("draw-runner:cursor", "hangs"), { chain, state } = poolChain();
+    const { store } = failingStore("draw-runner:cursor", "hangs"),
+      { chain, state } = poolChain();
     state.quote = fees("60", "1");
     expect(await run(chain, store, at(0))).toMatchObject({ ok: false, status: "fee-cap", sends: 0, items: [], nextCursor: "1" });
   });
 
   it("guard: reports interrupted when a run that finished healthy cannot write its cursor", async () => {
-    const { store, memory } = failingStore("draw-runner:cursor", "rejects"), { chain, state } = poolChain();
+    const { store, memory } = failingStore("draw-runner:cursor", "rejects"),
+      { chain, state } = poolChain();
     state.mine = true;
     expect(await run(chain, store, at(0))).toMatchObject({ ok: false, status: "interrupted", sends: 3, nextCursor: "1" });
     expect(await memory.get("draw-runner:cursor")).toBeNull();

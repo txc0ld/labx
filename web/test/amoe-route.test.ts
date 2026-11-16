@@ -3,7 +3,7 @@ import { POST as challenge } from "../app/api/amoe/challenge/route";
 import { POST as claim } from "../app/api/amoe/claim/route";
 
 describe("retired free-entry issuance", () => {
-  it.each([challenge, claim])("rejects requests without issuing a challenge or voucher", async (route) => {
+  it.each([challenge, claim])("rejects requests without issuing a challenge or voucher", async route => {
     const response = await route();
     expect(response.status).toBe(410);
     const body = await response.json();

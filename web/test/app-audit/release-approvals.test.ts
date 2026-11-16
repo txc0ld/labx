@@ -31,11 +31,22 @@ const BUYER: Address = "0x1111111111111111111111111111111111111111";
 const USDC: Address = "0x2222222222222222222222222222222222222222";
 const RAFFLE: Address = "0x3333333333333333333333333333333333333333";
 const CODE_HASH: Hex = `0x${"ab".repeat(32)}`;
-const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, address: RAFFLE, usdc: USDC, runtimeCodeHash: CODE_HASH, deploymentBlock: 1n, version: 3 };
+const manifest: DeploymentManifest = {
+  ...fixtureTrust,
+  chainId: 31337,
+  address: RAFFLE,
+  usdc: USDC,
+  runtimeCodeHash: CODE_HASH,
+  deploymentBlock: 1n,
+  version: 3
+};
 const hashOf = (index: number): Hex => `0x${index.toString(16).padStart(64, "0")}`;
 const checkpointKey = (hash: Hex) => `labx:outcome:v1:31337:${RAFFLE.toLowerCase()}:${CODE_HASH}:${BUYER.toLowerCase()}:${hash}`;
 const approval = { to: USDC, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [RAFFLE, 12_500_000n] }) };
-const purchase = { to: RAFFLE, data: encodeFunctionData({ abi: raffleAbi, functionName: "buyPack", args: [1n, 0, 1, PUBLISHED_TERMS_HASH] }) };
+const purchase = {
+  to: RAFFLE,
+  data: encodeFunctionData({ abi: raffleAbi, functionName: "buyPack", args: [1n, 0, 1, PUBLISHED_TERMS_HASH] })
+};
 
 /**
  * A buyer's browser whose storage holds the checkpoints of an approval at nonce 0, purchases at nonces 1 to `purchases`, and
@@ -44,17 +55,40 @@ const purchase = { to: RAFFLE, data: encodeFunctionData({ abi: raffleAbi, functi
 function savedReceipts(purchases: number) {
   const calls = [approval, ...Array.from({ length: purchases }, () => purchase), approval];
   const map = new Map<string, string>(calls.map((_call, nonce) => [checkpointKey(hashOf(nonce + 1)), hashOf(nonce + 1)]));
-  const storage: OutcomeStorage = { get length() { return map.size; }, key: index => [...map.keys()][index] ?? null, getItem: key => map.get(key) ?? null, setItem: (key, value) => { map.set(key, value); }, removeItem: key => { map.delete(key); } };
+  const storage: OutcomeStorage = {
+    get length() {
+      return map.size;
+    },
+    key: index => [...map.keys()][index] ?? null,
+    getItem: key => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: key => {
+      map.delete(key);
+    }
+  };
   const receipt = (hash: Hex): CanonicalReceipt => {
     const nonce = Number(BigInt(hash)) - 1;
     return { hash, account: BUYER, chainId: 31337, ...calls[nonce], value: 0n, nonce, blockNumber: 40n + BigInt(nonce), status: "success" };
   };
   const service = {
-    manifest, captureOutcomeLineage: () => null,
-    retainOutcome: async (input: Parameters<RaffleService["retainOutcome"]>[0]) => { input.retain({ priorHash: null }); },
-    acknowledgeOutcome: async (input: Parameters<RaffleService["acknowledgeOutcome"]>[0]) => { input.acknowledge(); },
+    manifest,
+    captureOutcomeLineage: () => null,
+    retainOutcome: async (input: Parameters<RaffleService["retainOutcome"]>[0]) => {
+      input.retain({ priorHash: null });
+    },
+    acknowledgeOutcome: async (input: Parameters<RaffleService["acknowledgeOutcome"]>[0]) => {
+      input.acknowledge();
+    },
     pending: async (): ReturnType<RaffleService["pending"]> => null,
-    inspectOutcome: async ({ hash }: { hash: Hex }): Promise<OutcomeInspection> => ({ kind: "confirmed", hash, blockNumber: receipt(hash).blockNumber, replacedHash: null, receipt: receipt(hash) })
+    inspectOutcome: async ({ hash }: { hash: Hex }): Promise<OutcomeInspection> => ({
+      kind: "confirmed",
+      hash,
+      blockNumber: receipt(hash).blockNumber,
+      replacedHash: null,
+      receipt: receipt(hash)
+    })
   };
   return { map, owner: createTransactionOutcomes(service as never, () => storage) };
 }

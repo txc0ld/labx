@@ -35,7 +35,9 @@ vi.mock("@reown/appkit", async importOriginal => {
         super({ ...options, basic: true });
         sdk.instance = this;
       }
-      protected override getDefaultMetaData() { return null; }
+      protected override getDefaultMetaData() {
+        return null;
+      }
       protected override initializeThemeController() {}
       protected override async injectModalUi() {}
       override async syncIdentity() {}
@@ -83,14 +85,18 @@ const scope = "independent-actual-sdk-race";
 
 function deferred() {
   let resolve = () => {};
-  const promise = new Promise<void>(yes => { resolve = yes; });
+  const promise = new Promise<void>(yes => {
+    resolve = yes;
+  });
   return { promise, resolve };
 }
 
 function approveWalletConnectOnOpen(appKit: AppKit) {
-  const controller = (appKit as unknown as {
-    connectionControllerClient: { connectWalletConnect?(): Promise<void> };
-  }).connectionControllerClient;
+  const controller = (
+    appKit as unknown as {
+      connectionControllerClient: { connectWalletConnect?(): Promise<void> };
+    }
+  ).connectionControllerClient;
   return vi.spyOn(appKit, "open").mockImplementation(async () => {
     if (!controller.connectWalletConnect) throw new Error("The actual WalletConnect controller is unavailable.");
     await controller.connectWalletConnect();
@@ -113,8 +119,12 @@ async function setupActualSdk(
   const localRecords = new Map<string, string>();
   const localStorage = {
     getItem: (key: string) => localRecords.get(key) ?? null,
-    setItem: (key: string, value: string) => { localRecords.set(key, value); },
-    removeItem: (key: string) => { localRecords.delete(key); }
+    setItem: (key: string, value: string) => {
+      localRecords.set(key, value);
+    },
+    removeItem: (key: string) => {
+      localRecords.delete(key);
+    }
   };
   const storageListeners = new Set<(event: StorageEvent) => void>();
   vi.stubGlobal("window", {
@@ -156,52 +166,57 @@ async function setupActualSdk(
       }
     }
   });
-  const initialWalletConnectTopic = options.initialWalletConnectTopic === undefined
-    ? "independent-existing-session"
-    : options.initialWalletConnectTopic;
-  sdk.provider = Object.assign(provider, connector === "walletConnect" ? {
-    session: initialWalletConnectTopic ? walletConnectSession(initialWalletConnectTopic) : undefined,
-    client: {
-      core: {
-        crypto: { getClientId: async () => "independent-client" }
-      }
-    },
-    connect: async () => {
-      const topic = sdk.walletConnectTopics.shift();
-      if (!topic) throw new Error("No approved WalletConnect topic is available.");
-      sdk.walletConnectConnects++;
-      Object.assign(provider, { session: walletConnectSession(topic) });
-      provider.emit("connect", { session: (provider as { session?: object }).session });
-    },
-    disconnect: async () => {
-      const topic = (provider as { session?: { topic?: string } }).session?.topic;
-      sdk.walletConnectDisconnects++;
-      if (topic) sdk.disconnectedWalletConnectTopics.push(topic);
-      Object.assign(provider, { session: undefined });
-      if (sdk.walletConnectReplacement) {
-        sdk.provider = sdk.walletConnectReplacement;
-        await sdk.adapter?.setUniversalProvider(sdk.walletConnectReplacement as Parameters<EthersAdapter["setUniversalProvider"]>[0]);
-        return;
-      }
-      if (sdk.walletConnectEmitEvents) {
-        provider.emit("session_delete", { topic });
-        provider.emit("disconnect", { data: topic });
+  const initialWalletConnectTopic =
+    options.initialWalletConnectTopic === undefined ? "independent-existing-session" : options.initialWalletConnectTopic;
+  sdk.provider = Object.assign(
+    provider,
+    connector === "walletConnect"
+      ? {
+          session: initialWalletConnectTopic ? walletConnectSession(initialWalletConnectTopic) : undefined,
+          client: {
+            core: {
+              crypto: { getClientId: async () => "independent-client" }
+            }
+          },
+          connect: async () => {
+            const topic = sdk.walletConnectTopics.shift();
+            if (!topic) throw new Error("No approved WalletConnect topic is available.");
+            sdk.walletConnectConnects++;
+            Object.assign(provider, { session: walletConnectSession(topic) });
+            provider.emit("connect", { session: (provider as { session?: object }).session });
+          },
+          disconnect: async () => {
+            const topic = (provider as { session?: { topic?: string } }).session?.topic;
+            sdk.walletConnectDisconnects++;
+            if (topic) sdk.disconnectedWalletConnectTopics.push(topic);
+            Object.assign(provider, { session: undefined });
+            if (sdk.walletConnectReplacement) {
+              sdk.provider = sdk.walletConnectReplacement;
+              await sdk.adapter?.setUniversalProvider(sdk.walletConnectReplacement as Parameters<EthersAdapter["setUniversalProvider"]>[0]);
+              return;
+            }
+            if (sdk.walletConnectEmitEvents) {
+              provider.emit("session_delete", { topic });
+              provider.emit("disconnect", { data: topic });
+            }
+          }
+        }
+      : {},
+    {
+      request: async ({ method }: { method: string }) => {
+        methods.push(method);
+        if (method === "eth_accounts") {
+          sdk.accountReads++;
+          if (sdk.accountReads === sdk.changeSelectorOnAccountRead) sdk.changeSelector("other-injected");
+          return [...sdk.liveAccounts];
+        }
+        if (method === "eth_chainId") return "0xaa36a7";
+        if (method === "eth_requestAccounts" && sdk.allowPermissionRequest) return [...sdk.liveAccounts];
+        if (method === "wallet_switchEthereumChain" && sdk.allowPermissionRequest) return null;
+        throw new Error(`Forbidden restoration method: ${method}`);
       }
     }
-  } : {}, {
-    request: async ({ method }: { method: string }) => {
-      methods.push(method);
-      if (method === "eth_accounts") {
-        sdk.accountReads++;
-        if (sdk.accountReads === sdk.changeSelectorOnAccountRead) sdk.changeSelector("other-injected");
-        return [...sdk.liveAccounts];
-      }
-      if (method === "eth_chainId") return "0xaa36a7";
-      if (method === "eth_requestAccounts" && sdk.allowPermissionRequest) return [...sdk.liveAccounts];
-      if (method === "wallet_switchEthereumChain" && sdk.allowPermissionRequest) return null;
-      throw new Error(`Forbidden restoration method: ${method}`);
-    }
-  });
+  );
   const { ApiController, ConnectorController, CoreHelperUtil } = await import("@reown/appkit-controllers");
   sdk.changeSelector = connector => ConnectorController.setConnectorId(connector, "eip155");
   sdk.storageChange = key => {
@@ -366,7 +381,12 @@ describe("independent installed AppKit restoration race", () => {
   it("fully tears down an SDK session adopted before readiness when Disconnect wins the loading race", async () => {
     const usage = (() => {
       let resolve = () => {};
-      return { promise: new Promise<void>(yes => { resolve = yes; }), resolve };
+      return {
+        promise: new Promise<void>(yes => {
+          resolve = yes;
+        }),
+        resolve
+      };
     })();
     await setupActualSdk(0, "walletConnect", usage.promise);
     const [{ createAppKitProvider }, { BrowserWalletSession }] = await Promise.all([
@@ -392,7 +412,12 @@ describe("independent installed AppKit restoration race", () => {
   it("locally releases an SDK session adopted before readiness when another tab changes consent", async () => {
     const usage = (() => {
       let resolve = () => {};
-      return { promise: new Promise<void>(yes => { resolve = yes; }), resolve };
+      return {
+        promise: new Promise<void>(yes => {
+          resolve = yes;
+        }),
+        resolve
+      };
     })();
     const methods = await setupActualSdk(0, "walletConnect", usage.promise);
     const [{ createAppKitProvider }, { BrowserWalletSession }] = await Promise.all([
@@ -421,7 +446,12 @@ describe("independent installed AppKit restoration race", () => {
   it("cleans an adopted SDK session without a prompt when readiness rejects", async () => {
     const usage = (() => {
       let reject = (_reason: Error) => {};
-      return { promise: new Promise<void>((_resolve, no) => { reject = no; }), reject };
+      return {
+        promise: new Promise<void>((_resolve, no) => {
+          reject = no;
+        }),
+        reject
+      };
     })();
     const methods = await setupActualSdk(0, "walletConnect", usage.promise);
     const [{ createAppKitProvider }, { BrowserWalletSession }] = await Promise.all([
@@ -472,7 +502,12 @@ describe("independent installed AppKit restoration race", () => {
   it("waits for delayed SDK adoption to release before opening one new Connect prompt", async () => {
     const usage = (() => {
       let resolve = () => {};
-      return { promise: new Promise<void>(yes => { resolve = yes; }), resolve };
+      return {
+        promise: new Promise<void>(yes => {
+          resolve = yes;
+        }),
+        resolve
+      };
     })();
     const methods = await setupActualSdk(0, "walletConnect", usage.promise);
     const [{ createAppKitProvider }, { BrowserWalletSession }] = await Promise.all([
@@ -509,7 +544,12 @@ describe("independent installed AppKit restoration race", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const publication = (() => {
       let resolve = () => {};
-      return { promise: new Promise<void>(yes => { resolve = yes; }), resolve };
+      return {
+        promise: new Promise<void>(yes => {
+          resolve = yes;
+        }),
+        resolve
+      };
     })();
     const methods = await setupActualSdk(0, "walletConnect", undefined, account, [account], publication.promise);
     const [{ createAppKitProvider }, { BrowserWalletSession }] = await Promise.all([
@@ -640,9 +680,11 @@ describe("independent installed AppKit restoration race", () => {
     sdk.liveAccounts = [account];
     sdk.allowPermissionRequest = true;
     const open = vi.spyOn(appKit, "open").mockImplementation(async () => {
-      const controller = (appKit as unknown as {
-        connectionControllerClient: { connectExternal?(params: { id: string; type: string; chainId: number }): Promise<unknown> };
-      }).connectionControllerClient;
+      const controller = (
+        appKit as unknown as {
+          connectionControllerClient: { connectExternal?(params: { id: string; type: string; chainId: number }): Promise<unknown> };
+        }
+      ).connectionControllerClient;
       await controller.connectExternal?.({ id: "independent-injected", type: "INJECTED", chainId: 11155111 });
     });
 
@@ -694,11 +736,17 @@ describe("independent installed AppKit restoration race", () => {
       import("../lib/chain/appkit-provider"),
       import("../lib/chain/wallet-connectors")
     ]);
-    const wallet = new BrowserWalletSession(undefined, 11155111, project, async () => {
-      loadStarted = true;
-      await loadGate.promise;
-      return createAppKitProvider(project, scope);
-    }, scope);
+    const wallet = new BrowserWalletSession(
+      undefined,
+      11155111,
+      project,
+      async () => {
+        loadStarted = true;
+        await loadGate.promise;
+        return createAppKitProvider(project, scope);
+      },
+      scope
+    );
     const first = wallet.connect({ owner: {} });
     void first.catch(() => {});
     await vi.waitFor(() => expect(loadStarted).toBe(true));
@@ -734,11 +782,17 @@ describe("independent installed AppKit restoration race", () => {
       import("../lib/chain/appkit-provider"),
       import("../lib/chain/wallet-connectors")
     ]);
-    const wallet = new BrowserWalletSession(undefined, 11155111, project, async () => {
-      loadStarted = true;
-      await loadGate.promise;
-      return createAppKitProvider(project, scope);
-    }, scope);
+    const wallet = new BrowserWalletSession(
+      undefined,
+      11155111,
+      project,
+      async () => {
+        loadStarted = true;
+        await loadGate.promise;
+        return createAppKitProvider(project, scope);
+      },
+      scope
+    );
     const connecting = wallet.connect({ owner: {} });
     void connecting.catch(() => {});
     await vi.waitFor(() => expect(loadStarted).toBe(true));

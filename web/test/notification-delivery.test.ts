@@ -39,14 +39,22 @@ describe("admin notification delivery", () => {
     });
 
     await expect(deliverNotification({ ...base, store, sender })).resolves.toMatchObject({ status: "pending" });
-    await expect(deliverNotification({ ...base, store, sender, now: base.now + 1_000 })).resolves.toMatchObject({ status: "accepted", repeated: false });
-    await expect(deliverNotification({ ...base, store, sender, now: base.now + 2_000 })).resolves.toMatchObject({ status: "accepted", repeated: true });
+    await expect(deliverNotification({ ...base, store, sender, now: base.now + 1_000 })).resolves.toMatchObject({
+      status: "accepted",
+      repeated: false
+    });
+    await expect(deliverNotification({ ...base, store, sender, now: base.now + 2_000 })).resolves.toMatchObject({
+      status: "accepted",
+      repeated: true
+    });
 
     expect(calls).toHaveLength(2);
     expect(calls[0]).toEqual(calls[1]);
     expect(calls[0]?.payload.to).toBe(ADMIN_NOTIFICATION_RECIPIENT);
     expect(calls[0]?.payload.subject).toContain("Draft awaiting review");
-    expect(calls[0]?.key).toBe(`raffle-notification:${keccak256(toBytes(`${base.deployment}:${event.blockHash}:${event.transactionHash}:${event.logIndex}:RaffleCreated`))}`);
+    expect(calls[0]?.key).toBe(
+      `raffle-notification:${keccak256(toBytes(`${base.deployment}:${event.blockHash}:${event.transactionHash}:${event.logIndex}:RaffleCreated`))}`
+    );
   });
 
   it.each([
@@ -67,35 +75,48 @@ describe("admin notification delivery", () => {
     const key = `raffle-notification:${keccak256(toBytes(`${base.deployment}:${event.blockHash}:${event.transactionHash}:${event.logIndex}:RaffleCreated`))}`;
     await store.set(key, JSON.stringify({ version: 1, payload: { to: "attacker@example.com" } }));
     const sender = vi.fn(async () => true);
-    await expect(deliverNotification({ ...base, store, sender }))
-      .resolves.toMatchObject({ status: "reconciliation-required", reason: "invalid-record" });
+    await expect(deliverNotification({ ...base, store, sender })).resolves.toMatchObject({
+      status: "reconciliation-required",
+      reason: "invalid-record"
+    });
     expect(sender).not.toHaveBeenCalled();
   });
 
   it("treats a thrown provider request as pending", async () => {
     const store = new MemoryStore();
-    await expect(deliverNotification({ ...base, store, sender: async () => { throw new Error("network down"); } }))
-      .resolves.toMatchObject({ status: "pending" });
+    await expect(
+      deliverNotification({
+        ...base,
+        store,
+        sender: async () => {
+          throw new Error("network down");
+        }
+      })
+    ).resolves.toMatchObject({ status: "pending" });
   });
 
   it("checks the retry cutoff after delayed reservation reads", async () => {
     const store = new MemoryStore();
     await deliverNotification({ ...base, store, sender: async () => false });
     const sender = vi.fn(async () => true);
-    await expect(deliverNotification({
-      ...base,
-      store,
-      sender,
-      now: baseTime + 1_000,
-      clock: () => baseTime + 23 * 60 * 60 * 1_000
-    })).resolves.toMatchObject({ status: "reconciliation-required", reason: "retry-window-ended" });
+    await expect(
+      deliverNotification({
+        ...base,
+        store,
+        sender,
+        now: baseTime + 1_000,
+        clock: () => baseTime + 23 * 60 * 60 * 1_000
+      })
+    ).resolves.toMatchObject({ status: "reconciliation-required", reason: "retry-window-ended" });
     expect(sender).not.toHaveBeenCalled();
   });
 
   it("retries a reservation written a moment ago by a server whose clock runs ahead", async () => {
     const store = new MemoryStore();
     // An overlapping run on a server whose clock is 250 ms ahead reserved the event, and its send was not acknowledged.
-    await expect(deliverNotification({ ...base, store, sender: async () => false, clock: () => baseTime + 250 })).resolves.toMatchObject({ status: "pending" });
+    await expect(deliverNotification({ ...base, store, sender: async () => false, clock: () => baseTime + 250 })).resolves.toMatchObject({
+      status: "pending"
+    });
     const sender = vi.fn(async () => true);
     const result = await deliverNotification({ ...base, store, sender });
     expect(result).toMatchObject({ status: "accepted", repeated: false });
@@ -107,7 +128,10 @@ describe("admin notification delivery", () => {
     const store = new MemoryStore();
     await deliverNotification({ ...base, store, sender: async () => false, clock: () => baseTime + 60 * 60 * 1_000 + 1 });
     const sender = vi.fn(async () => true);
-    await expect(deliverNotification({ ...base, store, sender })).resolves.toMatchObject({ status: "reconciliation-required", reason: "retry-window-ended" });
+    await expect(deliverNotification({ ...base, store, sender })).resolves.toMatchObject({
+      status: "reconciliation-required",
+      reason: "retry-window-ended"
+    });
     expect(sender).not.toHaveBeenCalled();
     const onTheHour = new MemoryStore();
     await deliverNotification({ ...base, store: onTheHour, sender: async () => false, clock: () => baseTime + 60 * 60 * 1_000 });
@@ -124,8 +148,9 @@ describe("admin notification delivery", () => {
         // A run that holds a rotated provider key finishes just before the first run writes its acceptance.
         if (!overlapped && Object.keys(entries).some(key => key.endsWith(":accepted"))) {
           overlapped = true;
-          await expect(deliverNotification({ ...base, store: memory, sender: async () => true, transportIdentity: "b".repeat(64) }))
-            .resolves.toMatchObject({ status: "reconciliation-required", reason: "provider-identity-changed" });
+          await expect(
+            deliverNotification({ ...base, store: memory, sender: async () => true, transportIdentity: "b".repeat(64) })
+          ).resolves.toMatchObject({ status: "reconciliation-required", reason: "provider-identity-changed" });
         }
         return memory.setIfAbsent(entries);
       }
@@ -135,7 +160,10 @@ describe("admin notification delivery", () => {
     expect(first).toMatchObject({ status: "accepted", repeated: false });
     expect(await memory.get(`${first.key}:accepted`)).toBe("accepted");
     expect(await memory.get(`${first.key}:reconciliation`)).not.toBeNull();
-    await expect(deliverNotification({ ...base, store: memory, sender, transportIdentity: "b".repeat(64) })).resolves.toMatchObject({ status: "accepted", repeated: true });
+    await expect(deliverNotification({ ...base, store: memory, sender, transportIdentity: "b".repeat(64) })).resolves.toMatchObject({
+      status: "accepted",
+      repeated: true
+    });
     expect(sender).toHaveBeenCalledTimes(1);
   });
 
@@ -143,22 +171,26 @@ describe("admin notification delivery", () => {
     const pendingStore = new MemoryStore();
     await deliverNotification({ ...base, store: pendingStore, sender: async () => false });
     const changedSender = vi.fn(async () => true);
-    await expect(deliverNotification({
-      ...base,
-      store: pendingStore,
-      sender: changedSender,
-      from: "LABx <fixed@example.com>"
-    })).resolves.toMatchObject({ status: "reconciliation-required", reason: "payload-configuration-changed" });
+    await expect(
+      deliverNotification({
+        ...base,
+        store: pendingStore,
+        sender: changedSender,
+        from: "LABx <fixed@example.com>"
+      })
+    ).resolves.toMatchObject({ status: "reconciliation-required", reason: "payload-configuration-changed" });
     expect(changedSender).not.toHaveBeenCalled();
 
     const acceptedStore = new MemoryStore();
     await deliverNotification({ ...base, store: acceptedStore, sender: async () => true });
-    await expect(deliverNotification({
-      ...base,
-      store: acceptedStore,
-      sender: changedSender,
-      from: "LABx <fixed@example.com>"
-    })).resolves.toMatchObject({ status: "accepted", repeated: true });
+    await expect(
+      deliverNotification({
+        ...base,
+        store: acceptedStore,
+        sender: changedSender,
+        from: "LABx <fixed@example.com>"
+      })
+    ).resolves.toMatchObject({ status: "accepted", repeated: true });
     expect(changedSender).not.toHaveBeenCalled();
   });
 });
@@ -195,7 +227,10 @@ describe("admin connection test delivery", () => {
   it("retries a lost acknowledgement with the exact same provider key", async () => {
     const store = new MemoryStore();
     const keys: string[] = [];
-    const sender = vi.fn(async (_payload, key) => { keys.push(key); return keys.length > 1; });
+    const sender = vi.fn(async (_payload, key) => {
+      keys.push(key);
+      return keys.length > 1;
+    });
     await expect(deliverAdminConnectionTest({ ...connection, store, sender })).resolves.toMatchObject({ status: "pending" });
     await expect(deliverAdminConnectionTest({ ...connection, store, sender })).resolves.toMatchObject({ status: "accepted" });
     expect(keys[0]).toBe(keys[1]);
@@ -205,10 +240,14 @@ describe("admin connection test delivery", () => {
     const store = new MemoryStore();
     await deliverAdminConnectionTest({ ...connection, store, sender: async () => true });
     const sender = vi.fn(async () => true);
-    await expect(deliverAdminConnectionTest({ ...connection, store, sender, transportIdentity: "b".repeat(64) }))
-      .resolves.toMatchObject({ status: "accepted", repeated: false });
-    await expect(deliverAdminConnectionTest({ ...connection, store, sender, transportIdentity: "b".repeat(64) }))
-      .resolves.toMatchObject({ status: "accepted", repeated: true });
+    await expect(deliverAdminConnectionTest({ ...connection, store, sender, transportIdentity: "b".repeat(64) })).resolves.toMatchObject({
+      status: "accepted",
+      repeated: false
+    });
+    await expect(deliverAdminConnectionTest({ ...connection, store, sender, transportIdentity: "b".repeat(64) })).resolves.toMatchObject({
+      status: "accepted",
+      repeated: true
+    });
     expect(sender).toHaveBeenCalledTimes(1);
   });
 });

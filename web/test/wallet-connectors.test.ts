@@ -9,7 +9,10 @@ const projectId = "a".repeat(32);
 function deferred<T>() {
   let resolve: (value: T) => void = () => {};
   let reject: (reason: Error) => void = () => {};
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
   return { promise, resolve, reject };
 }
 
@@ -27,12 +30,23 @@ function providerFixture(selectedAccount = account, chain = "0xaa36a7") {
   });
   const provider: WalletProvider = {
     request,
-    on(event, listener) { const group = listeners.get(event) ?? new Set(); group.add(listener); listeners.set(event, group); },
-    removeListener(event, listener) { listeners.get(event)?.delete(listener); }
+    on(event, listener) {
+      const group = listeners.get(event) ?? new Set();
+      group.add(listener);
+      listeners.set(event, group);
+    },
+    removeListener(event, listener) {
+      listeners.get(event)?.delete(listener);
+    }
   };
   return {
-    provider, request, calls, listeners,
-    emit(event: string) { for (const listener of listeners.get(event) ?? []) listener(); }
+    provider,
+    request,
+    calls,
+    listeners,
+    emit(event: string) {
+      for (const listener of listeners.get(event) ?? []) listener();
+    }
   };
 }
 
@@ -106,7 +120,8 @@ describe("unified wallet authority", () => {
     const chooser = chooserFixture(selected.provider);
     chooser.connect = vi.fn(() => approval.promise);
     const wallet = new BrowserWalletSession(undefined, 11155111, projectId, async () => chooser);
-    const owner = {}, wrongOwner = {};
+    const owner = {},
+      wrongOwner = {};
     const connecting = wallet.connect({ owner });
     const rejected = expect(connecting).rejects.toThrow(/cancelled/);
     await vi.waitFor(() => expect(chooser.connect).toHaveBeenCalledOnce());
@@ -153,9 +168,12 @@ describe("unified wallet authority", () => {
   });
 
   it("does not let an old owner cancel a newer attempt", async () => {
-    const firstProvider = providerFixture(), nextProvider = providerFixture(otherAccount);
-    const firstApproval = deferred<WalletProvider>(), nextApproval = deferred<WalletProvider>();
-    const firstChooser = chooserFixture(firstProvider.provider), nextChooser = chooserFixture(nextProvider.provider);
+    const firstProvider = providerFixture(),
+      nextProvider = providerFixture(otherAccount);
+    const firstApproval = deferred<WalletProvider>(),
+      nextApproval = deferred<WalletProvider>();
+    const firstChooser = chooserFixture(firstProvider.provider),
+      nextChooser = chooserFixture(nextProvider.provider);
     firstChooser.connect = vi.fn(() => firstApproval.promise);
     nextChooser.connect = vi.fn(() => nextApproval.promise);
     const load = vi.fn().mockResolvedValueOnce(firstChooser).mockResolvedValueOnce(nextChooser);
@@ -189,16 +207,20 @@ describe("unified wallet authority", () => {
   it("preserves the chooser reload instruction when cleanup is quarantined", async () => {
     const selected = providerFixture();
     const chooser = chooserFixture(selected.provider);
-    chooser.disconnect = vi.fn(async () => { throw new WalletChooserReloadError(); });
+    chooser.disconnect = vi.fn(async () => {
+      throw new WalletChooserReloadError();
+    });
     const wallet = new BrowserWalletSession(undefined, 11155111, projectId, async () => chooser);
     await wallet.connect();
 
     wallet.disconnect();
 
-    await vi.waitFor(() => expect(wallet.getConnectionStatus()).toEqual({
-      kind: "error",
-      message: "The wallet chooser could not initialize safely. Reload this page before retrying."
-    }));
+    await vi.waitFor(() =>
+      expect(wallet.getConnectionStatus()).toEqual({
+        kind: "error",
+        message: "The wallet chooser could not initialize safely. Reload this page before retrying."
+      })
+    );
   });
 
   it("does not report an unconfirmed cleanup as disconnected", async () => {
@@ -224,7 +246,8 @@ describe("unified wallet authority", () => {
     const selected = providerFixture();
     const chooser = chooserFixture(selected.provider);
     const late = deferred<void>();
-    chooser.disconnect = vi.fn()
+    chooser.disconnect = vi
+      .fn()
       .mockImplementationOnce(() => late.promise)
       .mockResolvedValue(undefined);
     const wallet = new BrowserWalletSession(undefined, 11155111, projectId, async () => chooser);
@@ -249,7 +272,8 @@ describe("unified wallet authority", () => {
     const selected = providerFixture();
     const chooser = chooserFixture(selected.provider);
     const late = deferred<void>();
-    chooser.disconnect = vi.fn()
+    chooser.disconnect = vi
+      .fn()
       .mockImplementationOnce(() => late.promise)
       .mockResolvedValue(undefined);
     const wallet = new BrowserWalletSession(undefined, 11155111, projectId, async () => chooser);
@@ -258,7 +282,10 @@ describe("unified wallet authority", () => {
     wallet.disconnect();
     await vi.advanceTimersByTimeAsync(8_001);
     await expect(wallet.connect()).rejects.toThrow("The wallet chooser could not initialize safely. Reload this page before retrying.");
-    expect(wallet.getConnectionStatus()).toEqual({ kind: "error", message: "The wallet chooser could not initialize safely. Reload this page before retrying." });
+    expect(wallet.getConnectionStatus()).toEqual({
+      kind: "error",
+      message: "The wallet chooser could not initialize safely. Reload this page before retrying."
+    });
 
     late.resolve();
     await vi.advanceTimersByTimeAsync(0);
@@ -272,7 +299,8 @@ describe("unified wallet authority", () => {
     const selected = providerFixture();
     const chooser = chooserFixture(selected.provider);
     const late = deferred<void>();
-    chooser.disconnect = vi.fn()
+    chooser.disconnect = vi
+      .fn()
       .mockImplementationOnce(() => late.promise)
       .mockResolvedValue(undefined);
     const wallet = new BrowserWalletSession(undefined, 11155111, projectId, async () => chooser);
@@ -299,10 +327,9 @@ describe("unified wallet authority", () => {
   });
 
   it("rejects the wrong network and permits an explicit retry", async () => {
-    const wrong = providerFixture(account, "0x1"), good = providerFixture();
-    const load = vi.fn()
-      .mockResolvedValueOnce(chooserFixture(wrong.provider))
-      .mockResolvedValueOnce(chooserFixture(good.provider));
+    const wrong = providerFixture(account, "0x1"),
+      good = providerFixture();
+    const load = vi.fn().mockResolvedValueOnce(chooserFixture(wrong.provider)).mockResolvedValueOnce(chooserFixture(good.provider));
     const wallet = new BrowserWalletSession(undefined, 11155111, projectId, load);
     await expect(wallet.connect()).rejects.toThrow(/Sepolia/);
     expect(wallet.getSnapshot().kind).toBe("disconnected");
@@ -310,15 +337,18 @@ describe("unified wallet authority", () => {
   });
 
   it("rejects old actions when the selected provider changes during a journal wait", async () => {
-    const old = providerFixture(), next = providerFixture(otherAccount);
-    const load = vi.fn()
-      .mockResolvedValueOnce(chooserFixture(old.provider))
-      .mockResolvedValueOnce(chooserFixture(next.provider));
+    const old = providerFixture(),
+      next = providerFixture(otherAccount);
+    const load = vi.fn().mockResolvedValueOnce(chooserFixture(old.provider)).mockResolvedValueOnce(chooserFixture(next.provider));
     const wallet = new BrowserWalletSession(undefined, 11155111, projectId, load);
     const expected = await wallet.connect();
     if (expected.kind !== "connected") throw new Error("Missing fixture session");
-    const gate = deferred<void>(), entered = deferred<void>();
-    const sending = wallet.requestTransaction(expected, { to: account, value: 0n, data: "0x" }, async () => { entered.resolve(); await gate.promise; });
+    const gate = deferred<void>(),
+      entered = deferred<void>();
+    const sending = wallet.requestTransaction(expected, { to: account, value: 0n, data: "0x" }, async () => {
+      entered.resolve();
+      await gate.promise;
+    });
     const rejected = expect(sending).rejects.toThrow(/changed/);
     await entered.promise;
     await wallet.connect();
@@ -329,10 +359,9 @@ describe("unified wallet authority", () => {
   });
 
   it("rejects stale refresh and signature work after provider replacement", async () => {
-    const old = providerFixture(), next = providerFixture(otherAccount);
-    const load = vi.fn()
-      .mockResolvedValueOnce(chooserFixture(old.provider))
-      .mockResolvedValueOnce(chooserFixture(next.provider));
+    const old = providerFixture(),
+      next = providerFixture(otherAccount);
+    const load = vi.fn().mockResolvedValueOnce(chooserFixture(old.provider)).mockResolvedValueOnce(chooserFixture(next.provider));
     const wallet = new BrowserWalletSession(undefined, 11155111, projectId, load);
     const expected = await wallet.connect();
     if (expected.kind !== "connected") throw new Error("Missing fixture session");

@@ -14,14 +14,26 @@ export type OwnerAction =
   | { kind: "approveRaffle"; id: bigint; expectedReviewHash: Hex; attestations: OwnerReviewAttestations }
   | { kind: "revokeRaffleApproval"; id: bigint; expectedReviewHash: Hex };
 export type AdmissionReview = {
-  snapshot: RaffleSnapshot; policy: RafflePolicy; policyHash: Hex | null;
-  ownerGeneration: bigint; openingPolicyGeneration: bigint;
+  snapshot: RaffleSnapshot;
+  policy: RafflePolicy;
+  policyHash: Hex | null;
+  ownerGeneration: bigint;
+  openingPolicyGeneration: bigint;
   nftCodeHash: Hex | null;
   custody: { kind: "held" | "not-held"; owner: Address } | { kind: "unknown" };
 };
 export type OwnerExecutionIntent = {
-  action: OwnerAction; runtimeCodeHash: Hex; chainId: number; from: Address; to: Address; value: 0n; data: Hex;
-  reviewBlock: BlockRef; ownerGeneration: bigint; openingPolicyGeneration: bigint; reviewRevision: bigint;
+  action: OwnerAction;
+  runtimeCodeHash: Hex;
+  chainId: number;
+  from: Address;
+  to: Address;
+  value: 0n;
+  data: Hex;
+  reviewBlock: BlockRef;
+  ownerGeneration: bigint;
+  openingPolicyGeneration: bigint;
+  reviewRevision: bigint;
 };
 export type ExternalExecutionReference = { kind: "wallet-reference"; reference: Hex };
 export type OwnerExecutionConfirmation =
@@ -45,56 +57,119 @@ export type DeploymentStatus =
   | { kind: "verified"; manifest: DeploymentManifest; block: BlockRef }
   | { kind: "unavailable" | "legacy" | "mismatch"; reason: string };
 export type RaffleSnapshot = {
-  id: bigint; block: BlockRef; raffle: Raffle; packs: readonly Pack[]; policy: RafflePolicy;
-  lotCount: bigint; paused: boolean; owner: Address; ethEnabled: boolean;
+  id: bigint;
+  block: BlockRef;
+  raffle: Raffle;
+  packs: readonly Pack[];
+  policy: RafflePolicy;
+  lotCount: bigint;
+  paused: boolean;
+  owner: Address;
+  ethEnabled: boolean;
   admission: AdmissionStatus;
-  accounting: RaffleAccounting; drawStartGrace: bigint; randomnessGrace: bigint; revealGrace: bigint;
+  accounting: RaffleAccounting;
+  drawStartGrace: bigint;
+  randomnessGrace: bigint;
+  revealGrace: bigint;
 };
 export type Page<T, Cursor = bigint> = { items: readonly T[]; nextCursor: Cursor | null; block: BlockRef };
 export type AccountRaffleState = {
-  account: Address; snapshot: RaffleSnapshot; principal: bigint; fee: bigint;
-  usdcBalance: bigint; usdcAllowance: bigint; nftOwner: Address | null; nftApproved: boolean;
+  account: Address;
+  snapshot: RaffleSnapshot;
+  principal: bigint;
+  fee: bigint;
+  usdcBalance: bigint;
+  usdcAllowance: bigint;
+  nftOwner: Address | null;
+  nftApproved: boolean;
 };
 export type HistoryItem = {
-  raffleId: bigint; event: "PackPurchased" | "PrizeClaimed" | "ProceedsClaimed" | "FeeClaimed" | "Refunded" | "PrizeReclaimed";
-  transactionHash: Hex; logIndex: number; blockNumber: bigint; account: Address;
-  principal: bigint; fee: bigint; quantity: number; bonusEntries: number;
+  raffleId: bigint;
+  event: "PackPurchased" | "PrizeClaimed" | "ProceedsClaimed" | "FeeClaimed" | "Refunded" | "PrizeReclaimed";
+  transactionHash: Hex;
+  logIndex: number;
+  blockNumber: bigint;
+  account: Address;
+  principal: bigint;
+  fee: bigint;
+  quantity: number;
+  bonusEntries: number;
 };
 export type DraftInput = {
-  nft: Address; tokenId: bigint; salesEnd: bigint; reserveNonce: Hex; reserveCommit: Hex; title: string;
+  nft: Address;
+  tokenId: bigint;
+  salesEnd: bigint;
+  reserveNonce: Hex;
+  reserveCommit: Hex;
+  title: string;
   packs: readonly { name: string; priceUsdc: bigint; bonusEntries: number; maxSupply: number }[];
 };
 export type WorkflowAction =
   | OwnerAction
   | { kind: "createDraft"; draft: DraftInput }
   | { kind: "updateDraft"; id: bigint; draft: DraftInput }
-  | { kind: "approvePrize" | "escrow" | "close" | "requestRandomness" | "settle" | "claimPrize" | "claimProceeds" | "claimFee" | "cancel" | "abortDrawing" | "reclaimPrize" | "refund"; id: bigint }
+  | {
+      kind:
+        | "approvePrize"
+        | "escrow"
+        | "close"
+        | "requestRandomness"
+        | "settle"
+        | "claimPrize"
+        | "claimProceeds"
+        | "claimFee"
+        | "cancel"
+        | "abortDrawing"
+        | "reclaimPrize"
+        | "refund";
+      id: bigint;
+    }
   | { kind: "open"; id: bigint; expectedPolicyHash: Hex }
   | { kind: "snapshot"; id: bigint; maxSteps: bigint }
   | { kind: "reveal"; id: bigint; publicHash: Hex; privateHash: Hex; salt: Hex }
   | { kind: "approveUsdc"; id: bigint; packId: number; quantity: number }
-  | { kind: "buyMembership"; id: bigint; packId: number; quantity: number; acceptedTerms: Hex;
+  | {
+      kind: "buyMembership";
+      id: bigint;
+      packId: number;
+      quantity: number;
+      acceptedTerms: Hex;
       agreements: { terms: true; rules: true; age: true };
-      payment: { kind: "usdc" } | { kind: "eth"; maxEth: bigint; slippageBps: number; deadline: bigint } };
+      payment: { kind: "usdc" } | { kind: "eth"; maxEth: bigint; slippageBps: number; deadline: bigint };
+    };
 export type ActionKind = WorkflowAction["kind"];
 export type ActionAvailability = { kind: ActionKind; label: string; enabled: boolean; reason: string };
 export type MembershipQuote = {
-  principal: bigint; fee: bigint; totalUsdc: bigint; bonusEntries: bigint; block: BlockRef;
-  eth: { kind: "available"; requiredEth: bigint; maxEth: bigint; slippageBps: number; deadline: bigint } | { kind: "unavailable"; reason: string };
+  principal: bigint;
+  fee: bigint;
+  totalUsdc: bigint;
+  bonusEntries: bigint;
+  block: BlockRef;
+  eth:
+    | { kind: "available"; requiredEth: bigint; maxEth: bigint; slippageBps: number; deadline: bigint }
+    | { kind: "unavailable"; reason: string };
 };
 export type WalletSnapshot =
   | { kind: "disconnected"; revision: number }
   | { kind: "connected"; account: Address; chainId: number; revision: number };
 export type PreparedAction = {
-  readonly action: WorkflowAction; readonly account: Address; readonly chainId: number;
-  readonly to: Address; readonly value: bigint; readonly data: Hex;
-  readonly title: string; readonly amountUsdc: bigint; readonly recipient: Address;
-  readonly block: BlockRef; readonly walletRevision: number;
+  readonly action: WorkflowAction;
+  readonly account: Address;
+  readonly chainId: number;
+  readonly to: Address;
+  readonly value: bigint;
+  readonly data: Hex;
+  readonly title: string;
+  readonly amountUsdc: bigint;
+  readonly recipient: Address;
+  readonly block: BlockRef;
+  readonly walletRevision: number;
 };
 export type SubmittedAction = { hash: Hex; account: Address; chainId: number; to: Address | null; data: Hex; value: bigint };
 export type ObservedTransaction = SubmittedAction & { nonce: number };
 export type CanonicalReceipt = ObservedTransaction & { blockNumber: bigint; status: "success" | "reverted" };
-export type OutcomeInspection = Exclude<Confirmation, { kind: "pending" }>
+export type OutcomeInspection =
+  | Exclude<Confirmation, { kind: "pending" }>
   | { kind: "pending"; hash: Hex; reason: "unmined" | "confirmations"; transaction: ObservedTransaction }
   | { kind: "unknown"; hash: Hex; reason: string };
 export type OutcomeLineage = Readonly<{ hash: Hex }>;

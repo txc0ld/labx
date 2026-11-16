@@ -53,7 +53,12 @@ async function profile(wallet: PrivateKeyAccount): Promise<unknown> {
 /** Waits for `event`, at most a second, so a store that is read another way cannot hang the test. */
 async function settle(event: Promise<void>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([event, new Promise<void>(resolve => { timer = setTimeout(resolve, 1_000); })]);
+  await Promise.race([
+    event,
+    new Promise<void>(resolve => {
+      timer = setTimeout(resolve, 1_000);
+    })
+  ]);
   clearTimeout(timer);
 }
 

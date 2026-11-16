@@ -9,16 +9,18 @@ type AppKitState = { open: boolean; connectingWallet?: object };
 
 const sdk = vi.hoisted(() => ({
   adapter: undefined as EthersAdapter | undefined,
-  instance: undefined as {
-    connectionControllerClient: { connectWalletConnect(): Promise<void> };
-    provider?: WalletProvider;
-    account: AccountState;
-    providerType: string;
-    disconnect: ReturnType<typeof vi.fn>;
-    accountCallbacks: Set<(state: AccountState) => void>;
-    stateCallbacks: Set<(state: AppKitState) => void>;
-    emitAccount(): void;
-  } | undefined
+  instance: undefined as
+    | {
+        connectionControllerClient: { connectWalletConnect(): Promise<void> };
+        provider?: WalletProvider;
+        account: AccountState;
+        providerType: string;
+        disconnect: ReturnType<typeof vi.fn>;
+        accountCallbacks: Set<(state: AccountState) => void>;
+        stateCallbacks: Set<(state: AppKitState) => void>;
+        emitAccount(): void;
+      }
+    | undefined
 }));
 
 vi.mock("@reown/appkit", () => ({
@@ -36,7 +38,9 @@ vi.mock("@reown/appkit", () => ({
       sdk.adapter = options.adapters[0];
       sdk.instance = this;
     }
-    ready() { return Promise.resolve(); }
+    ready() {
+      return Promise.resolve();
+    }
     open() {
       this.openState = true;
       for (const callback of this.stateCallbacks) callback({ open: true });
@@ -48,10 +52,18 @@ vi.mock("@reown/appkit", () => ({
       return Promise.resolve();
     }
     disconnect = vi.fn(() => sdk.adapter?.disconnect({ id: "walletConnect" }));
-    getProvider() { return this.provider; }
-    getAccount() { return this.account; }
-    getWalletProviderType() { return this.providerType; }
-    getState() { return { open: this.openState }; }
+    getProvider() {
+      return this.provider;
+    }
+    getAccount() {
+      return this.account;
+    }
+    getWalletProviderType() {
+      return this.providerType;
+    }
+    getState() {
+      return { open: this.openState };
+    }
     subscribeAccount(callback: (state: AccountState) => void) {
       this.accountCallbacks.add(callback);
       return () => this.accountCallbacks.delete(callback);
@@ -64,7 +76,9 @@ vi.mock("@reown/appkit", () => ({
       this.eventCallbacks.add(callback);
       return () => this.eventCallbacks.delete(callback);
     }
-    emitAccount() { for (const callback of this.accountCallbacks) callback(this.account); }
+    emitAccount() {
+      for (const callback of this.accountCallbacks) callback(this.account);
+    }
   }
 }));
 vi.mock("@reown/appkit/constants", () => ({ PACKAGE_VERSION: "1.8.19" }));
@@ -111,9 +125,13 @@ describe("established WalletConnect cleanup orchestration", () => {
       session: {
         get: vi.fn((topic: string) => sessions.get(topic)),
         getAll: vi.fn(() => [...sessions.values()]),
-        get length() { return sessions.size; }
+        get length() {
+          return sessions.size;
+        }
       },
-      disconnect: vi.fn(async () => { throw new Error("controlled SignClient disconnect failure"); })
+      disconnect: vi.fn(async () => {
+        throw new Error("controlled SignClient disconnect failure");
+      })
     });
     const universal = new UniversalProvider({
       projectId: "a".repeat(32),
@@ -144,7 +162,9 @@ describe("established WalletConnect cleanup orchestration", () => {
     await connecting;
 
     const unhandled: unknown[] = [];
-    const onUnhandled = (error: unknown) => { unhandled.push(error); };
+    const onUnhandled = (error: unknown) => {
+      unhandled.push(error);
+    };
     process.on("unhandledRejection", onUnhandled);
     try {
       await expect(chooser.disconnect()).rejects.toThrow(/Reload this page/);

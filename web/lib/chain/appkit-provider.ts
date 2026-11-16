@@ -7,7 +7,13 @@ import { EthersAdapter } from "@reown/appkit-adapter-ethers";
 import { ConnectorController } from "@reown/appkit-controllers";
 import { configuredChainId, NETWORKS } from "./networks";
 import { observeWalletConnectModal, refreshWalletConnectConnectorLists } from "./walletconnect-accessibility";
-import { bounded, type WalletChooser, WalletChooserBusyError, WalletChooserReloadError, WalletSelectionChangedError } from "./wallet-connectors";
+import {
+  bounded,
+  type WalletChooser,
+  WalletChooserBusyError,
+  WalletChooserReloadError,
+  WalletSelectionChangedError
+} from "./wallet-connectors";
 import type { WalletProvider } from "./types";
 
 /** The one chain this build's chooser connects, restores and remembers. */
@@ -53,11 +59,15 @@ class LabxEthersAdapter extends EthersAdapter {
       pending: 1,
       awaitingStart: false,
       completed: new Set(),
-      controllerSettled: new Promise<void>(resolve => { settleController = resolve; }),
+      controllerSettled: new Promise<void>(resolve => {
+        settleController = resolve;
+      }),
       settleController,
       controllerClaimed: false,
       cancellationListeners: new Set(),
-      settled: new Promise<void>(resolve => { settle = resolve; }),
+      settled: new Promise<void>(resolve => {
+        settle = resolve;
+      }),
       settle
     };
     this.attempt = attempt;
@@ -149,8 +159,11 @@ class LabxEthersAdapter extends EthersAdapter {
     const walletProvider = provider as unknown as WalletConnectEventProvider;
     walletProvider.on?.("connect", () => {
       if (this.releasedWalletConnectProvider === walletProvider) return;
-      try { this.observeWalletConnectSession(walletProvider); }
-      catch { cleanupFailed = true; }
+      try {
+        this.observeWalletConnectSession(walletProvider);
+      } catch {
+        cleanupFailed = true;
+      }
     });
     walletProvider.on?.("session_delete", event => {
       this.completeWalletConnectSession(walletProvider, sessionDeleteTopic(event));
@@ -162,9 +175,7 @@ class LabxEthersAdapter extends EthersAdapter {
   }
 
   override disconnect(params: Parameters<EthersAdapter["disconnect"]>[0]) {
-    const connector = params.id
-      ? this.connectors.find(candidate => candidate.id.toLowerCase() === params.id?.toLowerCase())
-      : undefined;
+    const connector = params.id ? this.connectors.find(candidate => candidate.id.toLowerCase() === params.id?.toLowerCase()) : undefined;
     if (!connector || connector.type !== "INJECTED") return super.disconnect(params);
     return this.disconnectInjected(connector.id, connector.provider);
   }
@@ -227,8 +238,9 @@ class LabxEthersAdapter extends EthersAdapter {
     try {
       const result = await operation();
       if (attempt.cancelled) {
-        try { await this.disconnectCancelled(connectorId); }
-        catch {
+        try {
+          await this.disconnectCancelled(connectorId);
+        } catch {
           cleanupFailed = true;
           throw new WalletChooserReloadError();
         }
@@ -259,21 +271,37 @@ class LabxEthersAdapter extends EthersAdapter {
   }
 
   captureWalletConnectSession(provider: object, topic: string) {
-    if (!isWalletConnectEventProvider(provider) || this.getWalletConnectProvider() !== provider || sessionTopic(provider) !== topic) throw new Error("The WalletConnect session changed before acquisition.");
+    if (!isWalletConnectEventProvider(provider) || this.getWalletConnectProvider() !== provider || sessionTopic(provider) !== topic)
+      throw new Error("The WalletConnect session changed before acquisition.");
     this.observeWalletConnectSession(provider);
   }
 
   hasDeletedWalletConnectSession(provider: object, topic: string) {
     const cleanup = this.walletConnectCleanup;
-    return isWalletConnectEventProvider(provider) && this.getWalletConnectProvider() === provider && provider.session == null
-      && cleanup?.provider === provider && cleanup.topic === topic && cleanup.completed && !cleanup.deleting && cleanup.failure === undefined;
+    return (
+      isWalletConnectEventProvider(provider) &&
+      this.getWalletConnectProvider() === provider &&
+      provider.session == null &&
+      cleanup?.provider === provider &&
+      cleanup.topic === topic &&
+      cleanup.completed &&
+      !cleanup.deleting &&
+      cleanup.failure === undefined
+    );
   }
 
   releaseWalletConnectSession(provider: object, topic: string) {
     const cleanup = this.walletConnectCleanup;
-    if (!isWalletConnectEventProvider(provider) || this.getWalletConnectProvider() !== provider
-      || !cleanup || cleanup.provider !== provider || cleanup.topic !== topic || cleanup.deleting || cleanup.failure !== undefined
-      || sessionTopic(provider) !== topic && !this.hasDeletedWalletConnectSession(provider, topic)) {
+    if (
+      !isWalletConnectEventProvider(provider) ||
+      this.getWalletConnectProvider() !== provider ||
+      !cleanup ||
+      cleanup.provider !== provider ||
+      cleanup.topic !== topic ||
+      cleanup.deleting ||
+      cleanup.failure !== undefined ||
+      (sessionTopic(provider) !== topic && !this.hasDeletedWalletConnectSession(provider, topic))
+    ) {
       throw new Error("The WalletConnect session cannot be released safely.");
     }
     // Relinquishing local ownership is not evidence of remote session deletion.
@@ -287,11 +315,11 @@ class LabxEthersAdapter extends EthersAdapter {
       throw new Error("WalletConnect session could not be identified.");
     }
     const activeTopic = sessionTopic(candidate);
-    if (expectedProvider && this.getWalletConnectProvider() !== expectedProvider) throw new Error("The WalletConnect provider changed before cleanup.");
-    if (expectedTopic && activeTopic !== expectedTopic && !this.hasDeletedWalletConnectSession(candidate, expectedTopic)) throw new Error("The WalletConnect session changed before cleanup.");
-    const cleanup = activeTopic
-      ? this.observeWalletConnectSession(candidate)
-      : this.walletConnectCleanup;
+    if (expectedProvider && this.getWalletConnectProvider() !== expectedProvider)
+      throw new Error("The WalletConnect provider changed before cleanup.");
+    if (expectedTopic && activeTopic !== expectedTopic && !this.hasDeletedWalletConnectSession(candidate, expectedTopic))
+      throw new Error("The WalletConnect session changed before cleanup.");
+    const cleanup = activeTopic ? this.observeWalletConnectSession(candidate) : this.walletConnectCleanup;
     if (!cleanup || cleanup.provider !== candidate || (activeTopic && cleanup.topic !== activeTopic)) {
       throw new Error("WalletConnect session could not be identified.");
     }
@@ -337,7 +365,9 @@ class LabxEthersAdapter extends EthersAdapter {
       completed: false,
       deleting: false,
       failure: undefined,
-      promise: new Promise<void>(resolve => { complete = resolve; }),
+      promise: new Promise<void>(resolve => {
+        complete = resolve;
+      }),
       complete
     };
     cleanup.complete = () => {
@@ -424,7 +454,10 @@ type AppKitRuntime = {
 };
 
 class LabxAppKit extends AppKit {
-  constructor(options: ConstructorParameters<typeof AppKit>[0], private readonly labxAdapter: LabxEthersAdapter) {
+  constructor(
+    options: ConstructorParameters<typeof AppKit>[0],
+    private readonly labxAdapter: LabxEthersAdapter
+  ) {
     super(options);
     const client = this.connectionControllerClient;
     if (!client) throw new Error("AppKit connection controller was not initialized.");
@@ -450,29 +483,40 @@ export async function createAppKitProvider(projectId: string, scope?: string): P
   const key = scope ? consentKey(projectId, scope) : undefined;
   if (runtime && runtimeScope !== key) throw new WalletChooserReloadError();
   runtimeScope = key;
-  runtime ??= initialize(projectId, key).catch(() => { throw new WalletChooserReloadError(); });
+  runtime ??= initialize(projectId, key).catch(() => {
+    throw new WalletChooserReloadError();
+  });
   const current = await runtime;
   return createChooser(current, key);
 }
 
 function savedConsent(key: string | undefined) {
   if (!key) return null;
-  try { return readWalletConsent(key); } catch { return null; }
+  try {
+    return readWalletConsent(key);
+  } catch {
+    return null;
+  }
 }
 
-function captureConnection(current: AppKitRuntime, provider: object, connectorId?: string, restoreConsent?: WalletConsent): OwnedConnection {
+function captureConnection(
+  current: AppKitRuntime,
+  provider: object,
+  connectorId?: string,
+  restoreConsent?: WalletConsent
+): OwnedConnection {
   const candidate = current.adapter.getWalletConnectProvider();
-  const candidateTopic = candidate && typeof candidate === "object"
-    ? sessionTopic(candidate as { session?: unknown })
-    : undefined;
-  const walletConnect = connectorId === "walletConnect" || current.appKit.getWalletProviderType() === "WALLET_CONNECT" && Boolean(candidateTopic);
+  const candidateTopic = candidate && typeof candidate === "object" ? sessionTopic(candidate as { session?: unknown }) : undefined;
+  const walletConnect =
+    connectorId === "walletConnect" || (current.appKit.getWalletProviderType() === "WALLET_CONNECT" && Boolean(candidateTopic));
   const walletConnectProvider = walletConnect ? candidate : undefined;
   if (walletConnect && (!walletConnectProvider || typeof walletConnectProvider !== "object")) {
     throw new WalletChooserReloadError();
   }
   const walletConnectTopic = walletConnectProvider ? candidateTopic : undefined;
   if (walletConnect && !walletConnectTopic) throw new WalletChooserReloadError();
-  if (walletConnectProvider && typeof walletConnectProvider === "object" && walletConnectTopic) current.adapter.captureWalletConnectSession(walletConnectProvider, walletConnectTopic);
+  if (walletConnectProvider && typeof walletConnectProvider === "object" && walletConnectTopic)
+    current.adapter.captureWalletConnectSession(walletConnectProvider, walletConnectTopic);
   return {
     runtimeGeneration: current.generation,
     provider,
@@ -501,26 +545,59 @@ function clearConnection(current: AppKitRuntime, connection: OwnedConnection) {
 
 function isDisconnected(current: AppKitRuntime) {
   const account = current.appKit.getAccount("eip155");
-  return current.appKit.getProvider("eip155") == null
-    && ConnectorController.getConnectorId("eip155") == null
-    && account?.isConnected !== true && account?.address == null;
+  return (
+    current.appKit.getProvider("eip155") == null &&
+    ConnectorController.getConnectorId("eip155") == null &&
+    account?.isConnected !== true &&
+    account?.address == null
+  );
 }
 
 export function hasAuthorizedRestoreSession(provider: unknown, consent: WalletConsent): boolean {
   if (!provider || typeof provider !== "object" || !("session" in provider)) return false;
   const session = provider.session;
-  if (!session || typeof session !== "object" || !("expiry" in session) || typeof session.expiry !== "number" || !Number.isSafeInteger(session.expiry) || session.expiry <= Date.now() / 1000 || !("namespaces" in session) || !session.namespaces || typeof session.namespaces !== "object" || !("eip155" in session.namespaces)) return false;
+  if (
+    !session ||
+    typeof session !== "object" ||
+    !("expiry" in session) ||
+    typeof session.expiry !== "number" ||
+    !Number.isSafeInteger(session.expiry) ||
+    session.expiry <= Date.now() / 1000 ||
+    !("namespaces" in session) ||
+    !session.namespaces ||
+    typeof session.namespaces !== "object" ||
+    !("eip155" in session.namespaces)
+  )
+    return false;
   const namespace = session.namespaces.eip155;
-  if (!namespace || typeof namespace !== "object" || !("accounts" in namespace) || !Array.isArray(namespace.accounts) || !("methods" in namespace) || !Array.isArray(namespace.methods) || !("events" in namespace) || !Array.isArray(namespace.events)) return false;
-  return namespace.accounts.some(account => typeof account === "string" && account.toLowerCase() === `eip155:${consent.chainId}:${consent.account.toLowerCase()}`)
-    && namespace.methods.includes("personal_sign") && namespace.methods.includes("eth_sendTransaction")
-    && namespace.events.includes("accountsChanged") && namespace.events.includes("chainChanged");
+  if (
+    !namespace ||
+    typeof namespace !== "object" ||
+    !("accounts" in namespace) ||
+    !Array.isArray(namespace.accounts) ||
+    !("methods" in namespace) ||
+    !Array.isArray(namespace.methods) ||
+    !("events" in namespace) ||
+    !Array.isArray(namespace.events)
+  )
+    return false;
+  return (
+    namespace.accounts.some(
+      account => typeof account === "string" && account.toLowerCase() === `eip155:${consent.chainId}:${consent.account.toLowerCase()}`
+    ) &&
+    namespace.methods.includes("personal_sign") &&
+    namespace.methods.includes("eth_sendTransaction") &&
+    namespace.events.includes("accountsChanged") &&
+    namespace.events.includes("chainChanged")
+  );
 }
 
 async function initialize(projectId: string, key?: string): Promise<AppKitRuntime> {
   const generation = {};
   let settleStartup = () => {};
-  const startupSettled = new Promise<void>(resolve => { settleStartup = resolve; });
+  const startupSettled = new Promise<void>(resolve => {
+    settleStartup = resolve;
+  });
   let current: AppKitRuntime | undefined;
   // Lexical capture is initialized before AppKit's constructor invokes virtual hooks.
   class RestoringAdapter extends LabxEthersAdapter {
@@ -528,43 +605,76 @@ async function initialize(projectId: string, key?: string): Promise<AppKitRuntim
       const consent = savedConsent(key);
       const connector = this.connectors.find(candidate => candidate.id === params.id);
       const selectedProvider = connector?.provider;
-      if (!consent || consent.chainId !== CHAIN_ID || consent.connectorId !== params.id || ConnectorController.getConnectorId("eip155") !== consent.connectorId || !connector || !selectedProvider || !isWalletProvider(selectedProvider)) throw new Error("No matching authorized wallet connection.");
-      const [accounts, chain] = await Promise.all([selectedProvider.request({ method: "eth_accounts" }), selectedProvider.request({ method: "eth_chainId" })]);
-      if (!sameConsent(savedConsent(key), consent) || this.connectors.find(candidate => candidate.id === consent.connectorId)?.provider !== selectedProvider || ConnectorController.getConnectorId("eip155") !== consent.connectorId || !Array.isArray(accounts) || typeof accounts[0] !== "string" || accounts[0].toLowerCase() !== consent.account.toLowerCase() || Number(BigInt(normalizedChainId(chain))) !== consent.chainId) throw new Error("The saved wallet connection changed.");
-      if (typeof selectedProvider.on !== "function" || typeof selectedProvider.removeListener !== "function") throw new Error("The wallet cannot report account or network changes safely.");
+      if (
+        !consent ||
+        consent.chainId !== CHAIN_ID ||
+        consent.connectorId !== params.id ||
+        ConnectorController.getConnectorId("eip155") !== consent.connectorId ||
+        !connector ||
+        !selectedProvider ||
+        !isWalletProvider(selectedProvider)
+      )
+        throw new Error("No matching authorized wallet connection.");
+      const [accounts, chain] = await Promise.all([
+        selectedProvider.request({ method: "eth_accounts" }),
+        selectedProvider.request({ method: "eth_chainId" })
+      ]);
+      if (
+        !sameConsent(savedConsent(key), consent) ||
+        this.connectors.find(candidate => candidate.id === consent.connectorId)?.provider !== selectedProvider ||
+        ConnectorController.getConnectorId("eip155") !== consent.connectorId ||
+        !Array.isArray(accounts) ||
+        typeof accounts[0] !== "string" ||
+        accounts[0].toLowerCase() !== consent.account.toLowerCase() ||
+        Number(BigInt(normalizedChainId(chain))) !== consent.chainId
+      )
+        throw new Error("The saved wallet connection changed.");
+      if (typeof selectedProvider.on !== "function" || typeof selectedProvider.removeListener !== "function")
+        throw new Error("The wallet cannot report account or network changes safely.");
       this.listenProviderEvents(connector.id, selectedProvider as Parameters<typeof this.listenProviderEvents>[1]);
-      return { address: getAddress(accounts[0]), chainId: consent.chainId, provider: selectedProvider, type: connector.type, id: connector.id };
+      return {
+        address: getAddress(accounts[0]),
+        chainId: consent.chainId,
+        provider: selectedProvider,
+        type: connector.type,
+        id: connector.id
+      };
     }
-    override async syncConnections() { /* Never select a fallback wallet during SDK initialization. */ }
+    override async syncConnections() {
+      /* Never select a fallback wallet during SDK initialization. */
+    }
   }
   const adapter = new RestoringAdapter();
-  const runtimeFor = (appKit: AppKit): AppKitRuntime => current ??= {
-    appKit,
-    adapter,
-    generation,
-    startupPending: true,
-    startupSettled
-  };
+  const runtimeFor = (appKit: AppKit): AppKitRuntime =>
+    (current ??= {
+      appKit,
+      adapter,
+      generation,
+      startupPending: true,
+      startupSettled
+    });
   class RestoringAppKit extends LabxAppKit {
     override async syncExistingConnection() {
       const consent = savedConsent(key);
       if (!consent || consent.chainId !== CHAIN_ID || ConnectorController.getConnectorId("eip155") !== consent.connectorId) return;
       const connector = adapter.connectors.find(candidate => candidate.id === consent.connectorId);
       const selectedProvider = consent.connectorId === "walletConnect" ? adapter.getWalletConnectProvider() : connector?.provider;
-      const selectedTopic = consent.connectorId === "walletConnect" && selectedProvider && typeof selectedProvider === "object"
-        ? sessionTopic(selectedProvider as { session?: unknown })
-        : undefined;
+      const selectedTopic =
+        consent.connectorId === "walletConnect" && selectedProvider && typeof selectedProvider === "object"
+          ? sessionTopic(selectedProvider as { session?: unknown })
+          : undefined;
       if (!isWalletProvider(selectedProvider)) return;
       if (consent.connectorId === "walletConnect" && (!selectedTopic || !hasAuthorizedRestoreSession(selectedProvider, consent))) return;
       try {
         await super.syncExistingConnection();
       } finally {
         // SDK adoption creates cleanup ownership even when account validation or readiness fails.
-        const stillSelected = ConnectorController.getConnectorId("eip155") === consent.connectorId
-          && this.getProvider("eip155") === selectedProvider;
-        const sameSession = consent.connectorId !== "walletConnect"
-          || adapter.getWalletConnectProvider() === selectedProvider
-            && sessionTopic(selectedProvider as { session?: unknown }) === selectedTopic;
+        const stillSelected =
+          ConnectorController.getConnectorId("eip155") === consent.connectorId && this.getProvider("eip155") === selectedProvider;
+        const sameSession =
+          consent.connectorId !== "walletConnect" ||
+          (adapter.getWalletConnectProvider() === selectedProvider &&
+            sessionTopic(selectedProvider as { session?: unknown }) === selectedTopic);
         if (stillSelected && sameSession) {
           const target = runtimeFor(this);
           if (target.active) {
@@ -577,7 +687,9 @@ async function initialize(projectId: string, key?: string): Promise<AppKitRuntim
         }
       }
     }
-    override async syncAdapterConnections() { /* Restoration is limited to the previously selected connector. */ }
+    override async syncAdapterConnections() {
+      /* Restoration is limited to the previously selected connector. */
+    }
   }
   const metadata = {
     name: "LABx",
@@ -605,21 +717,27 @@ async function initialize(projectId: string, key?: string): Promise<AppKitRuntim
       rpcMap: { [`eip155:${CHAIN_ID}`]: NETWORK.rpc }
     }
   };
-  const appKit = new RestoringAppKit({
-    ...options,
-    sdkVersion: CoreHelperUtil.generateSdkVersion([adapter], "html", PACKAGE_VERSION)
-  }, adapter);
+  const appKit = new RestoringAppKit(
+    {
+      ...options,
+      sdkVersion: CoreHelperUtil.generateSdkVersion([adapter], "html", PACKAGE_VERSION)
+    },
+    adapter
+  );
   current = runtimeFor(appKit);
   const ready = appKit.ready();
-  void ready.then(() => {
-    current!.startupPending = false;
-    // Readiness after the startup timeout means the SDK did initialize, so the chooser is usable without a reload.
-    current!.initializationFailed = false;
-    settleStartup();
-  }, () => {
-    current!.startupPending = false;
-    settleStartup();
-  });
+  void ready.then(
+    () => {
+      current!.startupPending = false;
+      // Readiness after the startup timeout means the SDK did initialize, so the chooser is usable without a reload.
+      current!.initializationFailed = false;
+      settleStartup();
+    },
+    () => {
+      current!.startupPending = false;
+      settleStartup();
+    }
+  );
   try {
     await bounded(ready, 20_000);
   } catch {
@@ -658,22 +776,31 @@ function createChooser(current: AppKitRuntime, key?: string): WalletChooser {
         claimAdoption();
       }
       if (mode === "disconnect") {
-        try { await appKit.close(); }
-        catch (error) { failure = error; }
+        try {
+          await appKit.close();
+        } catch (error) {
+          failure = error;
+        }
       }
       const captured = ownedConnection;
       if (captured) {
         try {
           if (!matchesConnection(current, captured)) {
             if (current.active === captured) {
-              if (captured.runtimeGeneration !== current.generation || !isDisconnected(current)) throw new Error("The captured wallet connection changed before cleanup.");
+              if (captured.runtimeGeneration !== current.generation || !isDisconnected(current))
+                throw new Error("The captured wallet connection changed before cleanup.");
               if (captured.walletConnectProvider) {
                 if (!captured.walletConnectTopic) throw new Error("The WalletConnect session could not be identified.");
                 if (mode === "release") adapter.releaseWalletConnectSession(captured.walletConnectProvider, captured.walletConnectTopic);
                 else {
                   await adapter.disconnectWalletConnectSession(captured.walletConnectProvider, captured.walletConnectTopic);
-                  if (current.active === captured && (captured.runtimeGeneration !== current.generation || !isDisconnected(current)
-                    || !adapter.hasDeletedWalletConnectSession(captured.walletConnectProvider, captured.walletConnectTopic))) throw new Error("The captured wallet connection changed during cleanup.");
+                  if (
+                    current.active === captured &&
+                    (captured.runtimeGeneration !== current.generation ||
+                      !isDisconnected(current) ||
+                      !adapter.hasDeletedWalletConnectSession(captured.walletConnectProvider, captured.walletConnectTopic))
+                  )
+                    throw new Error("The captured wallet connection changed during cleanup.");
                 }
               }
               if (current.active === captured) clearConnection(current, captured);
@@ -691,7 +818,10 @@ function createChooser(current: AppKitRuntime, key?: string): WalletChooser {
                 ownedConnection = undefined;
                 disconnectAppKit = false;
               } else {
-                if (captured.runtimeGeneration !== current.generation || !adapter.hasDeletedWalletConnectSession(captured.walletConnectProvider, captured.walletConnectTopic)) {
+                if (
+                  captured.runtimeGeneration !== current.generation ||
+                  !adapter.hasDeletedWalletConnectSession(captured.walletConnectProvider, captured.walletConnectTopic)
+                ) {
                   throw new Error("The captured wallet connection changed during cleanup.");
                 }
                 const sameProvider = appKit.getProvider("eip155") === captured.provider;
@@ -718,9 +848,14 @@ function createChooser(current: AppKitRuntime, key?: string): WalletChooser {
     })();
     const lease = { owner, promise: disconnecting };
     cleanupLease = lease;
-    void disconnecting.then(() => {
-      if (cleanupLease === lease) cleanupLease = undefined;
-    }, () => { cleanupFailed = true; });
+    void disconnecting.then(
+      () => {
+        if (cleanupLease === lease) cleanupLease = undefined;
+      },
+      () => {
+        cleanupFailed = true;
+      }
+    );
     return disconnecting;
   };
 
@@ -728,23 +863,65 @@ function createChooser(current: AppKitRuntime, key?: string): WalletChooser {
     remember(snapshot) {
       if (!key) return;
       const captured = ownedConnection;
-      if (!connected || !captured?.connectorId || !matchesConnection(current, captured) || appKit.getAccount("eip155")?.address?.toLowerCase() !== snapshot.account.toLowerCase() || snapshot.chainId !== CHAIN_ID) throw new WalletSelectionChangedError();
+      if (
+        !connected ||
+        !captured?.connectorId ||
+        !matchesConnection(current, captured) ||
+        appKit.getAccount("eip155")?.address?.toLowerCase() !== snapshot.account.toLowerCase() ||
+        snapshot.chainId !== CHAIN_ID
+      )
+        throw new WalletSelectionChangedError();
       saveWalletConsent(key, { connectorId: captured.connectorId, account: snapshot.account, chainId: snapshot.chainId });
     },
     async restore(signal) {
       if (current.initializationFailed) return null;
       const consent = savedConsent(key);
       const captured = ownedConnection;
-      if (signal.aborted || !consent || !captured || !sameConsent(captured.restoreConsent ?? null, consent) || cleanupFailed || cleanupLease || pendingAttempt || !matchesConnection(current, captured) || ConnectorController.getConnectorId("eip155") !== consent.connectorId) return null;
+      if (
+        signal.aborted ||
+        !consent ||
+        !captured ||
+        !sameConsent(captured.restoreConsent ?? null, consent) ||
+        cleanupFailed ||
+        cleanupLease ||
+        pendingAttempt ||
+        !matchesConnection(current, captured) ||
+        ConnectorController.getConnectorId("eip155") !== consent.connectorId
+      )
+        return null;
       const raw = appKit.getProvider<unknown>("eip155");
       if (!isWalletProvider(raw) || raw !== captured.provider) return null;
-      if (consent.connectorId === "walletConnect" && (raw !== adapter.getWalletConnectProvider() || !hasAuthorizedRestoreSession(raw, consent))) return null;
+      if (
+        consent.connectorId === "walletConnect" &&
+        (raw !== adapter.getWalletConnectProvider() || !hasAuthorizedRestoreSession(raw, consent))
+      )
+        return null;
       const provider = bridgeProvider(raw);
       for (let read = 0; read < 2; read++) {
-        const [chain, accounts] = await Promise.all([provider.request({ method: "eth_chainId" }), provider.request({ method: "eth_accounts" })]);
+        const [chain, accounts] = await Promise.all([
+          provider.request({ method: "eth_chainId" }),
+          provider.request({ method: "eth_accounts" })
+        ]);
         const account = appKit.getAccount("eip155");
-        if (signal.aborted || !sameConsent(savedConsent(key), consent) || ConnectorController.getConnectorId("eip155") !== consent.connectorId || appKit.getProvider("eip155") !== raw || !account?.isConnected || account.address?.toLowerCase() !== consent.account.toLowerCase() || typeof chain !== "string" || Number(BigInt(chain)) !== consent.chainId || !Array.isArray(accounts) || typeof accounts[0] !== "string" || accounts[0].toLowerCase() !== consent.account.toLowerCase()) return null;
-        if (consent.connectorId === "walletConnect" && (raw !== adapter.getWalletConnectProvider() || !hasAuthorizedRestoreSession(raw, consent))) return null;
+        if (
+          signal.aborted ||
+          !sameConsent(savedConsent(key), consent) ||
+          ConnectorController.getConnectorId("eip155") !== consent.connectorId ||
+          appKit.getProvider("eip155") !== raw ||
+          !account?.isConnected ||
+          account.address?.toLowerCase() !== consent.account.toLowerCase() ||
+          typeof chain !== "string" ||
+          Number(BigInt(chain)) !== consent.chainId ||
+          !Array.isArray(accounts) ||
+          typeof accounts[0] !== "string" ||
+          accounts[0].toLowerCase() !== consent.account.toLowerCase()
+        )
+          return null;
+        if (
+          consent.connectorId === "walletConnect" &&
+          (raw !== adapter.getWalletConnectProvider() || !hasAuthorizedRestoreSession(raw, consent))
+        )
+          return null;
       }
       connected = true;
       return provider;
@@ -789,7 +966,13 @@ function createChooser(current: AppKitRuntime, key?: string): WalletChooser {
               cancel(new Error("The selected wallet changed while connecting. Please retry."));
               return;
             }
-            if (typeof chain !== "string" || Number(BigInt(chain)) !== CHAIN_ID || !Array.isArray(accounts) || typeof accounts[0] !== "string" || accounts[0].toLowerCase() !== account.address?.toLowerCase()) {
+            if (
+              typeof chain !== "string" ||
+              Number(BigInt(chain)) !== CHAIN_ID ||
+              !Array.isArray(accounts) ||
+              typeof accounts[0] !== "string" ||
+              accounts[0].toLowerCase() !== account.address?.toLowerCase()
+            ) {
               throw new Error(`The selected wallet did not return the approved ${NETWORK.name} account.`);
             }
             await adapter.waitForController(attempt);
@@ -804,7 +987,15 @@ function createChooser(current: AppKitRuntime, key?: string): WalletChooser {
               provider.request({ method: "eth_accounts" })
             ]);
             if (settled || signal.aborted || attempt.cancelled) return;
-            if (appKit.getProvider("eip155") !== rawProvider || currentAccount?.address?.toLowerCase() !== account.address?.toLowerCase() || typeof currentChain !== "string" || Number(BigInt(currentChain)) !== CHAIN_ID || !Array.isArray(currentAccounts) || typeof currentAccounts[0] !== "string" || currentAccounts[0].toLowerCase() !== currentAccount?.address?.toLowerCase()) {
+            if (
+              appKit.getProvider("eip155") !== rawProvider ||
+              currentAccount?.address?.toLowerCase() !== account.address?.toLowerCase() ||
+              typeof currentChain !== "string" ||
+              Number(BigInt(currentChain)) !== CHAIN_ID ||
+              !Array.isArray(currentAccounts) ||
+              typeof currentAccounts[0] !== "string" ||
+              currentAccounts[0].toLowerCase() !== currentAccount?.address?.toLowerCase()
+            ) {
               cancel(new Error("The selected wallet changed while connecting. Please retry."));
               return;
             }
@@ -829,7 +1020,9 @@ function createChooser(current: AppKitRuntime, key?: string): WalletChooser {
           reject(error);
         };
         const unsubscribeCancellation = adapter.onCancel(attempt, cancel);
-        const unsubscribeAccount = appKit.subscribeAccount(() => { void accept(); }, "eip155");
+        const unsubscribeAccount = appKit.subscribeAccount(() => {
+          void accept();
+        }, "eip155");
         const unsubscribeState = appKit.subscribeState(state => {
           if (state.open) opened = true;
           else if (opened && !connected && !observedProvider && !adapter.hasCompletedConnection(attempt)) cancel();
@@ -851,8 +1044,9 @@ function createChooser(current: AppKitRuntime, key?: string): WalletChooser {
         const opening = adapter.trackOpening(attempt, async () => {
           await appKit.open({ view: "Connect", namespace: "eip155" });
           if (signal.aborted || attempt.cancelled) {
-            try { await appKit.close(); }
-            catch {
+            try {
+              await appKit.close();
+            } catch {
               cleanupFailed = true;
               throw new WalletChooserReloadError();
             }
@@ -878,8 +1072,11 @@ function createChooser(current: AppKitRuntime, key?: string): WalletChooser {
         if (!connected) {
           adapter.cancelAttempt(attempt, Boolean(appKit.getState().connectingWallet));
         }
-        try { await appKit.close(); }
-        catch { cleanupFailed = true; }
+        try {
+          await appKit.close();
+        } catch {
+          cleanupFailed = true;
+        }
         adapter.finishChooser(attempt);
         if (!connected) {
           void attempt.settled.finally(() => {
@@ -910,14 +1107,16 @@ function bridgeProvider(raw: WalletProvider): WalletProvider {
       return input.method === "eth_chainId" ? normalizedChainId(result) : result;
     },
     on(event, listener) {
-      const forwarded = event === "chainChanged"
-        ? (chain: unknown, ...rest: unknown[]) => {
-            let forwardedChain = chain;
-            try { forwardedChain = normalizedChainEvent(chain); }
-            catch {}
-            listener(forwardedChain, ...rest);
-          }
-        : listener;
+      const forwarded =
+        event === "chainChanged"
+          ? (chain: unknown, ...rest: unknown[]) => {
+              let forwardedChain = chain;
+              try {
+                forwardedChain = normalizedChainEvent(chain);
+              } catch {}
+              listener(forwardedChain, ...rest);
+            }
+          : listener;
       const eventListeners = listeners.get(event) ?? new Map();
       eventListeners.set(listener, forwarded);
       listeners.set(event, eventListeners);

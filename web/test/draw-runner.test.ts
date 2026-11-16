@@ -1,20 +1,64 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import {
-  createPublicClient, decodeFunctionData, encodeAbiParameters, encodeErrorResult, encodeFunctionData, encodeFunctionResult, EstimateGasExecutionError, ExecutionRevertedError, http, HttpRequestError, InsufficientFundsError, keccak256, pad, parseEther,
-  parseAbi, parseGwei, TimeoutError, toHex, WaitForTransactionReceiptTimeoutError, zeroAddress, zeroHash, type Address, type Hex
+  createPublicClient,
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeErrorResult,
+  encodeFunctionData,
+  encodeFunctionResult,
+  EstimateGasExecutionError,
+  ExecutionRevertedError,
+  http,
+  HttpRequestError,
+  InsufficientFundsError,
+  keccak256,
+  pad,
+  parseEther,
+  parseAbi,
+  parseGwei,
+  TimeoutError,
+  toHex,
+  WaitForTransactionReceiptTimeoutError,
+  zeroAddress,
+  zeroHash,
+  type Address,
+  type Hex
 } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { raffleAbi } from "../lib/chain/abi";
 import type { PreparedAction, Raffle, RaffleSnapshot } from "../lib/chain/types";
 import { MemoryStore } from "../lib/store";
 import type { Store } from "../lib/points";
-import { assertRunnerCall, finalPhase, mayNeedRunner, nextRunnerAction, SCAN_CONCURRENCY, scanRaffles, scanWindow, type RunnerAction, type ScanResult } from "../lib/draw-runner/decide";
+import {
+  assertRunnerCall,
+  finalPhase,
+  mayNeedRunner,
+  nextRunnerAction,
+  SCAN_CONCURRENCY,
+  scanRaffles,
+  scanWindow,
+  type RunnerAction,
+  type ScanResult
+} from "../lib/draw-runner/decide";
 import { createDrawChain, privilegedAddresses } from "../lib/draw-runner/chain";
 import { PRIORITY_FEE_FLOOR } from "../lib/chain/network-fee";
 import { errorCategory, RunnerTimeoutError, within } from "../lib/draw-runner/errors";
 import { createDrawCronHandler, runnerAccount } from "../lib/draw-runner/http";
 import {
-  GAS_CAP, LEASE_BUCKET_MS, leaseKeys, MAX_FEE_PER_GAS, MIN_BALANCE, requiredBalance, RUN_MS, SCAN_FLOOR_MS, SCAN_LIMIT, SCAN_MS, type DrawChain, type Quote, type RunItem, type SendResult
+  GAS_CAP,
+  LEASE_BUCKET_MS,
+  leaseKeys,
+  MAX_FEE_PER_GAS,
+  MIN_BALANCE,
+  requiredBalance,
+  RUN_MS,
+  SCAN_FLOOR_MS,
+  SCAN_LIMIT,
+  SCAN_MS,
+  type DrawChain,
+  type Quote,
+  type RunItem,
+  type SendResult
 } from "../lib/draw-runner/run";
 
 // Anvil's public test mnemonic. These keys hold nothing outside a local test chain.
@@ -30,25 +74,67 @@ const contract: Address = "0x5555555555555555555555555555555555555555";
 const seller: Address = "0x1111111111111111111111111111111111111111";
 const owner: Address = "0x3333333333333333333333333333333333333333";
 const secret = "draw-cron-secret-0123456789";
-const DAY = 86_400n, GRACE = 7n * DAY, SALES_END = 1_000_000n;
+const DAY = 86_400n,
+  GRACE = 7n * DAY,
+  SALES_END = 1_000_000n;
 
 function snapshot(overrides: Partial<Raffle> = {}, extra: { now?: bigint; lotCount?: bigint; paused?: boolean } = {}): RaffleSnapshot {
   return {
-    id: 7n, block: { number: 1n, hash: zeroHash, timestamp: extra.now ?? SALES_END },
+    id: 7n,
+    block: { number: 1n, hash: zeroHash, timestamp: extra.now ?? SALES_END },
     raffle: {
-      seller, nft: "0x2222222222222222222222222222222222222222", tokenId: 1n,
-      salesEnd: SALES_END, createdAt: 1n, drawnAt: 0n, vrfRequestedAt: 0n, phase: 1, escrowed: true, snapshotted: false, revealed: false,
-      reserveNonce: zeroHash, reserveCommit: zeroHash, publicHash: zeroHash, lotCursor: 0n, snapshotTotal: 0n,
-      principalEscrow: 2_000_000n, feeEscrow: 40_000n, vrfRequestId: 0n, randomWord: 0n, winner: zeroAddress, packCount: 1, title: "Fixture",
+      seller,
+      nft: "0x2222222222222222222222222222222222222222",
+      tokenId: 1n,
+      salesEnd: SALES_END,
+      createdAt: 1n,
+      drawnAt: 0n,
+      vrfRequestedAt: 0n,
+      phase: 1,
+      escrowed: true,
+      snapshotted: false,
+      revealed: false,
+      reserveNonce: zeroHash,
+      reserveCommit: zeroHash,
+      publicHash: zeroHash,
+      lotCursor: 0n,
+      snapshotTotal: 0n,
+      principalEscrow: 2_000_000n,
+      feeEscrow: 40_000n,
+      vrfRequestId: 0n,
+      randomWord: 0n,
+      winner: zeroAddress,
+      packCount: 1,
+      title: "Fixture",
       ...overrides
     },
-    admission: { status: "opened", reviewHash: null, record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: owner, approvedAtOpening: true } },
-    packs: [], policy: {
-      treasury: owner, termsHash: zeroHash, coordinator: zeroAddress, keyHash: zeroHash,
-      subscriptionId: 1n, callbackGasLimit: 500_000, requestConfirmations: 3, nativePayment: true, buyerFeeBps: 200, sellerFeeBps: 200, minBuyerFeeUsdc: 2_500_000n
+    admission: {
+      status: "opened",
+      reviewHash: null,
+      record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: owner, approvedAtOpening: true }
     },
-    lotCount: extra.lotCount ?? 2n, paused: extra.paused ?? false, owner, ethEnabled: false,
-    accounting: { grossPrincipal: 2_000_000n, buyerFees: 40_000n }, drawStartGrace: GRACE, randomnessGrace: GRACE, revealGrace: GRACE
+    packs: [],
+    policy: {
+      treasury: owner,
+      termsHash: zeroHash,
+      coordinator: zeroAddress,
+      keyHash: zeroHash,
+      subscriptionId: 1n,
+      callbackGasLimit: 500_000,
+      requestConfirmations: 3,
+      nativePayment: true,
+      buyerFeeBps: 200,
+      sellerFeeBps: 200,
+      minBuyerFeeUsdc: 2_500_000n
+    },
+    lotCount: extra.lotCount ?? 2n,
+    paused: extra.paused ?? false,
+    owner,
+    ethEnabled: false,
+    accounting: { grossPrincipal: 2_000_000n, buyerFees: 40_000n },
+    drawStartGrace: GRACE,
+    randomnessGrace: GRACE,
+    revealGrace: GRACE
   };
 }
 
@@ -63,16 +149,44 @@ describe("draw runner decision table", () => {
     ["open one second before the draw-start deadline", snapshot({}, { now: SALES_END + GRACE - 1n }), { kind: "close", id: 7n }],
     ["open at the draw-start deadline", snapshot({}, { now: SALES_END + GRACE }), null],
     ["closed and not counted", snapshot({ phase: 2 }, { now: SALES_END + 1n }), { kind: "snapshot", id: 7n, maxSteps: 100n }],
-    ["closed and partly counted", snapshot({ phase: 2, lotCursor: 100n, snapshotTotal: 300n }, { now: SALES_END + 1n, lotCount: 250n }), { kind: "snapshot", id: 7n, maxSteps: 100n }],
+    [
+      "closed and partly counted",
+      snapshot({ phase: 2, lotCursor: 100n, snapshotTotal: 300n }, { now: SALES_END + 1n, lotCount: 250n }),
+      { kind: "snapshot", id: 7n, maxSteps: 100n }
+    ],
     ["closed and not counted at the draw-start deadline", snapshot({ phase: 2 }, { now: SALES_END + GRACE }), null],
-    ["closed and counted", snapshot({ phase: 2, snapshotted: true, snapshotTotal: 6n }, { now: SALES_END + 1n }), { kind: "requestRandomness", id: 7n }],
-    ["closed and counted one second before the draw-start deadline", snapshot({ phase: 2, snapshotted: true, snapshotTotal: 6n }, { now: SALES_END + GRACE - 1n }), { kind: "requestRandomness", id: 7n }],
-    ["closed and counted at the draw-start deadline", snapshot({ phase: 2, snapshotted: true, snapshotTotal: 6n }, { now: SALES_END + GRACE }), null],
+    [
+      "closed and counted",
+      snapshot({ phase: 2, snapshotted: true, snapshotTotal: 6n }, { now: SALES_END + 1n }),
+      { kind: "requestRandomness", id: 7n }
+    ],
+    [
+      "closed and counted one second before the draw-start deadline",
+      snapshot({ phase: 2, snapshotted: true, snapshotTotal: 6n }, { now: SALES_END + GRACE - 1n }),
+      { kind: "requestRandomness", id: 7n }
+    ],
+    [
+      "closed and counted at the draw-start deadline",
+      snapshot({ phase: 2, snapshotted: true, snapshotTotal: 6n }, { now: SALES_END + GRACE }),
+      null
+    ],
     ["closed with an empty count", snapshot({ phase: 2, snapshotted: true, snapshotTotal: 0n }, { now: SALES_END + 1n }), null],
     ["drawing", snapshot({ phase: 3, vrfRequestedAt: SALES_END + 1n }, { now: SALES_END + GRACE * 3n }), null],
-    ["drawn and confirmed", snapshot({ phase: 4, drawnAt: SALES_END + 10n, revealed: true }, { now: SALES_END + 11n }), { kind: "settle", id: 7n }],
-    ["drawn, not confirmed, inside the reveal grace", snapshot({ phase: 4, drawnAt: SALES_END + 10n }, { now: SALES_END + 10n + GRACE - 1n }), null],
-    ["drawn, not confirmed, at the end of the reveal grace", snapshot({ phase: 4, drawnAt: SALES_END + 10n }, { now: SALES_END + 10n + GRACE }), { kind: "settle", id: 7n }],
+    [
+      "drawn and confirmed",
+      snapshot({ phase: 4, drawnAt: SALES_END + 10n, revealed: true }, { now: SALES_END + 11n }),
+      { kind: "settle", id: 7n }
+    ],
+    [
+      "drawn, not confirmed, inside the reveal grace",
+      snapshot({ phase: 4, drawnAt: SALES_END + 10n }, { now: SALES_END + 10n + GRACE - 1n }),
+      null
+    ],
+    [
+      "drawn, not confirmed, at the end of the reveal grace",
+      snapshot({ phase: 4, drawnAt: SALES_END + 10n }, { now: SALES_END + 10n + GRACE }),
+      { kind: "settle", id: 7n }
+    ],
     ["settled", snapshot({ phase: 5, revealed: true }, { now: SALES_END + GRACE * 4n }), null],
     ["cancelled", snapshot({ phase: 6 }, { now: SALES_END + GRACE * 4n }), null]
   ];
@@ -80,7 +194,11 @@ describe("draw runner decision table", () => {
     expect(nextRunnerAction(state, runner)).toEqual(expected);
   });
   it.each(cases)("the scan filter keeps %s whenever the runner has work", (_, state, expected) => {
-    const kept = mayNeedRunner(state.raffle, { now: state.block.timestamp, drawStartGrace: state.drawStartGrace, revealGrace: state.revealGrace });
+    const kept = mayNeedRunner(state.raffle, {
+      now: state.block.timestamp,
+      drawStartGrace: state.drawStartGrace,
+      revealGrace: state.revealGrace
+    });
     if (expected) expect(kept).toBe(true);
   });
   it("drops raffles the runner never acts on from the scan", () => {
@@ -102,17 +220,24 @@ describe("draw runner scan window", () => {
   });
   it("resumes from the cursor and wraps past the newest raffle", () => {
     const first = scanWindow(1n, 1n, [], 121n, 50);
-    expect(first.ids[0]).toBe(1n); expect(first.ids.at(-1)).toBe(50n); expect(first.nextCursor).toBe(51n);
+    expect(first.ids[0]).toBe(1n);
+    expect(first.ids.at(-1)).toBe(50n);
+    expect(first.nextCursor).toBe(51n);
     const third = scanWindow(101n, 1n, [], 121n, 50);
-    expect(third.ids.slice(0, 2)).toEqual([101n, 102n]); expect(third.ids.slice(19, 21)).toEqual([120n, 1n]);
-    expect(third.ids).toHaveLength(50); expect(third.nextCursor).toBe(31n);
+    expect(third.ids.slice(0, 2)).toEqual([101n, 102n]);
+    expect(third.ids.slice(19, 21)).toEqual([120n, 1n]);
+    expect(third.ids).toHaveLength(50);
+    expect(third.nextCursor).toBe(31n);
   });
   it("restarts at the first raffle when the saved cursor is out of range", () => {
     expect(scanWindow(0n, 1n, [], 4n, 2)).toEqual({ ids: [1n, 2n], nextCursor: 3n });
     expect(scanWindow(99n, 1n, [], 4n, 2)).toEqual({ ids: [1n, 2n], nextCursor: 3n });
   });
   it("starts at the low-water mark and wraps back to it instead of to the first raffle", () => {
-    expect(scanWindow(1n, 11n, [], 21n, 50)).toEqual({ ids: Array.from({ length: 10 }, (_, index) => BigInt(index + 11)), nextCursor: 11n });
+    expect(scanWindow(1n, 11n, [], 21n, 50)).toEqual({
+      ids: Array.from({ length: 10 }, (_, index) => BigInt(index + 11)),
+      nextCursor: 11n
+    });
     expect(scanWindow(18n, 11n, [], 21n, 5)).toEqual({ ids: [18n, 19n, 20n, 11n, 12n], nextCursor: 13n });
     expect(scanWindow(5n, 21n, [], 21n, 50)).toEqual({ ids: [], nextCursor: 21n });
   });
@@ -120,16 +245,41 @@ describe("draw runner scan window", () => {
 
 describe("draw runner low-water mark", () => {
   const raffles = (phases: readonly number[]) => phases.map(phase => snapshot({ phase }).raffle);
-  function scan(phases: readonly number[], options: { cursor?: bigint; lowWater?: bigint; open?: bigint[]; limit?: number; timeoutMs?: number; read?: (id: bigint) => Promise<Raffle> | undefined } = {}) {
+  function scan(
+    phases: readonly number[],
+    options: {
+      cursor?: bigint;
+      lowWater?: bigint;
+      open?: bigint[];
+      limit?: number;
+      timeoutMs?: number;
+      read?: (id: bigint) => Promise<Raffle> | undefined;
+    } = {}
+  ) {
     const all = raffles(phases);
     return scanRaffles({
-      cursor: options.cursor ?? 1n, lowWater: options.lowWater ?? 1n, open: options.open ?? [], nextId: BigInt(phases.length + 1), limit: options.limit ?? SCAN_LIMIT, timeoutMs: options.timeoutMs ?? 10_000,
-      read: async id => options.read?.(id) ?? all[Number(id) - 1], keep: () => false, final: finalPhase
+      cursor: options.cursor ?? 1n,
+      lowWater: options.lowWater ?? 1n,
+      open: options.open ?? [],
+      nextId: BigInt(phases.length + 1),
+      limit: options.limit ?? SCAN_LIMIT,
+      timeoutMs: options.timeoutMs ?? 10_000,
+      read: async id => options.read?.(id) ?? all[Number(id) - 1],
+      keep: () => false,
+      final: finalPhase
     });
   }
 
   it("counts only settled and cancelled raffles as final", () => {
-    expect([0, 1, 2, 3, 4, 5, 6].map(phase => finalPhase(snapshot({ phase }).raffle))).toEqual([false, false, false, false, false, true, true]);
+    expect([0, 1, 2, 3, 4, 5, 6].map(phase => finalPhase(snapshot({ phase }).raffle))).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]);
   });
   it("moves over settled and cancelled raffles from the mark, and lists the raffles it passes on the way that are not", async () => {
     expect(await scan([5, 6, 5, 0, 5, 6])).toMatchObject({ lowWater: 7n, open: [4n] });
@@ -141,17 +291,41 @@ describe("draw runner low-water mark", () => {
   it("reads the listed raffles, drops those now settled or cancelled, and keeps those it did not read", async () => {
     const read: bigint[] = [];
     // Raffles 1 and 2 were listed below the mark at 3. Raffle 1 has since been cancelled.
-    expect(await scan([6, 0, 5, 5], { lowWater: 3n, open: [1n, 2n], read: id => { read.push(id); return undefined; } })).toMatchObject({ lowWater: 5n, open: [2n], nextCursor: 1n });
+    expect(
+      await scan([6, 0, 5, 5], {
+        lowWater: 3n,
+        open: [1n, 2n],
+        read: id => {
+          read.push(id);
+          return undefined;
+        }
+      })
+    ).toMatchObject({ lowWater: 5n, open: [2n], nextCursor: 1n });
     expect(read).toEqual([1n, 2n, 3n, 4n]);
-    expect(await scan([6, 0, 5, 5], { lowWater: 3n, open: [1n, 2n], cursor: 3n, limit: 2 })).toMatchObject({ lowWater: 5n, open: [1n, 2n], nextCursor: 1n });
+    expect(await scan([6, 0, 5, 5], { lowWater: 3n, open: [1n, 2n], cursor: 3n, limit: 2 })).toMatchObject({
+      lowWater: 5n,
+      open: [1n, 2n],
+      nextCursor: 1n
+    });
   });
   it("lists no more raffles than one scan reads, and then waits at the first raffle it cannot list", async () => {
-    expect(await scan([0, 0, 0, 5], { lowWater: 3n, open: [1n, 2n], cursor: 3n, limit: 2 })).toMatchObject({ lowWater: 3n, open: [1n, 2n] });
-    expect(await scan([0, 0, 0, 5], { lowWater: 3n, open: [1n, 2n], cursor: 3n, limit: 3 })).toMatchObject({ lowWater: 5n, open: [1n, 2n, 3n] });
+    expect(await scan([0, 0, 0, 5], { lowWater: 3n, open: [1n, 2n], cursor: 3n, limit: 2 })).toMatchObject({
+      lowWater: 3n,
+      open: [1n, 2n]
+    });
+    expect(await scan([0, 0, 0, 5], { lowWater: 3n, open: [1n, 2n], cursor: 3n, limit: 3 })).toMatchObject({
+      lowWater: 5n,
+      open: [1n, 2n, 3n]
+    });
   });
   it("never moves past a raffle whose read failed or did not finish", async () => {
-    expect(await scan([5, 5, 5, 5, 5], { read: id => id === 3n ? Promise.reject(new Error("rpc failed")) : undefined })).toMatchObject({ lowWater: 3n, stop: "interrupted" });
-    expect(await scan([5, 5, 5, 5, 5], { timeoutMs: 30, read: id => id === 3n ? new Promise<never>(() => {}) : undefined })).toMatchObject({ lowWater: 3n, stop: "deadline" });
+    expect(await scan([5, 5, 5, 5, 5], { read: id => (id === 3n ? Promise.reject(new Error("rpc failed")) : undefined) })).toMatchObject({
+      lowWater: 3n,
+      stop: "interrupted"
+    });
+    expect(
+      await scan([5, 5, 5, 5, 5], { timeoutMs: 30, read: id => (id === 3n ? new Promise<never>(() => {}) : undefined) })
+    ).toMatchObject({ lowWater: 3n, stop: "deadline" });
   });
   it("does not move when the mark is outside the raffles read, and follows a wrap back to it", async () => {
     expect(await scan([5, 5, 5, 5, 5, 5], { cursor: 4n, limit: 2 })).toMatchObject({ lowWater: 1n, nextCursor: 6n });
@@ -159,7 +333,16 @@ describe("draw runner low-water mark", () => {
   });
   it("starts from the first raffle when the mark is above the raffle count", async () => {
     const read: bigint[] = [];
-    expect(await scan([0, 5], { lowWater: 9n, open: [3n], read: id => { read.push(id); return undefined; } })).toMatchObject({ lowWater: 3n, open: [1n] });
+    expect(
+      await scan([0, 5], {
+        lowWater: 9n,
+        open: [3n],
+        read: id => {
+          read.push(id);
+          return undefined;
+        }
+      })
+    ).toMatchObject({ lowWater: 3n, open: [1n] });
     expect(read).toEqual([1n, 2n]);
   });
 });
@@ -172,26 +355,89 @@ describe("draw runner scan reads", () => {
 
   it("reads the window at most SCAN_CONCURRENCY at a time and keeps the raffles that pass", async () => {
     expect(SCAN_CONCURRENCY).toBe(8);
-    let active = 0, peak = 0;
-    const read = async (id: bigint) => { active++; peak = Math.max(peak, active); await new Promise(done => setTimeout(done, 1)); active--; return id; };
-    const result = await scanRaffles({ cursor: 991n, lowWater: 1n, open: [], nextId: 1001n, limit: SCAN_LIMIT, timeoutMs: 10_000, read, keep: even, final: never });
+    let active = 0,
+      peak = 0;
+    const read = async (id: bigint) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise(done => setTimeout(done, 1));
+      active--;
+      return id;
+    };
+    const result = await scanRaffles({
+      cursor: 991n,
+      lowWater: 1n,
+      open: [],
+      nextId: 1001n,
+      limit: SCAN_LIMIT,
+      timeoutMs: 10_000,
+      read,
+      keep: even,
+      final: never
+    });
     expect(peak).toBe(SCAN_CONCURRENCY);
-    expect(result).toEqual({ candidates: [...ids(1000).slice(990), ...ids(490)].filter(even), nextCursor: 491n, lowWater: 1n, open: [], stop: null, readCount: 500 });
+    expect(result).toEqual({
+      candidates: [...ids(1000).slice(990), ...ids(490)].filter(even),
+      nextCursor: 491n,
+      lowWater: 1n,
+      open: [],
+      stop: null,
+      readCount: 500
+    });
   });
 
   it("keeps the raffles before a failed read and resumes after it", async () => {
-    const read = async (id: bigint) => { if (id === 7n) throw new Error("rpc failed"); return id; };
-    expect(await scanRaffles({ cursor: 1n, lowWater: 1n, open: [], nextId: 21n, limit: 20, timeoutMs: 10_000, read, keep: () => true, final: never }))
-      .toEqual({ candidates: ids(6), nextCursor: 8n, lowWater: 1n, open: [], stop: "interrupted", readCount: 6 });
-    expect(await scanRaffles({ cursor: 1n, lowWater: 1n, open: [], nextId: 21n, limit: 7, timeoutMs: 10_000, read, keep: () => true, final: never }))
-      .toEqual({ candidates: ids(6), nextCursor: 8n, lowWater: 1n, open: [], stop: "interrupted", readCount: 6 });
+    const read = async (id: bigint) => {
+      if (id === 7n) throw new Error("rpc failed");
+      return id;
+    };
+    expect(
+      await scanRaffles({
+        cursor: 1n,
+        lowWater: 1n,
+        open: [],
+        nextId: 21n,
+        limit: 20,
+        timeoutMs: 10_000,
+        read,
+        keep: () => true,
+        final: never
+      })
+    ).toEqual({ candidates: ids(6), nextCursor: 8n, lowWater: 1n, open: [], stop: "interrupted", readCount: 6 });
+    expect(
+      await scanRaffles({
+        cursor: 1n,
+        lowWater: 1n,
+        open: [],
+        nextId: 21n,
+        limit: 7,
+        timeoutMs: 10_000,
+        read,
+        keep: () => true,
+        final: never
+      })
+    ).toEqual({ candidates: ids(6), nextCursor: 8n, lowWater: 1n, open: [], stop: "interrupted", readCount: 6 });
   });
 
   it("keeps the raffles read before the time ran out, resumes at the first unread raffle and starts no read after that", async () => {
     const reads: bigint[] = [];
-    const read = (id: bigint) => { reads.push(id); return id === 5n ? new Promise<bigint>(() => {}) : new Promise<bigint>(done => setTimeout(() => done(id), 2)); };
-    expect(await scanRaffles({ cursor: 1n, lowWater: 1n, open: [], nextId: 1001n, limit: SCAN_LIMIT, timeoutMs: 30, read, keep: () => true, final: never }))
-      .toEqual({ candidates: ids(4), nextCursor: 5n, lowWater: 1n, open: [], stop: "deadline", readCount: 4 });
+    const read = (id: bigint) => {
+      reads.push(id);
+      return id === 5n ? new Promise<bigint>(() => {}) : new Promise<bigint>(done => setTimeout(() => done(id), 2));
+    };
+    expect(
+      await scanRaffles({
+        cursor: 1n,
+        lowWater: 1n,
+        open: [],
+        nextId: 1001n,
+        limit: SCAN_LIMIT,
+        timeoutMs: 30,
+        read,
+        keep: () => true,
+        final: never
+      })
+    ).toEqual({ candidates: ids(4), nextCursor: 5n, lowWater: 1n, open: [], stop: "deadline", readCount: 4 });
     const count = reads.length;
     expect(count).toBeGreaterThan(SCAN_CONCURRENCY);
     expect(count).toBeLessThan(SCAN_LIMIT);
@@ -201,16 +447,32 @@ describe("draw runner scan reads", () => {
 });
 
 function prepared(action: RunnerAction, changes: Partial<PreparedAction> = {}): PreparedAction {
-  const data = action.kind === "snapshot"
-    ? encodeFunctionData({ abi: raffleAbi, functionName: "snapshot", args: [action.id, action.maxSteps] })
-    : encodeFunctionData({ abi: raffleAbi, functionName: action.kind, args: [action.id] });
-  return { action, account: runner, chainId: 31337, to: contract, value: 0n, data, title: action.kind, amountUsdc: 0n, recipient: contract, block: { number: 1n, hash: zeroHash, timestamp: 1n }, walletRevision: 0, ...changes };
+  const data =
+    action.kind === "snapshot"
+      ? encodeFunctionData({ abi: raffleAbi, functionName: "snapshot", args: [action.id, action.maxSteps] })
+      : encodeFunctionData({ abi: raffleAbi, functionName: action.kind, args: [action.id] });
+  return {
+    action,
+    account: runner,
+    chainId: 31337,
+    to: contract,
+    value: 0n,
+    data,
+    title: action.kind,
+    amountUsdc: 0n,
+    recipient: contract,
+    block: { number: 1n, hash: zeroHash, timestamp: 1n },
+    walletRevision: 0,
+    ...changes
+  };
 }
 
 describe("draw runner call allowlist", () => {
   it("accepts the expected zero-value raffle call", () => {
     expect(() => assertRunnerCall(prepared({ kind: "close", id: 7n }), { kind: "close", id: 7n }, contract)).not.toThrow();
-    expect(() => assertRunnerCall(prepared({ kind: "snapshot", id: 7n, maxSteps: 100n }), { kind: "snapshot", id: 7n, maxSteps: 100n }, contract)).not.toThrow();
+    expect(() =>
+      assertRunnerCall(prepared({ kind: "snapshot", id: 7n, maxSteps: 100n }), { kind: "snapshot", id: 7n, maxSteps: 100n }, contract)
+    ).not.toThrow();
   });
   const close: RunnerAction = { kind: "close", id: 7n };
   it.each([
@@ -218,7 +480,11 @@ describe("draw runner call allowlist", () => {
     ["nonzero value", prepared(close, { value: 1n }), close],
     ["another function", prepared(close, { data: encodeFunctionData({ abi: raffleAbi, functionName: "cancel", args: [7n] }) }), close],
     ["another raffle", prepared({ kind: "close", id: 8n }), close],
-    ["another batch size", prepared({ kind: "snapshot", id: 7n, maxSteps: 300n }), { kind: "snapshot", id: 7n, maxSteps: 100n } as RunnerAction]
+    [
+      "another batch size",
+      prepared({ kind: "snapshot", id: 7n, maxSteps: 300n }),
+      { kind: "snapshot", id: 7n, maxSteps: 100n } as RunnerAction
+    ]
   ])("refuses %s", (_, call, expected) => {
     expect(() => assertRunnerCall(call, expected, contract)).toThrow("The draw runner refused an unexpected transaction.");
   });
@@ -226,10 +492,18 @@ describe("draw runner call allowlist", () => {
 
 describe("draw runner key", () => {
   it.each([
-    ["missing", undefined], ["empty", ""], ["short", runnerKey.slice(0, 64)], ["short without 0x", runnerKey.slice(3)],
-    ["long without 0x", `${runnerKey.slice(2)}0`], ["with an uppercase 0X", `0X${runnerKey.slice(2)}`], ["with a doubled prefix", `0x${runnerKey}`],
-    ["with inner whitespace", `${runnerKey.slice(0, 34)} ${runnerKey.slice(34)}`], ["not hex", `0x${"zz".repeat(32)}`],
-    ["zero", `0x${"00".repeat(32)}`], ["zero without 0x", "00".repeat(32)], ["above the curve order", `0x${"ff".repeat(32)}`]
+    ["missing", undefined],
+    ["empty", ""],
+    ["short", runnerKey.slice(0, 64)],
+    ["short without 0x", runnerKey.slice(3)],
+    ["long without 0x", `${runnerKey.slice(2)}0`],
+    ["with an uppercase 0X", `0X${runnerKey.slice(2)}`],
+    ["with a doubled prefix", `0x${runnerKey}`],
+    ["with inner whitespace", `${runnerKey.slice(0, 34)} ${runnerKey.slice(34)}`],
+    ["not hex", `0x${"zz".repeat(32)}`],
+    ["zero", `0x${"00".repeat(32)}`],
+    ["zero without 0x", "00".repeat(32)],
+    ["above the curve order", `0x${"ff".repeat(32)}`]
   ])("rejects a %s key", (_, value) => {
     expect(runnerAccount(value)).toBeNull();
   });
@@ -240,14 +514,21 @@ describe("draw runner key", () => {
     expect(runnerAccount(runnerKey.slice(2).toUpperCase())?.address).toBe(runner);
   });
   it("ignores whitespace around the key, as a pasted environment value can carry a trailing newline", () => {
-    for (const value of [`${runnerKey} `, `${runnerKey}\n`, ` ${runnerKey.slice(2)}`, `\t${runnerKey}\r\n`]) expect(runnerAccount(value)?.address).toBe(runner);
+    for (const value of [`${runnerKey} `, `${runnerKey}\n`, ` ${runnerKey.slice(2)}`, `\t${runnerKey}\r\n`])
+      expect(runnerAccount(value)?.address).toBe(runner);
   });
 });
 
 describe("privileged address discovery", () => {
   const manifest = {
-    chainId: 31337 as const, version: 3 as const, address: contract, usdc: seller, runtimeCodeHash: zeroHash, deploymentBlock: 0n,
-    expectedOwner: owner, expectedPolicy: snapshot().policy
+    chainId: 31337 as const,
+    version: 3 as const,
+    address: contract,
+    usdc: seller,
+    runtimeCodeHash: zeroHash,
+    deploymentBlock: 0n,
+    expectedOwner: owner,
+    expectedPolicy: snapshot().policy
   };
   const treasury: Address = "0x4444444444444444444444444444444444444444";
   const signer: Address = "0x6666666666666666666666666666666666666666";
@@ -259,13 +540,30 @@ describe("privileged address discovery", () => {
     "function getOwners() view returns (address[])",
     "function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)"
   ]);
-  const offchainLookupAbi = parseAbi(["error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData)"]);
+  const offchainLookupAbi = parseAbi([
+    "error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData)"
+  ]);
   type SafeCall = "getOwners" | "getModulesPaginated";
   type Answer = { result: Hex } | { error: { code: number; message: string; data?: Hex } } | "network";
   const reverted: Answer = { error: { code: 3, message: "execution reverted" } };
-  type Safe = { owners: readonly Address[]; modules?: readonly Address[]; next?: Address; fail?: SafeCall; answer?: Partial<Record<SafeCall, Answer>> };
+  type Safe = {
+    owners: readonly Address[];
+    modules?: readonly Address[];
+    next?: Address;
+    fail?: SafeCall;
+    answer?: Partial<Record<SafeCall, Answer>>;
+  };
   /** A fake JSON-RPC node behind a real viem client, so call errors are classified the way a live node's would be. */
-  function world(state: { owner?: Address; pendingOwner?: Address; treasury?: Address; safes?: Record<Address, Safe>; delegated?: readonly Address[]; emptyDelegate?: boolean; failCode?: Address; failRead?: string }) {
+  function world(state: {
+    owner?: Address;
+    pendingOwner?: Address;
+    treasury?: Address;
+    safes?: Record<Address, Safe>;
+    delegated?: readonly Address[];
+    emptyDelegate?: boolean;
+    failCode?: Address;
+    failRead?: string;
+  }) {
     const safes = new Map(Object.entries(state.safes ?? {}).map(([address, safe]) => [address.toLowerCase(), safe]));
     const calls: string[] = [];
     const same = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
@@ -284,16 +582,28 @@ describe("privileged address discovery", () => {
       calls.push(`${call.functionName}:${to}`);
       if (same(to, contract)) {
         if (state.failRead === call.functionName) return reverted;
-        const value = call.functionName === "owner" ? state.owner ?? owner : call.functionName === "pendingOwner" ? state.pendingOwner ?? zeroAddress : state.treasury ?? owner;
+        const value =
+          call.functionName === "owner"
+            ? (state.owner ?? owner)
+            : call.functionName === "pendingOwner"
+              ? (state.pendingOwner ?? zeroAddress)
+              : (state.treasury ?? owner);
         return { result: encodeAbiParameters([{ type: "address" }], [value]) };
       }
       const safe = safes.get(to.toLowerCase());
       if (!safe || safe.fail === call.functionName) return reverted;
       const override = safe.answer?.[call.functionName as SafeCall];
       if (override) return override;
-      if (call.functionName === "getOwners") return { result: encodeFunctionResult({ abi: safeAbi, functionName: "getOwners", result: safe.owners }) };
+      if (call.functionName === "getOwners")
+        return { result: encodeFunctionResult({ abi: safeAbi, functionName: "getOwners", result: safe.owners }) };
       expect(call.args).toEqual(["0x0000000000000000000000000000000000000001", 50n]);
-      return { result: encodeFunctionResult({ abi: safeAbi, functionName: "getModulesPaginated", result: [safe.modules ?? [], safe.next ?? "0x0000000000000000000000000000000000000001"] }) };
+      return {
+        result: encodeFunctionResult({
+          abi: safeAbi,
+          functionName: "getModulesPaginated",
+          result: [safe.modules ?? [], safe.next ?? "0x0000000000000000000000000000000000000001"]
+        })
+      };
     }
     const fetchFn = async (_: unknown, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { id: number; method: string; params: readonly unknown[] };
@@ -329,23 +639,37 @@ describe("privileged address discovery", () => {
   const both = (answer: Answer) => ({ answer: { getOwners: answer, getModulesPaginated: answer } });
   it.each<[string, Partial<Safe>]>([
     ["reverts both Safe calls", both(reverted)],
-    ["answers both Safe calls with gas required exceeds allowance", both({ error: { code: -32000, message: "gas required exceeds allowance (0)" } })],
+    [
+      "answers both Safe calls with gas required exceeds allowance",
+      both({ error: { code: -32000, message: "gas required exceeds allowance (0)" } })
+    ],
     ["returns no data", both({ result: "0x" })],
     ["returns data that does not decode", both({ result: "0x1234" })],
     ["reverts with a reason", both({ error: { code: 3, message: "execution reverted: not a Safe", data: "0x08c379a0" } })],
     ["answers only the signer list", { fail: "getModulesPaginated" }],
     ["answers only the module list", { fail: "getOwners" }]
   ])("fails when an EIP-7702 account's delegate has code and %s", async (_, safe) => {
-    await expect(list({ treasury, delegated: [treasury], safes: { [treasury]: { owners: [runner], modules: [runner], ...safe } } })).rejects.toThrow();
+    await expect(
+      list({ treasury, delegated: [treasury], safes: { [treasury]: { owners: [runner], modules: [runner], ...safe } } })
+    ).rejects.toThrow();
   });
   it("fails when an EIP-7702 account's delegate code cannot be read", async () => {
     await expect(list({ treasury, delegated: [treasury], failCode: delegate })).rejects.toThrow();
   });
   it("adds and expands the signers and modules of an EIP-7702 account whose delegate answers like a Safe", async () => {
-    await expect(list({ treasury, delegated: [treasury], safes: { [treasury]: { owners: [signer], modules: [runner] } } })).resolves.toEqual([owner, treasury, signer, runner]);
-    await expect(list({ treasury, delegated: [treasury], safes: { [treasury]: { owners: [nested] }, [nested]: { owners: [signer], modules: [runner] } } }))
-      .resolves.toEqual([owner, treasury, nested, signer, runner]);
-    await expect(list({ delegated: [signer], safes: { [owner]: { owners: [signer] }, [signer]: { owners: [deep], modules: [runner] } } })).resolves.toEqual([owner, signer, deep, runner]);
+    await expect(
+      list({ treasury, delegated: [treasury], safes: { [treasury]: { owners: [signer], modules: [runner] } } })
+    ).resolves.toEqual([owner, treasury, signer, runner]);
+    await expect(
+      list({
+        treasury,
+        delegated: [treasury],
+        safes: { [treasury]: { owners: [nested] }, [nested]: { owners: [signer], modules: [runner] } }
+      })
+    ).resolves.toEqual([owner, treasury, nested, signer, runner]);
+    await expect(
+      list({ delegated: [signer], safes: { [owner]: { owners: [signer] }, [signer]: { owners: [deep], modules: [runner] } } })
+    ).resolves.toEqual([owner, signer, deep, runner]);
   });
   it("adds the signers of a treasury Safe that differs from the owner", async () => {
     await expect(list({ treasury, safes: { [treasury]: { owners: [runner] } } })).resolves.toEqual([owner, treasury, runner]);
@@ -354,7 +678,13 @@ describe("privileged address discovery", () => {
     await expect(list({ pendingOwner: nested, safes: { [nested]: { owners: [runner] } } })).resolves.toEqual([owner, nested, runner]);
   });
   it("follows a Safe owned by another Safe one level down, and stops there", async () => {
-    const { client, calls } = world({ safes: { [owner]: { owners: [signer, nested] }, [nested]: { owners: [deep], modules: [runner] }, [deep]: { owners: ["0x9999999999999999999999999999999999999999"] } } });
+    const { client, calls } = world({
+      safes: {
+        [owner]: { owners: [signer, nested] },
+        [nested]: { owners: [deep], modules: [runner] },
+        [deep]: { owners: ["0x9999999999999999999999999999999999999999"] }
+      }
+    });
     await expect(privilegedAddresses(client, manifest, 1n)).resolves.toEqual([owner, signer, nested, deep, runner]);
     expect(calls).not.toContain(`getCode:${deep}`);
     expect(calls).not.toContain(`getOwners:${deep}`);
@@ -366,9 +696,15 @@ describe("privileged address discovery", () => {
     ["the owner's code", { failCode: owner }],
     ["the Safe signer list", { safes: { [owner]: { owners: [signer], fail: "getOwners" as const } } }],
     ["the Safe module list", { safes: { [owner]: { owners: [signer], fail: "getModulesPaginated" as const } } }],
-    ["a nested Safe module list", { safes: { [owner]: { owners: [nested] }, [nested]: { owners: [signer], fail: "getModulesPaginated" as const } } }],
+    [
+      "a nested Safe module list",
+      { safes: { [owner]: { owners: [nested] }, [nested]: { owners: [signer], fail: "getModulesPaginated" as const } } }
+    ],
     ["a treasury contract that is not a Safe", { treasury, safes: { [treasury]: { owners: [], fail: "getOwners" as const } } }],
-    ["a treasury contract whose module call returns no data", { treasury, safes: { [treasury]: { owners: [], answer: { getModulesPaginated: { result: "0x" as Hex } } } } }]
+    [
+      "a treasury contract whose module call returns no data",
+      { treasury, safes: { [treasury]: { owners: [], answer: { getModulesPaginated: { result: "0x" as Hex } } } } }
+    ]
   ])("fails when %s cannot be read", async (_, state) => {
     await expect(list(state)).rejects.toThrow();
   });
@@ -388,7 +724,11 @@ describe("privileged address discovery", () => {
     vi.stubEnv("CRON_SECRET", secret);
     vi.stubEnv("LABX_KEEPER_PRIVATE_KEY", runnerKey);
     try {
-      const lookup = encodeErrorResult({ abi: offchainLookupAbi, errorName: "OffchainLookup", args: [probed, ["https://gateway.example/{sender}/{data}"], "0x", "0x12345678", "0x"] });
+      const lookup = encodeErrorResult({
+        abi: offchainLookupAbi,
+        errorName: "OffchainLookup",
+        args: [probed, ["https://gateway.example/{sender}/{data}"], "0x", "0x12345678", "0x"]
+      });
       const reply: Answer = { error: { code: 3, message: "execution reverted", data: lookup } };
       const { client } = world({ ...state, safes: { [probed]: { owners: [], answer: { getOwners: reply, getModulesPaginated: reply } } } });
       const { chain, sent } = fakeChain({ 1: open() });
@@ -399,12 +739,18 @@ describe("privileged address discovery", () => {
       expect(sent).toEqual([]);
       expect(fetched).not.toHaveBeenCalled();
     } finally {
-      fetched.mockRestore(); logged.mockRestore(); vi.unstubAllEnvs();
+      fetched.mockRestore();
+      logged.mockRestore();
+      vi.unstubAllEnvs();
     }
   });
   it("fails when a Safe has more modules than one page", async () => {
-    await expect(list({ safes: { [owner]: { owners: [signer], modules: [nested], next: nested } } })).rejects.toThrow("A Safe has more modules than the runner reads.");
-    await expect(list({ treasury, delegated: [treasury], safes: { [treasury]: { owners: [], modules: [nested], next: nested } } })).rejects.toThrow("A Safe has more modules than the runner reads.");
+    await expect(list({ safes: { [owner]: { owners: [signer], modules: [nested], next: nested } } })).rejects.toThrow(
+      "A Safe has more modules than the runner reads."
+    );
+    await expect(
+      list({ treasury, delegated: [treasury], safes: { [treasury]: { owners: [], modules: [nested], next: nested } } })
+    ).rejects.toThrow("A Safe has more modules than the runner reads.");
   });
 });
 
@@ -439,15 +785,40 @@ function fakeChain(raffles: Record<string, FakeRaffle>, options: FakeOptions = {
   let nonce = 0;
   function current(id: bigint): RaffleSnapshot {
     const r = raffles[id.toString()];
-    return { ...snapshot({ phase: r.phase, snapshotted: r.snapshotted, snapshotTotal: r.snapshotted ? r.lots : 0n, lotCursor: r.cursor, revealed: r.revealed, drawnAt: SALES_END }, { now: SALES_END + 1n, lotCount: r.lots }), id };
+    return {
+      ...snapshot(
+        {
+          phase: r.phase,
+          snapshotted: r.snapshotted,
+          snapshotTotal: r.snapshotted ? r.lots : 0n,
+          lotCursor: r.cursor,
+          revealed: r.revealed,
+          drawnAt: SALES_END
+        },
+        { now: SALES_END + 1n, lotCount: r.lots }
+      ),
+      id
+    };
   }
   const chain: DrawChain = {
-    runner, contract,
-    async privilegedAddresses() { if (options.privileged instanceof Error) throw options.privileged; return options.privileged ?? [owner]; },
+    runner,
+    contract,
+    async privilegedAddresses() {
+      if (options.privileged instanceof Error) throw options.privileged;
+      return options.privileged ?? [owner];
+    },
     scan(cursor, lowWater, open, limit, timeoutMs) {
       return scanRaffles({
-        cursor, lowWater, open, nextId: BigInt(Object.keys(raffles).length + 1), limit, timeoutMs,
-        async read(id) { scanned.push(id); return options.scanRead?.(id, current(id).raffle) ?? current(id).raffle; },
+        cursor,
+        lowWater,
+        open,
+        nextId: BigInt(Object.keys(raffles).length + 1),
+        limit,
+        timeoutMs,
+        async read(id) {
+          scanned.push(id);
+          return options.scanRead?.(id, current(id).raffle) ?? current(id).raffle;
+        },
         keep: raffle => mayNeedRunner(raffle, { now: SALES_END + 1n, drawStartGrace: GRACE, revealGrace: GRACE }),
         final: finalPhase
       });
@@ -459,13 +830,23 @@ function fakeChain(raffles: Record<string, FakeRaffle>, options: FakeOptions = {
       return current(id);
     },
     async prepare(action) {
-      if (options.prepareFails?.has(action.id.toString())) { advance(raffles[action.id.toString()], action.kind); throw new Error("execution reverted: BadPhase()"); }
+      if (options.prepareFails?.has(action.id.toString())) {
+        advance(raffles[action.id.toString()], action.kind);
+        throw new Error("execution reverted: BadPhase()");
+      }
       if (options.prepareReverts?.has(action.id.toString())) throw new Error("execution reverted: InvalidConsumer()");
       return prepared(action, action.id === 1n ? options.prepareWrong : {});
     },
-    async balance() { return options.balance ?? parseEther("1"); },
-    async pendingAt() { return false; },
-    async nonces() { options.onNonces?.(); return { latest: nonce, pending: nonce + (options.pending ?? 0) }; },
+    async balance() {
+      return options.balance ?? parseEther("1");
+    },
+    async pendingAt() {
+      return false;
+    },
+    async nonces() {
+      options.onNonces?.();
+      return { latest: nonce, pending: nonce + (options.pending ?? 0) };
+    },
     async quote(call) {
       const result = options.quote?.(call.action as RunnerAction) ?? cheap;
       if (result instanceof Error) throw result;
@@ -485,7 +866,8 @@ function fakeChain(raffles: Record<string, FakeRaffle>, options: FakeOptions = {
       options.onSend?.();
       sent.push({ id: action.id.toString(), action: action.kind, nonce: at });
       nonce++;
-      if ((options.wait ?? "succeeded") === "succeeded") advance(raffles[action.id.toString()], action.kind, action.kind === "snapshot" ? action.maxSteps : undefined);
+      if ((options.wait ?? "succeeded") === "succeeded")
+        advance(raffles[action.id.toString()], action.kind, action.kind === "snapshot" ? action.maxSteps : undefined);
       return { kind: "sent", hash };
     },
     async wait() {
@@ -499,14 +881,25 @@ function fakeChain(raffles: Record<string, FakeRaffle>, options: FakeOptions = {
 }
 function advance(r: FakeRaffle, kind: RunnerAction["kind"], steps = 100n) {
   if (kind === "close") r.phase = 2;
-  if (kind === "snapshot") { r.cursor += steps; if (r.cursor >= r.lots) r.snapshotted = true; }
+  if (kind === "snapshot") {
+    r.cursor += steps;
+    if (r.cursor >= r.lots) r.snapshotted = true;
+  }
   if (kind === "requestRandomness") r.phase = 3;
   if (kind === "settle") r.phase = 5;
 }
-function open(lots = 2n): FakeRaffle { return { phase: 1, lots, cursor: 0n, snapshotted: false, revealed: false }; }
-function closed(lots = 2n): FakeRaffle { return { phase: 2, lots, cursor: 0n, snapshotted: false, revealed: false }; }
-function drawn(): FakeRaffle { return { phase: 4, lots: 2n, cursor: 2n, snapshotted: true, revealed: true }; }
-function request() { return new Request("https://labx.example/api/cron/draw", { headers: { Authorization: `Bearer ${secret}` } }); }
+function open(lots = 2n): FakeRaffle {
+  return { phase: 1, lots, cursor: 0n, snapshotted: false, revealed: false };
+}
+function closed(lots = 2n): FakeRaffle {
+  return { phase: 2, lots, cursor: 0n, snapshotted: false, revealed: false };
+}
+function drawn(): FakeRaffle {
+  return { phase: 4, lots: 2n, cursor: 2n, snapshotted: true, revealed: true };
+}
+function request() {
+  return new Request("https://labx.example/api/cron/draw", { headers: { Authorization: `Bearer ${secret}` } });
+}
 // 200 s into a five-minute bucket, so a 56 s run ends inside it.
 const START = 1_700_000_000_000;
 async function call(chain: DrawChain, store: Store = new MemoryStore(), now: () => number = () => START) {
@@ -524,17 +917,24 @@ describe("draw runner cron handler", () => {
     vi.stubEnv("LABX_KEEPER_PRIVATE_KEY", runnerKey);
     logged = vi.spyOn(console, "info").mockImplementation(() => {});
   });
-  afterEach(() => { vi.unstubAllEnvs(); logged.mockRestore(); vi.useRealTimers(); });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    logged.mockRestore();
+    vi.useRealTimers();
+  });
 
   it("requires the cron secret before reading the key or the chain", async () => {
     vi.stubEnv("CRON_SECRET", "");
     const { chain } = fakeChain({ 1: open() });
     const missing = await call(chain);
-    expect(missing.response.status).toBe(503); expect(missing.factory).not.toHaveBeenCalled();
+    expect(missing.response.status).toBe(503);
+    expect(missing.factory).not.toHaveBeenCalled();
     vi.stubEnv("CRON_SECRET", secret);
     const factory = vi.fn(async () => chain);
     for (const header of [undefined, `Bearer ${secret}x`, `Basic ${secret}`, secret, `Bearer ${secret.slice(0, -1)}`, "Bearer "]) {
-      const response = await createDrawCronHandler({ store: () => new MemoryStore(), chain: factory })(new Request("https://labx.example/api/cron/draw", { headers: header ? { Authorization: header } : {} }));
+      const response = await createDrawCronHandler({ store: () => new MemoryStore(), chain: factory })(
+        new Request("https://labx.example/api/cron/draw", { headers: header ? { Authorization: header } : {} })
+      );
       expect(response.status).toBe(401);
     }
     expect(factory).not.toHaveBeenCalled();
@@ -545,25 +945,39 @@ describe("draw runner cron handler", () => {
     vi.stubEnv("CRON_SECRET", short);
     const { chain, sent } = fakeChain({ 1: open() });
     const factory = vi.fn(async () => chain);
-    const response = await createDrawCronHandler({ store: () => new MemoryStore(), chain: factory })(new Request("https://labx.example/api/cron/draw", { headers: { Authorization: `Bearer ${short}` } }));
+    const response = await createDrawCronHandler({ store: () => new MemoryStore(), chain: factory })(
+      new Request("https://labx.example/api/cron/draw", { headers: { Authorization: `Bearer ${short}` } })
+    );
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ ok: false, error: "Draw runner cron is not configured." });
-    expect(factory).not.toHaveBeenCalled(); expect(sent).toEqual([]);
+    expect(factory).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
     vi.stubEnv("CRON_SECRET", `${short}f`);
-    const accepted = await createDrawCronHandler({ store: () => new MemoryStore(), chain: factory, now: () => START })(new Request("https://labx.example/api/cron/draw", { headers: { Authorization: `Bearer ${short}f` } }));
+    const accepted = await createDrawCronHandler({ store: () => new MemoryStore(), chain: factory, now: () => START })(
+      new Request("https://labx.example/api/cron/draw", { headers: { Authorization: `Bearer ${short}f` } })
+    );
     expect(accepted.status).toBe(200);
   });
 
-  it.each([["missing", ""], ["malformed", "0x1234"], ["zero", `0x${"00".repeat(32)}`]])("refuses with 503 and sends nothing when the key is %s", async (_, key) => {
+  it.each([
+    ["missing", ""],
+    ["malformed", "0x1234"],
+    ["zero", `0x${"00".repeat(32)}`]
+  ])("refuses with 503 and sends nothing when the key is %s", async (_, key) => {
     vi.stubEnv("LABX_KEEPER_PRIVATE_KEY", key);
     const { chain, sent } = fakeChain({ 1: open() });
     const { response, body, factory } = await call(chain);
     expect(response.status).toBe(503);
     expect(body).toEqual({ ok: false, error: "The draw runner key is missing or invalid." });
-    expect(factory).not.toHaveBeenCalled(); expect(sent).toEqual([]);
+    expect(factory).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
   });
 
-  it.each([["the contract owner", [runner]], ["the treasury", [owner, runner.toLowerCase() as Address]], ["a Safe signer", [owner, owner, "0x6666666666666666666666666666666666666666" as Address, runner]]])("refuses with 503 when the key belongs to %s", async (_, privileged) => {
+  it.each([
+    ["the contract owner", [runner]],
+    ["the treasury", [owner, runner.toLowerCase() as Address]],
+    ["a Safe signer", [owner, owner, "0x6666666666666666666666666666666666666666" as Address, runner]]
+  ])("refuses with 503 when the key belongs to %s", async (_, privileged) => {
     const store = new MemoryStore();
     const { chain, sent } = fakeChain({ 1: open() }, { privileged });
     const { response, body } = await call(chain, store);
@@ -584,20 +998,33 @@ describe("draw runner cron handler", () => {
       await call(fakeChain({ 1: open() }, { privileged: [runner] }).chain);
       await call(fakeChain({ 1: open() }, { privileged: new Error(runnerKey) }).chain);
       const throwing = fakeChain({ 1: open() }).chain;
-      const store: Store = { get: async () => { throw new Error(runnerKey); }, set: async () => {}, setIfAbsent: async () => { throw new Error(runnerKey); } };
+      const store: Store = {
+        get: async () => {
+          throw new Error(runnerKey);
+        },
+        set: async () => {},
+        setIfAbsent: async () => {
+          throw new Error(runnerKey);
+        }
+      };
       await call(throwing, store);
       vi.stubEnv("CRON_SECRET", "");
       await call(fakeChain({ 1: open() }).chain);
       expect(errors.mock.calls).toEqual([
         ["draw-runner", { ok: false, error: "The draw runner key is missing or invalid.", key: "missing" }],
         ["draw-runner", { ok: false, error: "The draw runner key is missing or invalid.", key: "malformed" }],
-        ["draw-runner", { ok: false, error: "The draw runner key must not belong to the LABx owner, a Safe signer or the treasury.", runner }],
+        [
+          "draw-runner",
+          { ok: false, error: "The draw runner key must not belong to the LABx owner, a Safe signer or the treasury.", runner }
+        ],
         ["draw-runner", { ok: false, error: "The draw runner could not check the deployment.", runner, category: "Other" }],
         ["draw-runner", { ok: false, error: "The draw runner did not complete.", runner, category: "Other" }],
         ["draw-runner", { ok: false, error: "Draw runner cron is not configured." }]
       ]);
       expect(JSON.stringify(errors.mock.calls).toLowerCase()).not.toContain(runnerKey.slice(2, 34).toLowerCase());
-    } finally { errors.mockRestore(); }
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it("refuses with 503 when the Safe signers cannot be read", async () => {
@@ -613,9 +1040,24 @@ describe("draw runner cron handler", () => {
     const { chain, sent } = fakeChain(raffles);
     const { response, body } = await call(chain);
     expect(response.status).toBe(200);
-    expect(sent.map(item => `${item.id}:${item.action}:${item.nonce}`)).toEqual(["1:close:0", "1:snapshot:1", "1:snapshot:2", "1:snapshot:3", "1:requestRandomness:4", "2:settle:5"]);
+    expect(sent.map(item => `${item.id}:${item.action}:${item.nonce}`)).toEqual([
+      "1:close:0",
+      "1:snapshot:1",
+      "1:snapshot:2",
+      "1:snapshot:3",
+      "1:requestRandomness:4",
+      "2:settle:5"
+    ]);
     expect(body).toMatchObject({ ok: true, status: "complete", runner, sends: 6, nextCursor: "1" });
-    expect(body.items).toEqual(sent.map((item, index) => ({ id: item.id, action: item.action, hash: pad(toHex(index + 1), { size: 32 }), outcome: "succeeded", error: null })));
+    expect(body.items).toEqual(
+      sent.map((item, index) => ({
+        id: item.id,
+        action: item.action,
+        hash: pad(toHex(index + 1), { size: 32 }),
+        outcome: "succeeded",
+        error: null
+      }))
+    );
     expect(logged).toHaveBeenCalledWith("draw-runner", expect.objectContaining({ status: "complete", sends: 6, items: body.items }));
   });
 
@@ -648,7 +1090,14 @@ describe("draw runner cron handler", () => {
 
   it("stops sending with less than 25 seconds left in the run", async () => {
     let clock = START;
-    const { chain, sent } = fakeChain({ 1: open(), 2: open() }, { onSend: () => { clock += 31_001; } });
+    const { chain, sent } = fakeChain(
+      { 1: open(), 2: open() },
+      {
+        onSend: () => {
+          clock += 31_001;
+        }
+      }
+    );
     const { body } = await call(chain, new MemoryStore(), () => clock);
     expect(sent.map(item => `${item.id}:${item.action}`)).toEqual(["1:close"]);
     expect(body).toMatchObject({ ok: true, status: "deadline", sends: 1, nextCursor: "1" });
@@ -656,10 +1105,24 @@ describe("draw runner cron handler", () => {
 
   it("starts a send with exactly 25 seconds left and not with less", async () => {
     let clock = START;
-    const enough = fakeChain({ 1: open() }, { onNonces: () => { clock = START + 31_000; } });
+    const enough = fakeChain(
+      { 1: open() },
+      {
+        onNonces: () => {
+          clock = START + 31_000;
+        }
+      }
+    );
     expect((await call(enough.chain, new MemoryStore(), () => clock)).body).toMatchObject({ status: "complete", sends: 3 });
     clock = START;
-    const short = fakeChain({ 1: open() }, { onNonces: () => { clock = START + 31_001; } });
+    const short = fakeChain(
+      { 1: open() },
+      {
+        onNonces: () => {
+          clock = START + 31_001;
+        }
+      }
+    );
     const { body } = await call(short.chain, new MemoryStore(), () => clock);
     expect(short.attempts).toEqual([]);
     // Nothing was sent and no check finished, so the run reports a stall.
@@ -671,7 +1134,10 @@ describe("draw runner cron handler", () => {
     const store = new MemoryStore();
     const { chain } = fakeChain({ 1: open(), 2: open() }, { wait: "hang" });
     let finished = 0;
-    const pending = call(chain, store, () => Date.now()).then(result => { finished = Date.now(); return result; });
+    const pending = call(chain, store, () => Date.now()).then(result => {
+      finished = Date.now();
+      return result;
+    });
     await vi.advanceTimersByTimeAsync(56_000);
     const { response, body } = await pending;
     expect(finished - START).toBeLessThan(56_000);
@@ -686,9 +1152,12 @@ describe("draw runner cron handler", () => {
   it("reports before 56 seconds when a read never returns, and resumes after that raffle", async () => {
     vi.useFakeTimers({ now: START });
     const store = new MemoryStore();
-    const { chain, sent } = fakeChain({ 1: open(), 2: open() }, { read: id => id === 1n ? new Promise<never>(() => {}) : undefined });
+    const { chain, sent } = fakeChain({ 1: open(), 2: open() }, { read: id => (id === 1n ? new Promise<never>(() => {}) : undefined) });
     let finished = 0;
-    const pending = call(chain, store, () => Date.now()).then(result => { finished = Date.now(); return result; });
+    const pending = call(chain, store, () => Date.now()).then(result => {
+      finished = Date.now();
+      return result;
+    });
     await vi.advanceTimersByTimeAsync(56_000);
     const { body } = await pending;
     expect(finished - START).toBeLessThan(56_000);
@@ -702,7 +1171,10 @@ describe("draw runner cron handler", () => {
     const { chain, sent } = fakeChain({ 1: open() });
     chain.privilegedAddresses = () => new Promise<never>(() => {});
     let finished = 0;
-    const pending = call(chain, new MemoryStore(), () => Date.now()).then(result => { finished = Date.now(); return result; });
+    const pending = call(chain, new MemoryStore(), () => Date.now()).then(result => {
+      finished = Date.now();
+      return result;
+    });
     await vi.advanceTimersByTimeAsync(56_000);
     const { response, body } = await pending;
     expect(finished - START).toBeLessThan(56_000);
@@ -713,7 +1185,10 @@ describe("draw runner cron handler", () => {
 
   it("acts on the raffles read before a failed scan read, reports interrupted and resumes after that raffle", async () => {
     const store = new MemoryStore();
-    const { chain, sent } = fakeChain({ 1: drawn(), 2: drawn(), 3: drawn(), 4: drawn() }, { scanRead: id => id === 3n ? Promise.reject(new Error("rpc failed")) : undefined });
+    const { chain, sent } = fakeChain(
+      { 1: drawn(), 2: drawn(), 3: drawn(), 4: drawn() },
+      { scanRead: id => (id === 3n ? Promise.reject(new Error("rpc failed")) : undefined) }
+    );
     const { response, body } = await call(chain, store);
     expect(response.status).toBe(200);
     expect(outcomes(body)).toEqual(["1:settle:succeeded:null", "2:settle:succeeded:null"]);
@@ -723,7 +1198,10 @@ describe("draw runner cron handler", () => {
   });
 
   it("still reports a failed scan read when the run later stops at the send cap", async () => {
-    const { chain, sent } = fakeChain({ 1: open(1_000n), 2: open(), 3: open() }, { scanRead: id => id === 2n ? Promise.reject(new Error("rpc failed")) : undefined });
+    const { chain, sent } = fakeChain(
+      { 1: open(1_000n), 2: open(), 3: open() },
+      { scanRead: id => (id === 2n ? Promise.reject(new Error("rpc failed")) : undefined) }
+    );
     const { body } = await call(chain);
     expect(sent).toHaveLength(6);
     expect(body).toMatchObject({ ok: false, status: "interrupted", sends: 6, nextCursor: "1" });
@@ -732,9 +1210,15 @@ describe("draw runner cron handler", () => {
   it("stops reading raffles after the scan time, acts on what it read and resumes at the first unread raffle", async () => {
     vi.useFakeTimers({ now: START });
     const store = new MemoryStore();
-    const { chain, sent } = fakeChain({ 1: drawn(), 2: drawn(), 3: drawn(), 4: drawn() }, { scanRead: id => id === 3n ? new Promise<never>(() => {}) : undefined });
+    const { chain, sent } = fakeChain(
+      { 1: drawn(), 2: drawn(), 3: drawn(), 4: drawn() },
+      { scanRead: id => (id === 3n ? new Promise<never>(() => {}) : undefined) }
+    );
     let finished = 0;
-    const pending = call(chain, store, () => Date.now()).then(result => { finished = Date.now(); return result; });
+    const pending = call(chain, store, () => Date.now()).then(result => {
+      finished = Date.now();
+      return result;
+    });
     await vi.advanceTimersByTimeAsync(56_000);
     const { body } = await pending;
     expect(finished - START).toBe(SCAN_MS);
@@ -748,9 +1232,13 @@ describe("draw runner cron handler", () => {
     vi.useFakeTimers({ now: START });
     const memory = new MemoryStore();
     const store: Store = {
-      get: key => memory.get(key), set: (key, value) => memory.set(key, value),
+      get: key => memory.get(key),
+      set: (key, value) => memory.set(key, value),
       // The lease write is slow. The send record's writes are not.
-      setIfAbsent: entries => Object.keys(entries).some(key => key.startsWith("draw-runner:lease:")) ? new Promise(done => setTimeout(() => done(memory.setIfAbsent(entries)), 12_000)) : memory.setIfAbsent(entries)
+      setIfAbsent: entries =>
+        Object.keys(entries).some(key => key.startsWith("draw-runner:lease:"))
+          ? new Promise(done => setTimeout(() => done(memory.setIfAbsent(entries)), 12_000))
+          : memory.setIfAbsent(entries)
     };
     const raffles = Object.fromEntries(Array.from({ length: 200 }, (_, index) => [String(index + 1), drawn()]));
     const { chain, sent } = fakeChain(raffles, { scanRead: (_, raffle) => new Promise(done => setTimeout(() => done(raffle), 2_000)) });
@@ -764,7 +1252,10 @@ describe("draw runner cron handler", () => {
   it("reports not ok when the scan runs out of time before the run reaches any raffle", async () => {
     vi.useFakeTimers({ now: START });
     const store = new MemoryStore();
-    const { chain, sent } = fakeChain({ 1: drawn(), 2: drawn() }, { scanRead: (_, raffle) => new Promise(done => setTimeout(() => done(raffle), 30_000)) });
+    const { chain, sent } = fakeChain(
+      { 1: drawn(), 2: drawn() },
+      { scanRead: (_, raffle) => new Promise(done => setTimeout(() => done(raffle), 30_000)) }
+    );
     const pending = call(chain, store, () => Date.now());
     await vi.advanceTimersByTimeAsync(56_000);
     const { response, body } = await pending;
@@ -777,10 +1268,13 @@ describe("draw runner cron handler", () => {
   it("reports not ok when checking the first raffle the scan found uses up the send window", async () => {
     vi.useFakeTimers({ now: START });
     const store = new MemoryStore();
-    const { chain, sent } = fakeChain({ 1: drawn() }, {
-      scanRead: (_, raffle) => new Promise(done => setTimeout(() => done(raffle), 19_000)),
-      readDelayMs: 13_000
-    });
+    const { chain, sent } = fakeChain(
+      { 1: drawn() },
+      {
+        scanRead: (_, raffle) => new Promise(done => setTimeout(() => done(raffle), 19_000)),
+        readDelayMs: 13_000
+      }
+    );
     const pending = call(chain, store, () => Date.now());
     await vi.advanceTimersByTimeAsync(56_000);
     const { body } = await pending;
@@ -803,7 +1297,9 @@ describe("draw runner cron handler", () => {
     vi.useFakeTimers({ now: START });
     const store = new MemoryStore();
     const settled: FakeRaffle = { phase: 5, lots: 2n, cursor: 2n, snapshotted: true, revealed: true };
-    const raffles: Record<string, FakeRaffle> = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [String(index + 1), index < 5 ? { ...settled } : drawn()]));
+    const raffles: Record<string, FakeRaffle> = Object.fromEntries(
+      Array.from({ length: 10 }, (_, index) => [String(index + 1), index < 5 ? { ...settled } : drawn()])
+    );
     await store.set("draw-runner:cursor", "1");
     await store.set("draw-runner:low-water", `${contract.toLowerCase()}:6`);
     const { chain, sent } = fakeChain(raffles, { scanRead: () => new Promise<never>(() => {}) });
@@ -831,12 +1327,19 @@ describe("draw runner cron handler", () => {
     vi.useFakeTimers({ now: START });
     const memory = new MemoryStore();
     const store: Store = {
-      get: key => memory.get(key), set: (key, value) => memory.set(key, value),
+      get: key => memory.get(key),
+      set: (key, value) => memory.set(key, value),
       setIfAbsent: entries => new Promise(done => setTimeout(() => done(memory.setIfAbsent(entries)), 40_000))
     };
-    const { chain, sent, scanned } = fakeChain({ 1: drawn(), 2: drawn() }, { scanRead: (_, raffle) => new Promise(done => setTimeout(() => done(raffle), 30_000)) });
+    const { chain, sent, scanned } = fakeChain(
+      { 1: drawn(), 2: drawn() },
+      { scanRead: (_, raffle) => new Promise(done => setTimeout(() => done(raffle), 30_000)) }
+    );
     let finished = 0;
-    const pending = call(chain, store, () => Date.now()).then(result => { finished = Date.now(); return result; });
+    const pending = call(chain, store, () => Date.now()).then(result => {
+      finished = Date.now();
+      return result;
+    });
     await vi.advanceTimersByTimeAsync(56_000);
     const { body } = await pending;
     expect(scanned).toEqual([1n, 2n]);
@@ -851,21 +1354,28 @@ describe("draw runner cron handler", () => {
     const { response, body } = await call(chain);
     expect(response.status).toBe(200);
     expect(body).toEqual({ ok: false, status: "low-funds", runner, sends: 0, items: [], nextCursor: null });
-    expect(sent).toEqual([]); expect(scan).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+    expect(scan).not.toHaveBeenCalled();
   });
 
   it("leaves an unaffordable step, does cheaper work, and never lets that raffle block the queue", async () => {
     // Raffle 1 needs a snapshot the balance cannot cover. Raffles 2 to 9 need cheap settles.
-    const raffles: Record<string, FakeRaffle> = { 1: closed(), ...Object.fromEntries(Array.from({ length: 8 }, (_, index) => [String(index + 2), drawn()])) };
+    const raffles: Record<string, FakeRaffle> = {
+      1: closed(),
+      ...Object.fromEntries(Array.from({ length: 8 }, (_, index) => [String(index + 2), drawn()]))
+    };
     const expensive: Quote = { gasLimit: 5_900_000n, maxFeePerGas: parseGwei("10"), maxPriorityFeePerGas: parseGwei("1") };
-    const quote = (action: RunnerAction) => action.kind === "snapshot" ? expensive : undefined;
+    const quote = (action: RunnerAction) => (action.kind === "snapshot" ? expensive : undefined);
     const balance = parseEther("0.05");
     expect(requiredBalance(expensive)).toBeGreaterThan(balance);
     expect(requiredBalance(cheap)).toBeLessThan(balance);
     const store = new MemoryStore();
     const { chain, sent, attempts } = fakeChain(raffles, { quote, balance });
     const first = await call(chain, store, () => START);
-    expect(outcomes(first.body)).toEqual(["1:snapshot:low-funds:null", ...["2", "3", "4", "5", "6", "7"].map(id => `${id}:settle:succeeded:null`)]);
+    expect(outcomes(first.body)).toEqual([
+      "1:snapshot:low-funds:null",
+      ...["2", "3", "4", "5", "6", "7"].map(id => `${id}:settle:succeeded:null`)
+    ]);
     expect(first.body).toMatchObject({ ok: false, status: "send-cap", sends: 6, nextCursor: "8" });
     const second = await call(chain, store, () => START + 600_000);
     expect(outcomes(second.body)).toEqual(["8:settle:succeeded:null", "9:settle:succeeded:null", "1:snapshot:low-funds:null"]);
@@ -878,9 +1388,16 @@ describe("draw runner cron handler", () => {
     expect(requiredBalance({ gasLimit: 100_000n, maxFeePerGas: 10n, maxPriorityFeePerGas: 1n })).toBe(1_100_000n);
   });
 
-  it.each([["close", open(), 400_000n], ["snapshot", closed(), 7_000_000n], ["settle", drawn(), 400_000n]] as const)("refuses a %s gas limit above its cap and sends the next raffle's step", async (kind, state, cap) => {
+  it.each([
+    ["close", open(), 400_000n],
+    ["snapshot", closed(), 7_000_000n],
+    ["settle", drawn(), 400_000n]
+  ] as const)("refuses a %s gas limit above its cap and sends the next raffle's step", async (kind, state, cap) => {
     expect(GAS_CAP[kind]).toBe(cap);
-    const over = fakeChain({ 1: { ...state }, 2: drawn() }, { quote: action => action.id === 1n ? { ...cheap, gasLimit: cap + 1n } : undefined });
+    const over = fakeChain(
+      { 1: { ...state }, 2: drawn() },
+      { quote: action => (action.id === 1n ? { ...cheap, gasLimit: cap + 1n } : undefined) }
+    );
     const { body } = await call(over.chain);
     expect(outcomes(body)).toEqual([`1:${kind}:gas-cap:null`, "2:settle:succeeded:null"]);
     expect(body).toMatchObject({ ok: false, status: "complete", sends: 1 });
@@ -889,7 +1406,7 @@ describe("draw runner cron handler", () => {
     expect((await call(at.chain)).body.items[0]).toMatchObject({ action: kind, outcome: "succeeded" });
   });
   it("lets requestRandomness through at the gas the real Sepolia coordinator needs, with the runner's fifth on top", async () => {
-    const measured = 649_603n * 6n / 5n;
+    const measured = (649_603n * 6n) / 5n;
     expect(GAS_CAP.requestRandomness).toBe(1_200_000n);
     const chain = fakeChain({ 1: { ...closed(), snapshotted: true, cursor: 2n } }, { quote: () => ({ ...cheap, gasLimit: measured }) });
     expect((await call(chain.chain)).body.items[0]).toMatchObject({ action: "requestRandomness", outcome: "succeeded" });
@@ -921,44 +1438,91 @@ describe("draw runner cron handler", () => {
 
   it("halves a count batch whose quote is over the cap until it fits, and keeps that size", async () => {
     // Sepolia's measured cost, about 230,000 gas a lot, plus the runner's fifth: 100 lots quote 27.6M, 25 lots 6.9M.
-    const perLot = 230_000n * 6n / 5n;
-    const { chain, sent } = fakeChain({ 1: { ...closed(60n) } }, { quote: action => action.kind === "snapshot" ? { ...cheap, gasLimit: action.maxSteps * perLot } : undefined });
+    const perLot = (230_000n * 6n) / 5n;
+    const { chain, sent } = fakeChain(
+      { 1: { ...closed(60n) } },
+      { quote: action => (action.kind === "snapshot" ? { ...cheap, gasLimit: action.maxSteps * perLot } : undefined) }
+    );
     const { body } = await call(chain);
-    expect(outcomes(body)).toEqual(["1:snapshot:succeeded:null", "1:snapshot:succeeded:null", "1:snapshot:succeeded:null", "1:requestRandomness:succeeded:null"]);
+    expect(outcomes(body)).toEqual([
+      "1:snapshot:succeeded:null",
+      "1:snapshot:succeeded:null",
+      "1:snapshot:succeeded:null",
+      "1:requestRandomness:succeeded:null"
+    ]);
     expect(sent.filter(item => item.action === "snapshot")).toHaveLength(3);
     expect(body).toMatchObject({ ok: true, status: "complete" });
   });
   it("quotes each smaller count batch on its own, then reads, prepares and sends only the batch that fits", async () => {
-    const perLot = 230_000n * 6n / 5n;
-    const quoted: bigint[] = [], calls: string[] = [];
-    const { chain } = fakeChain({ 1: { ...closed(60n) } }, {
-      quote: action => {
-        if (action.kind !== "snapshot") return undefined;
-        quoted.push(action.maxSteps);
-        return { ...cheap, gasLimit: action.maxSteps * perLot };
+    const perLot = (230_000n * 6n) / 5n;
+    const quoted: bigint[] = [],
+      calls: string[] = [];
+    const { chain } = fakeChain(
+      { 1: { ...closed(60n) } },
+      {
+        quote: action => {
+          if (action.kind !== "snapshot") return undefined;
+          quoted.push(action.maxSteps);
+          return { ...cheap, gasLimit: action.maxSteps * perLot };
+        }
       }
-    });
-    const step = (action: RunnerAction) => action.kind === "snapshot" ? `snapshot ${action.maxSteps}` : action.kind;
+    );
+    const step = (action: RunnerAction) => (action.kind === "snapshot" ? `snapshot ${action.maxSteps}` : action.kind);
     const { read, prepare, sign } = chain;
-    chain.read = id => { calls.push("read"); return read(id); };
-    chain.prepare = action => { calls.push(`prepare ${step(action)}`); return prepare(action); };
-    chain.sign = (call, nonce, quote) => { calls.push(`sign ${step(call.action as RunnerAction)}`); return sign(call, nonce, quote); };
+    chain.read = id => {
+      calls.push("read");
+      return read(id);
+    };
+    chain.prepare = action => {
+      calls.push(`prepare ${step(action)}`);
+      return prepare(action);
+    };
+    chain.sign = (call, nonce, quote) => {
+      calls.push(`sign ${step(call.action as RunnerAction)}`);
+      return sign(call, nonce, quote);
+    };
     const { body } = await call(chain);
-    expect(outcomes(body)).toEqual(["1:snapshot:succeeded:null", "1:snapshot:succeeded:null", "1:snapshot:succeeded:null", "1:requestRandomness:succeeded:null"]);
+    expect(outcomes(body)).toEqual([
+      "1:snapshot:succeeded:null",
+      "1:snapshot:succeeded:null",
+      "1:snapshot:succeeded:null",
+      "1:requestRandomness:succeeded:null"
+    ]);
     expect(body).toMatchObject({ ok: true, status: "complete", sends: 4 });
     expect(quoted).toEqual([100n, 50n, 25n, 25n, 25n, 25n]);
     expect(calls).toEqual([
-      "read", "prepare snapshot 100", "read", "prepare snapshot 25", "sign snapshot 25", "read", "prepare snapshot 25", "sign snapshot 25",
-      "read", "prepare snapshot 25", "sign snapshot 25", "read", "prepare requestRandomness", "sign requestRandomness", "read"
+      "read",
+      "prepare snapshot 100",
+      "read",
+      "prepare snapshot 25",
+      "sign snapshot 25",
+      "read",
+      "prepare snapshot 25",
+      "sign snapshot 25",
+      "read",
+      "prepare snapshot 25",
+      "sign snapshot 25",
+      "read",
+      "prepare requestRandomness",
+      "sign requestRandomness",
+      "read"
     ]);
   });
   it("runs the full checks on a smaller count batch whose own quote fails, and skips it as before", async () => {
-    const perLot = 230_000n * 6n / 5n;
-    const { chain, sent } = fakeChain({ 1: { ...closed(60n) } }, {
-      quote: action => action.kind !== "snapshot" ? undefined : action.maxSteps === 50n ? revert() : { ...cheap, gasLimit: action.maxSteps * perLot }
-    });
-    const prepare = chain.prepare, prepares: bigint[] = [];
-    chain.prepare = action => { if (action.kind === "snapshot") prepares.push(action.maxSteps); return prepare(action); };
+    const perLot = (230_000n * 6n) / 5n;
+    const { chain, sent } = fakeChain(
+      { 1: { ...closed(60n) } },
+      {
+        quote: action =>
+          action.kind !== "snapshot" ? undefined : action.maxSteps === 50n ? revert() : { ...cheap, gasLimit: action.maxSteps * perLot }
+      }
+    );
+    const prepare = chain.prepare,
+      prepares: bigint[] = [];
+    chain.prepare = action => {
+      if (action.kind === "snapshot") prepares.push(action.maxSteps);
+      return prepare(action);
+    };
     const { body } = await call(chain);
     expect(outcomes(body)).toEqual(["1:snapshot:skipped:EstimateGasRevert"]);
     expect(body).toMatchObject({ ok: true, status: "complete", sends: 0, nextCursor: "1" });
@@ -967,7 +1531,10 @@ describe("draw runner cron handler", () => {
   });
 
   it("reports gas-cap when even one lot is over the cap", async () => {
-    const { chain, sent } = fakeChain({ 1: closed() }, { quote: action => action.kind === "snapshot" ? { ...cheap, gasLimit: GAS_CAP.snapshot + 1n } : undefined });
+    const { chain, sent } = fakeChain(
+      { 1: closed() },
+      { quote: action => (action.kind === "snapshot" ? { ...cheap, gasLimit: GAS_CAP.snapshot + 1n } : undefined) }
+    );
     const { body } = await call(chain);
     expect(outcomes(body)).toEqual(["1:snapshot:gas-cap:null"]);
     expect(sent).toEqual([]);
@@ -1007,24 +1574,36 @@ describe("draw runner cron handler", () => {
   });
 
   it("skips without counting a step another caller took after the pinned simulation, and goes on to the next raffle", async () => {
-    const { chain, sent, attempts } = fakeChain({ 1: open(), 2: drawn() }, { quote: action => action.id === 1n ? revert() : undefined });
+    const { chain, sent, attempts } = fakeChain({ 1: open(), 2: drawn() }, { quote: action => (action.id === 1n ? revert() : undefined) });
     const { body } = await call(chain);
     expect(outcomes(body)).toEqual(["1:close:skipped:EstimateGasRevert", "2:settle:succeeded:null"]);
     expect(body).toMatchObject({ ok: true, status: "complete", sends: 1, nextCursor: "1" });
-    expect(attempts).toEqual(["2:settle"]); expect(sent).toHaveLength(1);
+    expect(attempts).toEqual(["2:settle"]);
+    expect(sent).toHaveLength(1);
   });
 
   it("reports an estimate that the node refuses for funds as low funds and goes on", async () => {
-    const { chain, attempts } = fakeChain({ 1: closed(), 2: drawn() }, { quote: action => action.id === 1n ? new EstimateGasExecutionError(new InsufficientFundsError(), {}) : undefined });
+    const { chain, attempts } = fakeChain(
+      { 1: closed(), 2: drawn() },
+      { quote: action => (action.id === 1n ? new EstimateGasExecutionError(new InsufficientFundsError(), {}) : undefined) }
+    );
     const { body } = await call(chain);
     expect(outcomes(body)).toEqual(["1:snapshot:low-funds:InsufficientFunds", "2:settle:succeeded:null"]);
     expect(attempts).toEqual(["2:settle"]);
   });
 
   it("stops after an estimate that fails for another reason and resumes after that raffle", async () => {
-    const { chain, attempts } = fakeChain({ 1: open(), 2: open(), 3: open() }, { quote: action => action.id === 2n ? new HttpRequestError({ url: "https://rpc.example" }) : undefined });
+    const { chain, attempts } = fakeChain(
+      { 1: open(), 2: open(), 3: open() },
+      { quote: action => (action.id === 2n ? new HttpRequestError({ url: "https://rpc.example" }) : undefined) }
+    );
     const { body } = await call(chain);
-    expect(outcomes(body)).toEqual(["1:close:succeeded:null", "1:snapshot:succeeded:null", "1:requestRandomness:succeeded:null", "2:close:failed:Rpc"]);
+    expect(outcomes(body)).toEqual([
+      "1:close:succeeded:null",
+      "1:snapshot:succeeded:null",
+      "1:requestRandomness:succeeded:null",
+      "2:close:failed:Rpc"
+    ]);
     expect(body).toMatchObject({ ok: false, status: "interrupted", sends: 3, nextCursor: "3" });
     expect(attempts).not.toContain("2:close");
   });
@@ -1043,11 +1622,23 @@ describe("draw runner cron handler", () => {
   ] as const)("does not send %s again when the read after its confirmed send comes from a node one block behind", async (step, raffle) => {
     const store = new MemoryStore();
     const { chain, sent } = fakeChain({ 1: raffle(), 2: drawn() });
-    const read = chain.read, broadcast = chain.broadcast;
-    let before: RaffleSnapshot | null = null, lag = 0;
+    const read = chain.read,
+      broadcast = chain.broadcast;
+    let before: RaffleSnapshot | null = null,
+      lag = 0;
     // The first read after the first send returns the state from before that send, as a load-balanced node can.
-    chain.read = async id => { if (lag === 1 && before) { lag = 2; return before; } return before = await read(id); };
-    chain.broadcast = async (...args) => { const result = await broadcast(...args); if (lag === 0) lag = 1; return result; };
+    chain.read = async id => {
+      if (lag === 1 && before) {
+        lag = 2;
+        return before;
+      }
+      return (before = await read(id));
+    };
+    chain.broadcast = async (...args) => {
+      const result = await broadcast(...args);
+      if (lag === 0) lag = 1;
+      return result;
+    };
     const { body } = await call(chain, store);
     expect(sent.map(item => `${item.id}:${item.action}:${item.nonce}`)).toEqual([`1:${step}:0`, "2:settle:1"]);
     expect(outcomes(body)).toEqual([`1:${step}:succeeded:null`, `1:${step}:skipped:null`, "2:settle:succeeded:null"]);
@@ -1060,7 +1651,10 @@ describe("draw runner cron handler", () => {
   });
 
   it("does not count a send the node refused, and resumes after that raffle", async () => {
-    const { chain } = fakeChain({ 1: open(), 2: open(), 3: open() }, { send: action => action.id === 2n ? { kind: "refused", error: "Rpc" } : undefined });
+    const { chain } = fakeChain(
+      { 1: open(), 2: open(), 3: open() },
+      { send: action => (action.id === 2n ? { kind: "refused", error: "Rpc" } : undefined) }
+    );
     const { body } = await call(chain);
     expect(outcomes(body).slice(3)).toEqual(["2:close:failed:Rpc"]);
     expect(body.items[3].hash).toBeNull();
@@ -1068,20 +1662,26 @@ describe("draw runner cron handler", () => {
   });
 
   it("treats a send the node refused for funds as low funds and goes on to the next raffle", async () => {
-    const { chain, sent } = fakeChain({ 1: open(), 2: drawn() }, { send: action => action.id === 1n ? { kind: "refused", error: "InsufficientFunds" } : undefined });
+    const { chain, sent } = fakeChain(
+      { 1: open(), 2: drawn() },
+      { send: action => (action.id === 1n ? { kind: "refused", error: "InsufficientFunds" } : undefined) }
+    );
     const { body } = await call(chain);
     expect(outcomes(body)).toEqual(["1:close:low-funds:InsufficientFunds", "2:settle:succeeded:null"]);
     expect(body).toMatchObject({ ok: false, status: "complete", sends: 1 });
     expect(sent.map(item => item.id)).toEqual(["2"]);
   });
 
-  it.each([["NonceTooLow"], ["Timeout"], ["Rpc"]] as const)("reports %s after signing as unknown with its hash and stops behind it", async error => {
-    const hash = pad("0xabc", { size: 32 });
-    const { chain } = fakeChain({ 1: open(), 2: open() }, { send: () => ({ kind: "unknown", hash, error }) });
-    const { body } = await call(chain);
-    expect(body).toMatchObject({ ok: false, status: "pending-transaction", sends: 1, nextCursor: "1" });
-    expect(body.items).toEqual([{ id: "1", action: "close", hash, outcome: "unknown", error }]);
-  });
+  it.each([["NonceTooLow"], ["Timeout"], ["Rpc"]] as const)(
+    "reports %s after signing as unknown with its hash and stops behind it",
+    async error => {
+      const hash = pad("0xabc", { size: 32 });
+      const { chain } = fakeChain({ 1: open(), 2: open() }, { send: () => ({ kind: "unknown", hash, error }) });
+      const { body } = await call(chain);
+      expect(body).toMatchObject({ ok: false, status: "pending-transaction", sends: 1, nextCursor: "1" });
+      expect(body.items).toEqual([{ id: "1", action: "close", hash, outcome: "unknown", error }]);
+    }
+  );
 
   it("reports a receipt wait that fails as unknown", async () => {
     const { chain } = fakeChain({ 1: open() }, { wait: new WaitForTransactionReceiptTimeoutError({ hash: zeroHash }) });
@@ -1095,12 +1695,25 @@ describe("draw runner cron handler", () => {
     const memory = new MemoryStore();
     const store: Store = {
       get: key => memory.get(key),
-      async set(key, value) { written.push(key, value); return memory.set(key, value); },
-      async setIfAbsent(entries) { written.push(...Object.entries(entries).flat()); return memory.setIfAbsent(entries); }
+      async set(key, value) {
+        written.push(key, value);
+        return memory.set(key, value);
+      },
+      async setIfAbsent(entries) {
+        written.push(...Object.entries(entries).flat());
+        return memory.setIfAbsent(entries);
+      }
     };
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const outputs: string[] = [];
-    const scenarios: FakeOptions[] = [{}, { send: () => ({ kind: "refused", error: "Rpc" }) }, { wait: new Error(runnerKey) }, { quote: () => new Error(runnerKey) }, { privileged: [runner] }, { privileged: new Error(runnerKey) }];
+    const scenarios: FakeOptions[] = [
+      {},
+      { send: () => ({ kind: "refused", error: "Rpc" }) },
+      { wait: new Error(runnerKey) },
+      { quote: () => new Error(runnerKey) },
+      { privileged: [runner] },
+      { privileged: new Error(runnerKey) }
+    ];
     for (const options of scenarios) {
       const { chain } = fakeChain({ 1: open(), 2: drawn() }, options);
       const { body } = await call(chain, store, () => START + outputs.length * 600_000);
@@ -1110,7 +1723,14 @@ describe("draw runner cron handler", () => {
     outputs.push(JSON.stringify((await call(fakeChain({ 1: open() }).chain, store)).body));
     expect(outputs.some(output => output.includes('"status":"send-failed"'))).toBe(true);
     expect(outputs.some(output => output.includes('"status":"pending-transaction"'))).toBe(true);
-    const everything = [...outputs, ...written, ...logged.mock.calls.map(args => JSON.stringify(args)), ...errors.mock.calls.map(args => String(args))].join("\n").toLowerCase();
+    const everything = [
+      ...outputs,
+      ...written,
+      ...logged.mock.calls.map(args => JSON.stringify(args)),
+      ...errors.mock.calls.map(args => String(args))
+    ]
+      .join("\n")
+      .toLowerCase();
     expect(everything).not.toContain(runnerKey.slice(2).toLowerCase());
     expect(everything).not.toContain(runnerKey.slice(2, 34).toLowerCase());
     expect(everything).not.toContain(secret.toLowerCase());
@@ -1124,14 +1744,22 @@ describe("draw runner scan cadence", () => {
     vi.stubEnv("LABX_KEEPER_PRIVATE_KEY", runnerKey);
     vi.spyOn(console, "info").mockImplementation(() => {});
   });
-  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
 
   it("reads every one of 1,000 raffles and acts on a given non-terminal raffle within two runs", async () => {
     // Drafts, draws waiting for randomness, settled and cancelled raffles need nothing. One drawn raffle needs a settle.
     const idle = [0, 3, 5, 6];
     for (const target of [1, 2, 499, 500, 501, 999, 1000]) {
       for (const start of ["1", "2", "500", "501", "1000"]) {
-        const raffles: Record<string, FakeRaffle> = Object.fromEntries(Array.from({ length: 1000 }, (_, index) => [String(index + 1), index + 1 === target ? drawn() : { ...drawn(), phase: idle[index % 4] }]));
+        const raffles: Record<string, FakeRaffle> = Object.fromEntries(
+          Array.from({ length: 1000 }, (_, index) => [
+            String(index + 1),
+            index + 1 === target ? drawn() : { ...drawn(), phase: idle[index % 4] }
+          ])
+        );
         const store = new MemoryStore();
         await store.set("draw-runner:cursor", start);
         const { chain, sent, scanned } = fakeChain(raffles);
@@ -1154,7 +1782,10 @@ describe("draw runner low-water mark across runs", () => {
     vi.stubEnv("LABX_KEEPER_PRIVATE_KEY", runnerKey);
     vi.spyOn(console, "info").mockImplementation(() => {});
   });
-  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
   const at = (phase: number): FakeRaffle => ({ ...drawn(), phase });
   const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => BigInt(from + index));
   const mark = (id: number) => `${contract.toLowerCase()}:${id}`;
@@ -1182,8 +1813,15 @@ describe("draw runner low-water mark across runs", () => {
 
   it("ignores a low-water mark saved for another contract or in another form", async () => {
     for (const saved of [
-      "0x9999999999999999999999999999999999999999:6", "6", `${contract.toLowerCase()}:0`, `${contract.toLowerCase()}:x`,
-      `${contract.toLowerCase()}:6:`, `${contract.toLowerCase()}:6:0`, `${contract.toLowerCase()}:6:6`, `${contract.toLowerCase()}:6:3,2`, `${contract.toLowerCase()}:6:2,2`
+      "0x9999999999999999999999999999999999999999:6",
+      "6",
+      `${contract.toLowerCase()}:0`,
+      `${contract.toLowerCase()}:x`,
+      `${contract.toLowerCase()}:6:`,
+      `${contract.toLowerCase()}:6:0`,
+      `${contract.toLowerCase()}:6:6`,
+      `${contract.toLowerCase()}:6:3,2`,
+      `${contract.toLowerCase()}:6:2,2`
     ]) {
       const store = new MemoryStore();
       await store.set("draw-runner:low-water", saved);
@@ -1196,10 +1834,15 @@ describe("draw runner low-water mark across runs", () => {
 
   it("stops reading the cancelled raffles above an abandoned draft, and steps the same raffles in the same runs", async () => {
     // Raffle 1 is a draft nobody opens or cancels, raffles 2 to 600 are cancelled and raffle 601 needs a settle.
-    const raffles: Record<string, FakeRaffle> = { 1: at(0), ...Object.fromEntries(range(2, 600).map(id => [String(id), at(6)])), 601: drawn() };
+    const raffles: Record<string, FakeRaffle> = {
+      1: at(0),
+      ...Object.fromEntries(range(2, 600).map(id => [String(id), at(6)])),
+      601: drawn()
+    };
     const store = new MemoryStore();
     const { chain, sent, scanned } = fakeChain(raffles);
-    const reads: number[] = [], steps: string[][] = [];
+    const reads: number[] = [],
+      steps: string[][] = [];
     async function run(index: number) {
       const [read, stepped] = [scanned.length, sent.length];
       expect((await call(chain, store, () => START + index * 600_000)).body).toMatchObject({ ok: true, status: "complete" });
@@ -1225,12 +1868,17 @@ describe("draw runner lease", () => {
     vi.stubEnv("LABX_KEEPER_PRIVATE_KEY", runnerKey);
     vi.spyOn(console, "info").mockImplementation(() => {});
   });
-  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
-  const BUCKET = LEASE_BUCKET_MS, edge = Math.ceil(START / BUCKET) * BUCKET;
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+  const BUCKET = LEASE_BUCKET_MS,
+    edge = Math.ceil(START / BUCKET) * BUCKET;
   const intersect = (left: string[], right: string[]) => left.some(key => right.includes(key));
 
   it("writes one row for a run that starts on schedule", () => {
-    for (const delay of [0, 1_000, 30_000, BUCKET - RUN_MS - 1]) expect(leaseKeys(edge + delay, edge + delay + RUN_MS)).toEqual([`draw-runner:lease:5m:${edge / BUCKET}`]);
+    for (const delay of [0, 1_000, 30_000, BUCKET - RUN_MS - 1])
+      expect(leaseKeys(edge + delay, edge + delay + RUN_MS)).toEqual([`draw-runner:lease:5m:${edge / BUCKET}`]);
   });
 
   it("holds the next bucket too when the run may cross into it", () => {
@@ -1239,7 +1887,7 @@ describe("draw runner lease", () => {
   });
 
   it("gives every pair of overlapping runs around a bucket boundary a shared key", () => {
-    const starts = Array.from({ length: 2 * (RUN_MS + 2_000) / 250 + 1 }, (_, index) => edge - RUN_MS - 2_000 + index * 250);
+    const starts = Array.from({ length: (2 * (RUN_MS + 2_000)) / 250 + 1 }, (_, index) => edge - RUN_MS - 2_000 + index * 250);
     let overlapping = 0;
     for (const left of starts) {
       for (const right of starts) {
@@ -1252,7 +1900,11 @@ describe("draw runner lease", () => {
   });
 
   it("lets only one of two runs straddling a boundary send", async () => {
-    for (const [left, right] of [[edge - 1, edge], [edge - 30_000, edge + 25_000], [edge - RUN_MS, edge]]) {
+    for (const [left, right] of [
+      [edge - 1, edge],
+      [edge - 30_000, edge + 25_000],
+      [edge - RUN_MS, edge]
+    ]) {
       const store = new MemoryStore();
       expect((await call(fakeChain({ 1: drawn() }).chain, store, () => left)).body.status).toBe("complete");
       const second = fakeChain({ 1: drawn() });
@@ -1264,7 +1916,16 @@ describe("draw runner lease", () => {
   it("writes one lease row per scheduled run across a day", async () => {
     const keys = new Set<string>();
     const memory = new MemoryStore();
-    const store: Store = { get: key => memory.get(key), set: (key, value) => memory.set(key, value), async setIfAbsent(entries) { Object.keys(entries).filter(key => key.startsWith("draw-runner:lease:")).forEach(key => keys.add(key)); return memory.setIfAbsent(entries); } };
+    const store: Store = {
+      get: key => memory.get(key),
+      set: (key, value) => memory.set(key, value),
+      async setIfAbsent(entries) {
+        Object.keys(entries)
+          .filter(key => key.startsWith("draw-runner:lease:"))
+          .forEach(key => keys.add(key));
+        return memory.setIfAbsent(entries);
+      }
+    };
     const runs = 288;
     for (let index = 0; index < runs; index++) {
       const { body } = await call(fakeChain({ 1: drawn() }).chain, store, () => edge + index * BUCKET + (index % 7) * 1_000);
@@ -1276,8 +1937,14 @@ describe("draw runner lease", () => {
 
 describe("draw runner chain errors", () => {
   const manifest = {
-    chainId: 31337 as const, version: 3 as const, address: contract, usdc: seller, runtimeCodeHash: zeroHash, deploymentBlock: 0n,
-    expectedOwner: owner, expectedPolicy: snapshot().policy
+    chainId: 31337 as const,
+    version: 3 as const,
+    address: contract,
+    usdc: seller,
+    runtimeCodeHash: zeroHash,
+    deploymentBlock: 0n,
+    expectedOwner: owner,
+    expectedPolicy: snapshot().policy
   };
   type Answer = { result: unknown } | { error: { code: number; message: string } } | "hang" | "network";
   function rpcChain(answer: (method: string) => Answer) {
@@ -1288,23 +1955,40 @@ describe("draw runner chain errors", () => {
       if (reply === "network") throw new TypeError("fetch failed");
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, ...reply }), { headers: { "Content-Type": "application/json" } });
     });
-    const client = createPublicClient({ transport: http("http://127.0.0.1:1/rpc", { fetchFn: fetchFn as typeof fetch, retryCount: 0, timeout: 60_000 }), pollingInterval: 10 });
+    const client = createPublicClient({
+      transport: http("http://127.0.0.1:1/rpc", { fetchFn: fetchFn as typeof fetch, retryCount: 0, timeout: 60_000 }),
+      pollingInterval: 10
+    });
     const account = runnerAccount(runnerKey)!;
     return createDrawChain({ client, manifest, account });
   }
   const call = prepared({ kind: "close", id: 7n });
   const sendWith = async (answer: Answer, timeoutMs = 1_000) => {
-    const chain = rpcChain(method => method === "eth_sendRawTransaction" ? answer : { result: "0x1" });
+    const chain = rpcChain(method => (method === "eth_sendRawTransaction" ? answer : { result: "0x1" }));
     return chain.broadcast(await chain.sign(call, 0, cheap), timeoutMs);
   };
 
   // Chain-1 RPCs answered eth_maxPriorityFeePerGas with 0x0 and 0x2453 (9,299 wei) during the November 2026 mainnet rehearsal.
   const baseFee = parseGwei("0.15");
-  const quoteWith = (tip: Hex) => rpcChain(method => method === "eth_maxPriorityFeePerGas" ? { result: tip }
-    : method === "eth_getBlockByNumber" ? { result: { number: "0x1", hash: zeroHash, timestamp: "0x1", baseFeePerGas: toHex(baseFee), transactions: [] } }
-    : method === "eth_estimateGas" ? { result: toHex(40_000n) } : { result: "0x1" }).quote(call);
-  it.each([["no tip", "0x0"], ["a tip of a few thousand wei", "0x2453"]] as const)("tips at least the site's floor when the node suggests %s", async (_, tip) => {
-    expect(await quoteWith(tip)).toEqual({ gasLimit: 48_000n, maxFeePerGas: baseFee * 2n + PRIORITY_FEE_FLOOR, maxPriorityFeePerGas: PRIORITY_FEE_FLOOR });
+  const quoteWith = (tip: Hex) =>
+    rpcChain(method =>
+      method === "eth_maxPriorityFeePerGas"
+        ? { result: tip }
+        : method === "eth_getBlockByNumber"
+          ? { result: { number: "0x1", hash: zeroHash, timestamp: "0x1", baseFeePerGas: toHex(baseFee), transactions: [] } }
+          : method === "eth_estimateGas"
+            ? { result: toHex(40_000n) }
+            : { result: "0x1" }
+    ).quote(call);
+  it.each([
+    ["no tip", "0x0"],
+    ["a tip of a few thousand wei", "0x2453"]
+  ] as const)("tips at least the site's floor when the node suggests %s", async (_, tip) => {
+    expect(await quoteWith(tip)).toEqual({
+      gasLimit: 48_000n,
+      maxFeePerGas: baseFee * 2n + PRIORITY_FEE_FLOOR,
+      maxPriorityFeePerGas: PRIORITY_FEE_FLOOR
+    });
   });
   it("keeps the node's tip when it is above the floor", async () => {
     const tip = parseGwei("0.05");
@@ -1334,13 +2018,15 @@ describe("draw runner chain errors", () => {
     expect(await sendWith(answer)).toEqual({ kind: "refused", error });
   });
   it("labels an estimate that reverts, and one that cannot reach the node", async () => {
-    const reverting = rpcChain(method => method === "eth_estimateGas" ? { error: { code: 3, message: "execution reverted: BadPhase()" } } : { result: "0x1" });
+    const reverting = rpcChain(method =>
+      method === "eth_estimateGas" ? { error: { code: 3, message: "execution reverted: BadPhase()" } } : { result: "0x1" }
+    );
     expect(errorCategory(await reverting.quote(call).catch(error => error))).toBe("EstimateGasRevert");
     const unreachable = rpcChain(() => "network");
     expect(errorCategory(await unreachable.quote(call).catch(error => error))).toBe("Rpc");
   });
   it("throws a timeout when no receipt arrives", async () => {
-    const waiting = rpcChain(method => method === "eth_blockNumber" ? { result: "0x1" } : { result: null });
+    const waiting = rpcChain(method => (method === "eth_blockNumber" ? { result: "0x1" } : { result: null }));
     expect(errorCategory(await waiting.wait(zeroHash, 50).catch(error => error))).toBe("Timeout");
   });
   it.each([
@@ -1361,13 +2047,27 @@ describe("draw runner chain errors", () => {
 });
 
 describe("draw runner chain scan", () => {
-  afterEach(() => { vi.useRealTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   const code: Hex = "0x6080";
   const manifest = {
-    chainId: 31337 as const, version: 3 as const, address: contract, usdc: seller, runtimeCodeHash: keccak256(code), deploymentBlock: 0n,
-    expectedOwner: owner, expectedPolicy: snapshot().policy
+    chainId: 31337 as const,
+    version: 3 as const,
+    address: contract,
+    usdc: seller,
+    runtimeCodeHash: keccak256(code),
+    deploymentBlock: 0n,
+    expectedOwner: owner,
+    expectedPolicy: snapshot().policy
   };
-  const block = { number: "0x10", hash: pad("0x10", { size: 32 }), parentHash: zeroHash, timestamp: toHex(SALES_END + 1n), transactions: [] };
+  const block = {
+    number: "0x10",
+    hash: pad("0x10", { size: 32 }),
+    parentHash: zeroHash,
+    timestamp: toHex(SALES_END + 1n),
+    transactions: []
+  };
   /** A fake node behind a real viem client that answers the deployment check, the raffle count and one getRaffle per id. */
   function scanChain(phases: readonly number[], delays: { firstBlockMs: number; readMs: number }) {
     let blocks = 0;
@@ -1376,38 +2076,67 @@ describe("draw runner chain scan", () => {
       let result: unknown;
       let wait = 0;
       if (body.method === "eth_chainId") result = "0x7a69";
-      else if (body.method === "eth_getBlockByNumber") { result = block; if (blocks++ === 0) wait = delays.firstBlockMs; }
-      else if (body.method === "eth_getCode") result = code;
+      else if (body.method === "eth_getBlockByNumber") {
+        result = block;
+        if (blocks++ === 0) wait = delays.firstBlockMs;
+      } else if (body.method === "eth_getCode") result = code;
       else if (body.method === "eth_call") {
         const call = decodeFunctionData({ abi: raffleAbi, data: (body.params[0] as { data: Hex }).data });
-        const value = call.functionName === "contractVersion" ? 3n
-          : call.functionName === "usdc" ? seller
-          : call.functionName === "nextId" ? BigInt(phases.length + 1)
-          : call.functionName === "getRaffle" ? { ...snapshot().raffle, phase: phases[Number(call.args[0]) - 1] }
-          : GRACE;
+        const value =
+          call.functionName === "contractVersion"
+            ? 3n
+            : call.functionName === "usdc"
+              ? seller
+              : call.functionName === "nextId"
+                ? BigInt(phases.length + 1)
+                : call.functionName === "getRaffle"
+                  ? { ...snapshot().raffle, phase: phases[Number(call.args[0]) - 1] }
+                  : GRACE;
         if (call.functionName === "getRaffle") wait = delays.readMs;
         result = encodeFunctionResult({ abi: raffleAbi, functionName: call.functionName, result: value } as never);
       } else throw new Error(`Unexpected ${body.method}.`);
       if (wait) await new Promise(done => setTimeout(done, wait));
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { headers: { "Content-Type": "application/json" } });
     };
-    const client = createPublicClient({ transport: http("http://127.0.0.1:1/rpc", { fetchFn: fetchFn as typeof fetch, retryCount: 0, timeout: 60_000 }), cacheTime: 0 });
+    const client = createPublicClient({
+      transport: http("http://127.0.0.1:1/rpc", { fetchFn: fetchFn as typeof fetch, retryCount: 0, timeout: 60_000 }),
+      cacheTime: 0
+    });
     return createDrawChain({ client, manifest, account: runnerAccount(runnerKey)! });
   }
 
   it("counts the block and count reads before the raffle reads toward the scan time", async () => {
     vi.useFakeTimers({ now: START });
-    const chain = scanChain(Array.from({ length: 200 }, () => 4), { firstBlockMs: 6_000, readMs: 1_000 });
+    const chain = scanChain(
+      Array.from({ length: 200 }, () => 4),
+      { firstBlockMs: 6_000, readMs: 1_000 }
+    );
     let result: ScanResult | undefined;
-    void chain.scan(1n, 1n, [], SCAN_LIMIT, 10_500).then(value => { result = value; });
+    void chain.scan(1n, 1n, [], SCAN_LIMIT, 10_500).then(value => {
+      result = value;
+    });
     await vi.advanceTimersByTimeAsync(10_500);
     // Six seconds of block reads leave four and a half seconds: four rounds of raffle reads.
-    expect(result).toEqual({ candidates: Array.from({ length: 4 * SCAN_CONCURRENCY }, (_, index) => BigInt(index + 1)), nextCursor: BigInt(4 * SCAN_CONCURRENCY + 1), lowWater: 1n, open: [], stop: "deadline", readCount: 4 * SCAN_CONCURRENCY });
+    expect(result).toEqual({
+      candidates: Array.from({ length: 4 * SCAN_CONCURRENCY }, (_, index) => BigInt(index + 1)),
+      nextCursor: BigInt(4 * SCAN_CONCURRENCY + 1),
+      lowWater: 1n,
+      open: [],
+      stop: "deadline",
+      readCount: 4 * SCAN_CONCURRENCY
+    });
   });
 
   it("moves the low-water mark over raffles settled or cancelled at the pinned block, listing the one it passes that is not", async () => {
     const chain = scanChain([5, 6, 5, 4, 5], { firstBlockMs: 0, readMs: 0 });
-    expect(await chain.scan(2n, 1n, [], SCAN_LIMIT, 10_000)).toEqual({ candidates: [4n], nextCursor: 2n, lowWater: 6n, open: [4n], stop: null, readCount: 5 });
+    expect(await chain.scan(2n, 1n, [], SCAN_LIMIT, 10_000)).toEqual({
+      candidates: [4n],
+      nextCursor: 2n,
+      lowWater: 6n,
+      open: [4n],
+      stop: null,
+      readCount: 5
+    });
   });
 });
 
@@ -1426,22 +2155,53 @@ describe("draw runner stuck transaction replacement", () => {
     vi.stubEnv("LABX_KEEPER_PRIVATE_KEY", runnerKey);
     vi.spyOn(console, "info").mockImplementation(() => {});
   });
-  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
-  const LATER = START + LEASE_BUCKET_MS, LAST = START + 2 * LEASE_BUCKET_MS;
-  const fees = (maxFee: string, tip = "1"): Quote => ({ gasLimit: 100_000n, maxFeePerGas: parseGwei(maxFee), maxPriorityFeePerGas: parseGwei(tip) });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+  const LATER = START + LEASE_BUCKET_MS,
+    LAST = START + 2 * LEASE_BUCKET_MS;
+  const fees = (maxFee: string, tip = "1"): Quote => ({
+    gasLimit: 100_000n,
+    maxFeePerGas: parseGwei(maxFee),
+    maxPriorityFeePerGas: parseGwei(tip)
+  });
 
   /** One open raffle on a chain whose sends stay pending until `mine` is set, at fees the test chooses. */
   function stuckChain(store: Store) {
     const raffle = open();
     const { chain } = fakeChain({ 1: raffle });
-    const state = { latest: 0, pending: 0, mine: false, quote: cheap, mineBeforeNextSend: false, mineAfterNextQuote: false, cancelAfterNextQuote: false, acceptNextSendSilently: false, nonceReads: 0, pendingHash: null as Hex | null };
+    const state = {
+      latest: 0,
+      pending: 0,
+      mine: false,
+      quote: cheap,
+      mineBeforeNextSend: false,
+      mineAfterNextQuote: false,
+      cancelAfterNextQuote: false,
+      acceptNextSendSilently: false,
+      nonceReads: 0,
+      pendingHash: null as Hex | null
+    };
     const sends: string[] = [];
-    chain.nonces = async () => { state.nonceReads++; return { latest: state.latest, pending: state.pending }; };
+    chain.nonces = async () => {
+      state.nonceReads++;
+      return { latest: state.latest, pending: state.pending };
+    };
     chain.quote = async () => {
       // The estimate ran against the block before the pending close was mined.
-      if (state.mineAfterNextQuote) { state.mineAfterNextQuote = false; state.latest = state.pending; state.pendingHash = null; advance(raffle, "close"); }
+      if (state.mineAfterNextQuote) {
+        state.mineAfterNextQuote = false;
+        state.latest = state.pending;
+        state.pendingHash = null;
+        advance(raffle, "close");
+      }
       // The operator's cancellation at the runner's nonce reaches the pool while the estimate runs.
-      if (state.cancelAfterNextQuote) { state.cancelAfterNextQuote = false; state.pending = state.latest + 1; state.pendingHash = pad("0xca", { size: 32 }); }
+      if (state.cancelAfterNextQuote) {
+        state.cancelAfterNextQuote = false;
+        state.pending = state.latest + 1;
+        state.pendingHash = pad("0xca", { size: 32 });
+      }
       return state.quote;
     };
     chain.pendingAt = async (hash, nonce) => hash === state.pendingHash && nonce === state.latest && state.pending === state.latest + 1;
@@ -1454,18 +2214,34 @@ describe("draw runner stuck transaction replacement", () => {
     chain.broadcast = async ({ hash }) => {
       const { prepared, nonce, quote } = signed.get(hash)!;
       const action = prepared.action as RunnerAction;
-      if (state.mineBeforeNextSend) { state.mineBeforeNextSend = false; state.latest = state.pending; advance(raffle, "close"); }
+      if (state.mineBeforeNextSend) {
+        state.mineBeforeNextSend = false;
+        state.latest = state.pending;
+        advance(raffle, "close");
+      }
       sends.push(`${action.kind}:${nonce}:${quote.maxFeePerGas}:${quote.maxPriorityFeePerGas}`);
       if (nonce < state.latest) return { kind: "unknown", hash, error: "NonceTooLow" };
       // The node takes the broadcast into its pool, and its answer is lost in transit.
-      if (state.acceptNextSendSilently) { state.acceptNextSendSilently = false; state.pending = nonce + 1; state.pendingHash = hash; return { kind: "unknown", hash, error: "Timeout" }; }
-      if (!state.mine) { state.pending = nonce + 1; state.pendingHash = hash; return { kind: "sent", hash }; }
+      if (state.acceptNextSendSilently) {
+        state.acceptNextSendSilently = false;
+        state.pending = nonce + 1;
+        state.pendingHash = hash;
+        return { kind: "unknown", hash, error: "Timeout" };
+      }
+      if (!state.mine) {
+        state.pending = nonce + 1;
+        state.pendingHash = hash;
+        return { kind: "sent", hash };
+      }
       state.latest = state.pending = nonce + 1;
       state.pendingHash = null;
       advance(raffle, action.kind, action.kind === "snapshot" ? action.maxSteps : undefined);
       return { kind: "sent", hash };
     };
-    chain.wait = async () => { if (state.mine) return "succeeded"; throw new WaitForTransactionReceiptTimeoutError({ hash: zeroHash }); };
+    chain.wait = async () => {
+      if (state.mine) return "succeeded";
+      throw new WaitForTransactionReceiptTimeoutError({ hash: zeroHash });
+    };
     const run = async (at: number) => (await call(chain, store, () => at)).body;
     return { state, sends, run };
   }
@@ -1487,7 +2263,9 @@ describe("draw runner stuck transaction replacement", () => {
     const store = new MemoryStore();
     const { state, sends, run } = stuckChain(store);
     expect(await run(START)).toMatchObject({ ok: false, status: "pending-transaction", sends: 1 });
-    expect(await recorded(store, 0)).toEqual([{ hash: pad(toHex(1), { size: 32 }), maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() }]);
+    expect(await recorded(store, 0)).toEqual([
+      { hash: pad(toHex(1), { size: 32 }), maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() }
+    ]);
 
     state.quote = fees("20");
     state.mine = true;
@@ -1506,14 +2284,21 @@ describe("draw runner stuck transaction replacement", () => {
 
   it("keeps waiting while suggested fees have not risen or the pending transaction is not the one it recorded", async () => {
     let memory = new MemoryStore();
-    const store: Store = { get: key => memory.get(key), set: (key, value) => memory.set(key, value), setIfAbsent: entries => memory.setIfAbsent(entries) };
+    const store: Store = {
+      get: key => memory.get(key),
+      set: (key, value) => memory.set(key, value),
+      setIfAbsent: entries => memory.setIfAbsent(entries)
+    };
     const { state, sends, run } = stuckChain(store);
     await run(START);
     expect(await run(LATER)).toMatchObject({ ok: false, status: "pending-transaction", sends: 0 });
     const close = (await memory.get(slotKey(runner, 0, 1)))!;
     state.quote = fees("20");
     // The close recorded for another nonce, then for another runner, in a store that records nothing else.
-    for (const [key, at] of [[slotKey(runner, 1, 1), LAST], [slotKey(owner, 0, 1), LAST + LEASE_BUCKET_MS]] as const) {
+    for (const [key, at] of [
+      [slotKey(runner, 1, 1), LAST],
+      [slotKey(owner, 0, 1), LAST + LEASE_BUCKET_MS]
+    ] as const) {
       memory = new MemoryStore();
       await memory.set(key, close);
       expect(await run(at)).toMatchObject({ ok: false, status: "pending-transaction", sends: 0 });
@@ -1535,7 +2320,10 @@ describe("draw runner stuck transaction replacement", () => {
     const memory = new MemoryStore();
     let failing = false;
     const store: Store = {
-      async get(key) { if (failing && isRecordKey(key)) throw new Error("store unavailable"); return memory.get(key); },
+      async get(key) {
+        if (failing && isRecordKey(key)) throw new Error("store unavailable");
+        return memory.get(key);
+      },
       set: (key, value) => memory.set(key, value),
       setIfAbsent: entries => memory.setIfAbsent(entries)
     };
@@ -1551,8 +2339,14 @@ describe("draw runner stuck transaction replacement", () => {
     const memory = new MemoryStore();
     const store: Store = {
       get: key => memory.get(key),
-      async set(key, value) { if (isRecordKey(key)) throw new Error("store unavailable"); return memory.set(key, value); },
-      async setIfAbsent(entries) { if (Object.keys(entries).some(isRecordKey)) throw new Error("store unavailable"); return memory.setIfAbsent(entries); }
+      async set(key, value) {
+        if (isRecordKey(key)) throw new Error("store unavailable");
+        return memory.set(key, value);
+      },
+      async setIfAbsent(entries) {
+        if (Object.keys(entries).some(isRecordKey)) throw new Error("store unavailable");
+        return memory.setIfAbsent(entries);
+      }
     };
     const { state, sends, run } = stuckChain(store);
     expect(await run(START)).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
@@ -1588,18 +2382,24 @@ describe("draw runner stuck transaction replacement", () => {
     expect(sends.map(item => item.split(":").slice(0, 2).join(":"))).toEqual(["close:0", "close:0", "snapshot:1", "requestRandomness:2"]);
   });
 
-  it.each([["have not risen", "2"], ["have risen", "20"]])("does not send the step again at the next nonce when its pending transaction is mined right after the estimate and fees %s", async (_, maxFee) => {
-    const store = new MemoryStore();
-    const { state, sends, run } = stuckChain(store);
-    await run(START);
-    state.quote = fees(maxFee);
-    state.mineAfterNextQuote = true;
-    expect(await run(LATER)).toMatchObject({ ok: false, status: "pending-transaction", sends: 0, nextCursor: "1" });
-    expect(sends).toHaveLength(1);
-    state.mine = true;
-    expect(await run(LAST)).toMatchObject({ ok: true, status: "complete", sends: 2 });
-    expect(sends.map(item => item.split(":").slice(0, 2).join(":"))).toEqual(["close:0", "snapshot:1", "requestRandomness:2"]);
-  });
+  it.each([
+    ["have not risen", "2"],
+    ["have risen", "20"]
+  ])(
+    "does not send the step again at the next nonce when its pending transaction is mined right after the estimate and fees %s",
+    async (_, maxFee) => {
+      const store = new MemoryStore();
+      const { state, sends, run } = stuckChain(store);
+      await run(START);
+      state.quote = fees(maxFee);
+      state.mineAfterNextQuote = true;
+      expect(await run(LATER)).toMatchObject({ ok: false, status: "pending-transaction", sends: 0, nextCursor: "1" });
+      expect(sends).toHaveLength(1);
+      state.mine = true;
+      expect(await run(LAST)).toMatchObject({ ok: true, status: "complete", sends: 2 });
+      expect(sends.map(item => item.split(":").slice(0, 2).join(":"))).toEqual(["close:0", "snapshot:1", "requestRandomness:2"]);
+    }
+  );
 
   it("replaces a replacement the node accepted without answering, bumping from that replacement's fees", async () => {
     const store = new MemoryStore();

@@ -15,7 +15,15 @@ const CONTRACT = "0x8b0332D0ca48908e174F42eA1b3123e63f3F4327";
 const NFT = "0x4444444444444444444444444444444444444444";
 const CODE = "0x6001";
 const CREATION = `0x${"c1".repeat(32)}` as const;
-const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 11155111, version: 3, address: CONTRACT, usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
+const manifest: DeploymentManifest = {
+  ...fixtureTrust,
+  chainId: 11155111,
+  version: 3,
+  address: CONTRACT,
+  usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+  runtimeCodeHash: keccak256(CODE),
+  deploymentBlock: 1n
+};
 const blockHash = (number: bigint): Hex => `0x${number.toString(16).padStart(64, "0")}`;
 
 /**
@@ -29,28 +37,55 @@ function sellerChain() {
       const number = blockNumber ?? state.block;
       return { number, hash: blockHash(number), timestamp: 1_800_000_000n + number, baseFeePerGas: 1_000_000_000n };
     },
-    async getBlockNumber() { return state.block; },
-    async getChainId() { return manifest.chainId; },
-    async getCode({ address }: { address: string }) { return address.toLowerCase() === CONTRACT.toLowerCase() ? CODE : undefined; },
+    async getBlockNumber() {
+      return state.block;
+    },
+    async getChainId() {
+      return manifest.chainId;
+    },
+    async getCode({ address }: { address: string }) {
+      return address.toLowerCase() === CONTRACT.toLowerCase() ? CODE : undefined;
+    },
     async readContract({ functionName }: { functionName: string }) {
       if (functionName === "contractVersion") return 3n;
       if (functionName === "usdc") return manifest.usdc;
       if (functionName === "ownerOf") return SELLER;
       throw new Error(`No ${functionName} read in this test.`);
     },
-    async call() { return { data: "0x" }; },
-    async estimateMaxPriorityFeePerGas() { return 1_000_000n; },
-    async getBalance() { return 10n ** 18n; },
-    async estimateGas() { return 300_000n; },
+    async call() {
+      return { data: "0x" };
+    },
+    async estimateMaxPriorityFeePerGas() {
+      return 1_000_000n;
+    },
+    async getBalance() {
+      return 10n ** 18n;
+    },
+    async estimateGas() {
+      return 300_000n;
+    },
     async getTransactionCount({ blockTag, blockNumber }: { blockTag?: "latest" | "pending"; blockNumber?: bigint }) {
       return blockNumber !== undefined || blockTag === "latest" ? state.latest : state.pending;
     },
-    async getLogs() { return state.created ? [{ removed: false, transactionHash: state.created.hash }] : []; },
+    async getLogs() {
+      return state.created ? [{ removed: false, transactionHash: state.created.hash }] : [];
+    },
     async getTransaction({ hash }: { hash: Hex }) {
       if (state.created?.hash !== hash) throw new TransactionNotFoundError({ hash });
-      return { hash, from: SELLER, nonce: state.created.nonce, to: CONTRACT, input: state.created.input, value: 0n, blockNumber: state.block - 2n, blockHash: blockHash(state.block - 2n) };
+      return {
+        hash,
+        from: SELLER,
+        nonce: state.created.nonce,
+        to: CONTRACT,
+        input: state.created.input,
+        value: 0n,
+        blockNumber: state.block - 2n,
+        blockHash: blockHash(state.block - 2n)
+      };
     },
-    async getTransactionReceipt() { throw new Error("This RPC has no receipts."); }
+    async getTransactionReceipt() {
+      throw new Error("This RPC has no receipts.");
+    }
   } as unknown as PublicClient;
   return { client, state };
 }
@@ -60,8 +95,15 @@ function sellerWallet(failure: unknown) {
   const snapshot: WalletSnapshot = { kind: "connected", account: SELLER, chainId: manifest.chainId, revision: 1 };
   const requests: { data: Hex; nonce: number | undefined }[] = [];
   const wallet: WalletSessionPort = {
-    getSnapshot: () => snapshot, subscribe: () => () => {}, connect: async () => snapshot, refresh: async () => snapshot, disconnect: () => {},
-    assertCurrent: async () => {}, signMessage: async () => { throw new Error("No signatures in this test."); },
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    connect: async () => snapshot,
+    refresh: async () => snapshot,
+    disconnect: () => {},
+    assertCurrent: async () => {},
+    signMessage: async () => {
+      throw new Error("No signatures in this test.");
+    },
     async requestTransaction(_expected, transaction, beforeRequest, onProviderRequest) {
       await beforeRequest?.();
       onProviderRequest?.();
@@ -73,18 +115,48 @@ function sellerWallet(failure: unknown) {
 }
 
 function creation(failure: unknown) {
-  const chain = sellerChain(), journal = memoryPendingJournal(), { wallet, requests } = sellerWallet(failure);
+  const chain = sellerChain(),
+    journal = memoryPendingJournal(),
+    { wallet, requests } = sellerWallet(failure);
   const service = createRaffleService(chain.client, manifest, journal);
-  const draft: DraftInput = { nft: NFT, tokenId: 1n, salesEnd: 1_800_000_000n + 86_400n, reserveNonce: keccak256("0x12"), reserveCommit: keccak256("0x34"), title: "One create intent",
-    packs: STANDARD_MEMBERSHIP_TIERS.map(name => ({ name, priceUsdc: 1_000_000n, bonusEntries: 1, maxSupply: 10 })) };
-  let record: Extract<CreateRecord, { kind: "draft" }> = { kind: "draft", data: encodeDraft(draft), creationHash: null, id: null, pending: null };
+  const draft: DraftInput = {
+    nft: NFT,
+    tokenId: 1n,
+    salesEnd: 1_800_000_000n + 86_400n,
+    reserveNonce: keccak256("0x12"),
+    reserveCommit: keccak256("0x34"),
+    title: "One create intent",
+    packs: STANDARD_MEMBERSHIP_TIERS.map(name => ({ name, priceUsdc: 1_000_000n, bonusEntries: 1, maxSupply: 10 }))
+  };
+  let record: Extract<CreateRecord, { kind: "draft" }> = {
+    kind: "draft",
+    data: encodeDraft(draft),
+    creationHash: null,
+    id: null,
+    pending: null
+  };
   const steps: string[] = [];
-  const press = () => finishCreate({ service, wallet, draft, record, save: next => { record = next; }, assertIntent: () => {}, onStep: step => { steps.push(step); } });
+  const press = () =>
+    finishCreate({
+      service,
+      wallet,
+      draft,
+      record,
+      save: next => {
+        record = next;
+      },
+      assertIntent: () => {},
+      onStep: step => {
+        steps.push(step);
+      }
+    });
   return { ...chain, journal, requests, press, record: () => record, steps };
 }
 
 describe("Create after a wallet failure that sent nothing LABx could see", () => {
-  afterEach(() => { vi.useRealTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("keeps the draft step's nonce after a bare -32603 error, so Create finds the draft the wallet sent and never asks for a second one", async () => {
     vi.useFakeTimers();
@@ -98,7 +170,8 @@ describe("Create after a wallet failure that sent nothing LABx could see", () =>
     expect(flow.record().pending).toMatchObject({ step: "createDraft", hash: null, checkpoint: { nonce: 7, startedBlock: "100" } });
     // The wallet's own RPC had taken the send. It is mined, and LABx's RPC now shows it.
     Object.assign(flow.state, { block: 104n, latest: 8, pending: 8, created: { hash: CREATION, nonce: 7, input: flow.record().data } });
-    for (let click = 0; click < 3; click++) await expect(flow.press()).rejects.toThrow("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
+    for (let click = 0; click < 3; click++)
+      await expect(flow.press()).rejects.toThrow("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
     expect(flow.requests.map(request => request.nonce)).toEqual([7]);
     expect(flow.record().pending).toMatchObject({ step: "createDraft", hash: CREATION });
     expect(flow.journal.readCleared(SELLER)).toBeNull();
@@ -117,7 +190,11 @@ describe("Create after a wallet failure that sent nothing LABx could see", () =>
   });
 
   it("still retires the draft step at once when the wallet's own message says it sent nothing", async () => {
-    const flow = creation({ code: -32603, message: "Internal JSON-RPC error.", data: { code: -32000, message: "insufficient funds for gas * price + value" } });
+    const flow = creation({
+      code: -32603,
+      message: "Internal JSON-RPC error.",
+      data: { code: -32000, message: "insufficient funds for gas * price + value" }
+    });
     await expect(flow.press()).rejects.toThrow("Your wallet doesn't have enough Sepolia ETH for its network fee. Nothing was sent.");
     expect(flow.journal.read(SELLER)).toBeNull();
     expect(flow.journal.readCleared(SELLER)).toBeNull();
@@ -126,7 +203,9 @@ describe("Create after a wallet failure that sent nothing LABx could see", () =>
 });
 
 describe("Create after the draft step's nonce is used while the node answering log reads is behind (open issue 3)", () => {
-  afterEach(() => { vi.useRealTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   const STOPPED = "Creation stopped. Wait for canonical confirmation, then click Create to resume.";
 
   /**
@@ -141,18 +220,31 @@ describe("Create after the draft step's nonce is used while the node answering l
     const first = expect(flow.press()).rejects.toThrow("Your wallet couldn't send this transaction. Nothing was sent.");
     await vi.advanceTimersByTimeAsync(5_000);
     await first;
-    Object.assign(flow.state, { block: 104n, latest: 8, pending: 8, created: landed ? { hash: CREATION, nonce: 7, input: flow.record().data } : null });
+    Object.assign(flow.state, {
+      block: 104n,
+      latest: 8,
+      pending: 8,
+      created: landed ? { hash: CREATION, nonce: 7, input: flow.record().data } : null
+    });
     const start = Date.now();
     flow.client.getBlockNumber = async () => 104n + (blocks ? BigInt(Math.floor((Date.now() - start) / 12_000)) : 0n);
     const logs = { reads: 0 };
     const getLogs = flow.client.getLogs;
-    flow.client.getLogs = (async (...args: Parameters<typeof getLogs>) => ++logs.reads === 1 ? [] : getLogs(...args)) as typeof getLogs;
+    flow.client.getLogs = (async (...args: Parameters<typeof getLogs>) => (++logs.reads === 1 ? [] : getLogs(...args))) as typeof getLogs;
     return { ...flow, logs };
   }
   /** One press of Create, with fake time running half a second at a time, for up to two minutes. */
   async function press(flow: { press: () => Promise<unknown> }) {
     let settled = false;
-    const outcome = flow.press().then(() => "finished", (error: unknown) => error).finally(() => { settled = true; });
+    const outcome = flow
+      .press()
+      .then(
+        () => "finished",
+        (error: unknown) => error
+      )
+      .finally(() => {
+        settled = true;
+      });
     for (let tick = 0; !settled && tick < 240; tick++) await vi.advanceTimersByTimeAsync(500);
     return outcome;
   }
@@ -169,7 +261,10 @@ describe("Create after the draft step's nonce is used while the node answering l
 
   it("sends the draft again once, only after a second search two blocks later also finds no creation with the exact call", async () => {
     const flow = await nonceUsed({ landed: false });
-    const outcome = flow.press().then(() => "finished", (error: unknown) => error);
+    const outcome = flow.press().then(
+      () => "finished",
+      (error: unknown) => error
+    );
     // One block after the first search, the empty search alone has not decided anything.
     await vi.advanceTimersByTimeAsync(23_000);
     expect(flow.requests.map(request => request.nonce)).toEqual([7]);
@@ -191,8 +286,10 @@ describe("Create after the draft step's nonce is used while the node answering l
       if (args.blockNumber !== undefined) nonceRead = true;
       return getTransactionCount(args);
     }) as typeof getTransactionCount;
-    flow.client.getBlockNumber = async () => (nonceRead && Date.now() - start < 30_000 ? 99n : 104n) + BigInt(Math.floor((Date.now() - start) / 12_000));
-    flow.client.getLogs = (async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => fromBlock <= 102n && 102n <= toBlock ? [{ removed: false, transactionHash: CREATION }] : []) as unknown as typeof flow.client.getLogs;
+    flow.client.getBlockNumber = async () =>
+      (nonceRead && Date.now() - start < 30_000 ? 99n : 104n) + BigInt(Math.floor((Date.now() - start) / 12_000));
+    flow.client.getLogs = (async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) =>
+      fromBlock <= 102n && 102n <= toBlock ? [{ removed: false, transactionHash: CREATION }] : []) as unknown as typeof flow.client.getLogs;
     const outcome = await press(flow);
     expect(flow.requests.map(request => request.nonce)).toEqual([7]);
     expect(flow.record().pending).toMatchObject({ step: "createDraft", hash: CREATION });
@@ -201,7 +298,10 @@ describe("Create after the draft step's nonce is used while the node answering l
 
   it("says it is checking the network for the draft while the second search waits", async () => {
     const flow = await nonceUsed({ landed: false });
-    const outcome = flow.press().then(() => "finished", (error: unknown) => error);
+    const outcome = flow.press().then(
+      () => "finished",
+      (error: unknown) => error
+    );
     await vi.advanceTimersByTimeAsync(23_000);
     expect(flow.steps).toEqual(["Creating the on-chain draft…", "Checking the network for your draft…"]);
     await vi.advanceTimersByTimeAsync(4_000);

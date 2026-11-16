@@ -14,40 +14,126 @@ export type CatalogState =
   | { kind: "unavailable" | "legacy" | "mismatch" | "error"; message: string }
   | { kind: "ready"; items: readonly RaffleSnapshot[]; nextCursor: bigint | null; loadingMore: boolean };
 
-export function RaffleCatalogView({ state, service, onRetry, onLoadMore }: {
+export function RaffleCatalogView({
+  state,
+  service,
+  onRetry,
+  onLoadMore
+}: {
   state: CatalogState;
   service?: RaffleService;
   onRetry: () => void;
   onLoadMore: (cursor: bigint) => void;
 }) {
   const [filter, setFilter] = useState<"all" | "open" | "finished">("all");
-  if (state.kind === "loading") return <div className="pearl pad state-panel" role="status"><span className="state-orb" aria-hidden="true" /><div><strong>Loading raffles</strong></div></div>;
+  if (state.kind === "loading")
+    return (
+      <div className="pearl pad state-panel" role="status">
+        <span className="state-orb" aria-hidden="true" />
+        <div>
+          <strong>Loading raffles</strong>
+        </div>
+      </div>
+    );
   if (state.kind !== "ready") {
     return (
       <div className="catalog-state" role={state.kind === "error" ? "alert" : "status"}>
-        <span className="catalog-state-symbol" aria-hidden="true"><Layers3 /></span>
+        <span className="catalog-state-symbol" aria-hidden="true">
+          <Layers3 />
+        </span>
         <div className="catalog-state-copy">
           <h2>Raffles unavailable</h2>
           <p>{state.kind === "error" ? "Raffles can’t be shown right now. Try again shortly." : "Raffles can’t be shown right now."}</p>
-          <details className="workflow-details"><summary>Connection details</summary><p>{state.message}</p></details>
+          <details className="workflow-details">
+            <summary>Connection details</summary>
+            <p>{state.message}</p>
+          </details>
         </div>
         <div className="catalog-state-actions">
-          {state.kind === "error" ? <button className="btn btn-dark" type="button" onClick={onRetry}>Try again</button> : <Link className="btn btn-dark" href="/guide">How LABx works</Link>}
-          <Link className="text-link" href="/discounts">Explore member perks</Link>
+          {state.kind === "error" ? (
+            <button className="btn btn-dark" type="button" onClick={onRetry}>
+              Try again
+            </button>
+          ) : (
+            <Link className="btn btn-dark" href="/guide">
+              How LABx works
+            </Link>
+          )}
+          <Link className="text-link" href="/discounts">
+            Explore member perks
+          </Link>
         </div>
       </div>
     );
   }
   if (!state.items.length) {
-    return <div className="catalog-state"><span className="catalog-state-symbol" aria-hidden="true"><Layers3 /></span><div className="catalog-state-copy"><h2>No raffles listed</h2><p>Check back soon.</p></div><div className="catalog-state-actions"><Link className="btn btn-dark" href="/guide">How LABx works</Link><Link className="text-link" href="/discounts">Explore member perks</Link></div></div>;
+    return (
+      <div className="catalog-state">
+        <span className="catalog-state-symbol" aria-hidden="true">
+          <Layers3 />
+        </span>
+        <div className="catalog-state-copy">
+          <h2>No raffles listed</h2>
+          <p>Check back soon.</p>
+        </div>
+        <div className="catalog-state-actions">
+          <Link className="btn btn-dark" href="/guide">
+            How LABx works
+          </Link>
+          <Link className="text-link" href="/discounts">
+            Explore member perks
+          </Link>
+        </div>
+      </div>
+    );
   }
 
-  const shown = state.items.filter((snapshot) => filter === "all" || (filter === "open" ? catalogAvailability(snapshot).purchasable : catalogAvailability(snapshot).ended));
+  const shown = state.items.filter(
+    snapshot => filter === "all" || (filter === "open" ? catalogAvailability(snapshot).purchasable : catalogAvailability(snapshot).ended)
+  );
   return (
     <section className="stack" aria-labelledby="live-raffles-title">
-      <div className="collection-heading"><h2 id="live-raffles-title">Raffles <span className="collection-count">{state.items.length}{state.nextCursor !== null ? "+" : ""}</span></h2><div className="collection-filters" role="group" aria-label="Filter raffles">{([['all','All'],['open','Open'],['finished','Ended']] as const).map(([value,label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}</div></div>
-      {shown.length ? <ul className="capsule-grid" data-count={shown.length}>{shown.map((snapshot) => <RaffleCard key={snapshot.id.toString()} service={service} snapshot={snapshot} />)}</ul> : <div className="well empty-bench stack"><h3>Nothing here</h3><button className="btn btn-dark" type="button" onClick={() => setFilter("all")}>Show all</button></div>}
-      {state.nextCursor !== null ? <button className="btn load-more" type="button" disabled={state.loadingMore} onClick={() => onLoadMore(state.nextCursor ?? 0n)}>{state.loadingMore ? "Loading…" : "Load more raffles"}</button> : null}
+      <div className="collection-heading">
+        <h2 id="live-raffles-title">
+          Raffles{" "}
+          <span className="collection-count">
+            {state.items.length}
+            {state.nextCursor !== null ? "+" : ""}
+          </span>
+        </h2>
+        <div className="collection-filters" role="group" aria-label="Filter raffles">
+          {(
+            [
+              ["all", "All"],
+              ["open", "Open"],
+              ["finished", "Ended"]
+            ] as const
+          ).map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {shown.length ? (
+        <ul className="capsule-grid" data-count={shown.length}>
+          {shown.map(snapshot => (
+            <RaffleCard key={snapshot.id.toString()} service={service} snapshot={snapshot} />
+          ))}
+        </ul>
+      ) : (
+        <div className="well empty-bench stack">
+          <h3>Nothing here</h3>
+          <button className="btn btn-dark" type="button" onClick={() => setFilter("all")}>
+            Show all
+          </button>
+        </div>
+      )}
+      {state.nextCursor !== null ? (
+        <button className="btn load-more" type="button" disabled={state.loadingMore} onClick={() => onLoadMore(state.nextCursor ?? 0n)}>
+          {state.loadingMore ? "Loading…" : "Load more raffles"}
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -58,11 +144,33 @@ function RaffleCard({ service, snapshot }: { service?: RaffleService; snapshot: 
   return (
     <li>
       <Link className="raffle-capsule chain-capsule" href={`/piece/${snapshot.id.toString()}`}>
-        {service ? <RaffleArtwork service={service} snapshot={snapshot} compact /> : <div className="chain-capsule-art"><span aria-hidden="true">{snapshot.raffle.title.slice(0, 2).toUpperCase()}</span><p>NFT artwork unavailable</p><small>Token #{snapshot.raffle.tokenId.toString()}</small></div>}
+        {service ? (
+          <RaffleArtwork service={service} snapshot={snapshot} compact />
+        ) : (
+          <div className="chain-capsule-art">
+            <span aria-hidden="true">{snapshot.raffle.title.slice(0, 2).toUpperCase()}</span>
+            <p>NFT artwork unavailable</p>
+            <small>Token #{snapshot.raffle.tokenId.toString()}</small>
+          </div>
+        )}
         <div className="capsule-meta">
-          <div className="capsule-title-row"><div><h3>{snapshot.raffle.title}</h3></div><span className={`capsule-status ${status.purchasable ? "is-open" : ""}`}>{status.label}</span></div>
+          <div className="capsule-title-row">
+            <div>
+              <h3>{snapshot.raffle.title}</h3>
+            </div>
+            <span className={`capsule-status ${status.purchasable ? "is-open" : ""}`}>{status.label}</span>
+          </div>
           {price ? <p className="capsule-price">{price}</p> : null}
-          <div className="capsule-foot"><span>{status.purchasable ? `${status.remaining.toLocaleString("en-US")} left · ` : ""}{snapshot.raffle.phase >= 2 || snapshot.block.timestamp >= snapshot.raffle.salesEnd ? "Sales ended" : "Sales end"} <LocalTime at={snapshot.raffle.salesEnd} /></span><span className="capsule-open" aria-hidden="true">View raffle</span></div>
+          <div className="capsule-foot">
+            <span>
+              {status.purchasable ? `${status.remaining.toLocaleString("en-US")} left · ` : ""}
+              {snapshot.raffle.phase >= 2 || snapshot.block.timestamp >= snapshot.raffle.salesEnd ? "Sales ended" : "Sales end"}{" "}
+              <LocalTime at={snapshot.raffle.salesEnd} />
+            </span>
+            <span className="capsule-open" aria-hidden="true">
+              View raffle
+            </span>
+          </div>
         </div>
       </Link>
     </li>

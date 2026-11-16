@@ -1,7 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { keccak256, toBytes, zeroAddress, zeroHash, type Address } from "viem";
-import { assertCreateGeneration, captureCreateGeneration, encodeDraft, finishCreate, raffleCreateRecord, readCreateRecord, retireStaleCreate, writeCreateRecord, type CreateRecord } from "../lib/chain/create-flow";
-import { cancelReclaimsPrize, purchasesToCount, sellerNextStep, sellerPortalActions, sellerSecondaryActions } from "../lib/chain/seller-actions";
+import {
+  assertCreateGeneration,
+  captureCreateGeneration,
+  encodeDraft,
+  finishCreate,
+  raffleCreateRecord,
+  readCreateRecord,
+  retireStaleCreate,
+  writeCreateRecord,
+  type CreateRecord
+} from "../lib/chain/create-flow";
+import {
+  cancelReclaimsPrize,
+  purchasesToCount,
+  sellerNextStep,
+  sellerPortalActions,
+  sellerSecondaryActions
+} from "../lib/chain/seller-actions";
 import { availableActions } from "../lib/chain/workflow";
 import { cardNextStep } from "../components/workflow/seller-card";
 import { localDeadlineInput, localDeadlineSeconds } from "../components/workflow/deadline";
@@ -25,19 +41,64 @@ const draft: DraftInput = {
   packs: standardMembershipPacks((_tier, index) => ({ priceUsdc: 5_000_000n * BigInt(index + 1), bonusEntries: index + 1, maxSupply: 20 }))
 };
 
-function raffleSnapshot(input: { phase?: number; escrowed?: boolean; salesEnd?: bigint; title?: string; admission?: "pending" | "changed" | "approved"; lotCount?: bigint; lotCursor?: bigint } = {}): RaffleSnapshot {
+function raffleSnapshot(
+  input: {
+    phase?: number;
+    escrowed?: boolean;
+    salesEnd?: bigint;
+    title?: string;
+    admission?: "pending" | "changed" | "approved";
+    lotCount?: bigint;
+    lotCursor?: bigint;
+  } = {}
+): RaffleSnapshot {
   return {
     id: 9n,
     block: { number: 50n, hash: zeroHash, timestamp: NOW },
     raffle: {
-      seller: SELLER, nft: draft.nft, tokenId: draft.tokenId, salesEnd: input.salesEnd ?? draft.salesEnd, createdAt: 1n, drawnAt: 0n, vrfRequestedAt: 0n,
-      phase: input.phase ?? 0, escrowed: input.escrowed ?? false, snapshotted: false, revealed: false,
-      reserveNonce: draft.reserveNonce, reserveCommit: draft.reserveCommit, publicHash: zeroHash, lotCursor: input.lotCursor ?? 0n, snapshotTotal: 0n,
-      principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n, randomWord: 0n, winner: zeroAddress, packCount: draft.packs.length, title: input.title ?? draft.title
+      seller: SELLER,
+      nft: draft.nft,
+      tokenId: draft.tokenId,
+      salesEnd: input.salesEnd ?? draft.salesEnd,
+      createdAt: 1n,
+      drawnAt: 0n,
+      vrfRequestedAt: 0n,
+      phase: input.phase ?? 0,
+      escrowed: input.escrowed ?? false,
+      snapshotted: false,
+      revealed: false,
+      reserveNonce: draft.reserveNonce,
+      reserveCommit: draft.reserveCommit,
+      publicHash: zeroHash,
+      lotCursor: input.lotCursor ?? 0n,
+      snapshotTotal: 0n,
+      principalEscrow: 0n,
+      feeEscrow: 0n,
+      vrfRequestId: 0n,
+      randomWord: 0n,
+      winner: zeroAddress,
+      packCount: draft.packs.length,
+      title: input.title ?? draft.title
     },
-    admission: { status: input.admission ?? "pending", reviewHash: zeroHash, record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: false } },
+    admission: {
+      status: input.admission ?? "pending",
+      reviewHash: zeroHash,
+      record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: false }
+    },
     packs: draft.packs.map(pack => ({ ...pack, sold: 0, active: true })),
-    policy: { treasury: zeroAddress, termsHash: zeroHash, coordinator: zeroAddress, keyHash: zeroHash, subscriptionId: 1n, callbackGasLimit: 500_000, requestConfirmations: 3, nativePayment: true, buyerFeeBps: 200, sellerFeeBps: 200, minBuyerFeeUsdc: 2_500_000n },
+    policy: {
+      treasury: zeroAddress,
+      termsHash: zeroHash,
+      coordinator: zeroAddress,
+      keyHash: zeroHash,
+      subscriptionId: 1n,
+      callbackGasLimit: 500_000,
+      requestConfirmations: 3,
+      nativePayment: true,
+      buyerFeeBps: 200,
+      sellerFeeBps: 200,
+      minBuyerFeeUsdc: 2_500_000n
+    },
     accounting: { grossPrincipal: 0n, buyerFees: 0n },
     lotCount: input.lotCount ?? 0n,
     paused: false,
@@ -49,24 +110,50 @@ function raffleSnapshot(input: { phase?: number; escrowed?: boolean; salesEnd?: 
   } as unknown as RaffleSnapshot;
 }
 
-function sellerAccount(snapshot: RaffleSnapshot, nft: Partial<Pick<AccountRaffleState, "nftOwner" | "nftApproved">> = {}): AccountRaffleState {
-  return { account: SELLER, snapshot, principal: 0n, fee: 0n, usdcBalance: 0n, usdcAllowance: 0n, nftOwner: nft.nftOwner ?? null, nftApproved: nft.nftApproved ?? false };
+function sellerAccount(
+  snapshot: RaffleSnapshot,
+  nft: Partial<Pick<AccountRaffleState, "nftOwner" | "nftApproved">> = {}
+): AccountRaffleState {
+  return {
+    account: SELLER,
+    snapshot,
+    principal: 0n,
+    fee: 0n,
+    usdcBalance: 0n,
+    usdcAllowance: 0n,
+    nftOwner: nft.nftOwner ?? null,
+    nftApproved: nft.nftApproved ?? false
+  };
 }
 
 describe("a Studio Create the seller changed on the raffle page", () => {
   const key = "studio-create";
-  const created: Extract<CreateRecord, { kind: "draft" }> = { kind: "draft", data: encodeDraft(draft), creationHash: hash("create-tx"), id: "9", pending: null };
-  const wallet = { getSnapshot: () => ({ kind: "connected" as const, account: SELLER, chainId: 31337, revision: 1 }) } as unknown as WalletSessionPort;
+  const created: Extract<CreateRecord, { kind: "draft" }> = {
+    kind: "draft",
+    data: encodeDraft(draft),
+    creationHash: hash("create-tx"),
+    id: "9",
+    pending: null
+  };
+  const wallet = {
+    getSnapshot: () => ({ kind: "connected" as const, account: SELLER, chainId: 31337, revision: 1 })
+  } as unknown as WalletSessionPort;
 
   function storage() {
     const map = new Map<string, string>();
     const value: Storage = {
-      get length() { return map.size; },
+      get length() {
+        return map.size;
+      },
       clear: () => map.clear(),
       getItem: item => map.get(item) ?? null,
       key: index => [...map.keys()][index] ?? null,
-      removeItem: item => { map.delete(item); },
-      setItem: (item, raw) => { map.set(item, raw); }
+      removeItem: item => {
+        map.delete(item);
+      },
+      setItem: (item, raw) => {
+        map.set(item, raw);
+      }
     };
     return { map, value };
   }
@@ -78,7 +165,13 @@ describe("a Studio Create the seller changed on the raffle page", () => {
     const readRaffle = vi.fn(async () => current);
     const pending = vi.fn(async () => journal);
     const submit = vi.fn();
-    const service = { manifest: { chainId: 31337, address: RAFFLE }, readRaffle, pending, submit, prepare: submit } as unknown as RaffleService;
+    const service = {
+      manifest: { chainId: 31337, address: RAFFLE },
+      readRaffle,
+      pending,
+      submit,
+      prepare: submit
+    } as unknown as RaffleService;
     const retire = () => retireStaleCreate({ service, wallet, storage: value, key, expected: record, assertIntent: () => undefined });
     return { map, storage: value, clicked, readRaffle, pending, submit, retire };
   }
@@ -94,7 +187,9 @@ describe("a Studio Create the seller changed on the raffle page", () => {
     await expect(fixture.retire()).resolves.toBe(true);
 
     expect(fixture.storage.getItem(key)).toBeNull();
-    expect([...fixture.map.entries()].filter(([item]) => item.startsWith(`${key}:retired:`)).map(([, raw]) => JSON.parse(raw))).toEqual([JSON.parse(JSON.stringify(created))]);
+    expect([...fixture.map.entries()].filter(([item]) => item.startsWith(`${key}:retired:`)).map(([, raw]) => JSON.parse(raw))).toEqual([
+      JSON.parse(JSON.stringify(created))
+    ]);
     expect(() => assertCreateGeneration(fixture.storage, key, fixture.clicked)).toThrow(/another tab/);
     expect(fixture.submit).not.toHaveBeenCalled();
   });
@@ -115,7 +210,10 @@ describe("a Studio Create the seller changed on the raffle page", () => {
     { step: "approvePrize" as const, hash: null },
     { step: "escrow" as const, hash: hash("escrow-tx") }
   ])("never retires a saved $step send, even after the draft changed", async pending => {
-    const record = { ...created, pending: { ...pending, checkpoint: { id: "send", intentHash: hash("intent"), nonce: 3, startedBlock: "40" } } };
+    const record = {
+      ...created,
+      pending: { ...pending, checkpoint: { id: "send", intentHash: hash("intent"), nonce: 3, startedBlock: "40" } }
+    };
     const fixture = setup(record, raffleSnapshot({ phase: 6 }));
 
     await expect(fixture.retire()).resolves.toBe(false);
@@ -144,7 +242,10 @@ describe("a Studio Create the seller changed on the raffle page", () => {
   });
 
   it("leaves unsent and preparing records to their existing recovery", async () => {
-    for (const record of [{ ...created, id: null, creationHash: null }, { kind: "preparing" as const, data: created.data, requestIdentity: null }]) {
+    for (const record of [
+      { ...created, id: null, creationHash: null },
+      { kind: "preparing" as const, data: created.data, requestIdentity: null }
+    ]) {
       const fixture = setup(record, raffleSnapshot({ phase: 6 }));
       await expect(fixture.retire()).resolves.toBe(false);
       expect(readCreateRecord(fixture.storage, key)).toEqual(record);
@@ -156,31 +257,58 @@ describe("a Studio Create the seller changed on the raffle page", () => {
 describe("Create on the raffle page after the seller rejected the approval and edited again", () => {
   const BASE = "raffle-page-create";
   const RAFFLE_KEY = `${BASE}:raffle:9`;
-  const wallet = { getSnapshot: () => ({ kind: "connected" as const, account: SELLER, chainId: 31337, revision: 1 }), assertCurrent: async () => undefined } as unknown as WalletSessionPort;
+  const wallet = {
+    getSnapshot: () => ({ kind: "connected" as const, account: SELLER, chainId: 31337, revision: 1 }),
+    assertCurrent: async () => undefined
+  } as unknown as WalletSessionPort;
   const rejected = Object.assign(new Error("User rejected the request."), { code: 4001 });
   const checkpoint = { id: "approval", intentHash: hash("approval-intent"), nonce: 3, startedBlock: "40" };
   const draftOf = (value: RaffleSnapshot): DraftInput => {
     const r = value.raffle;
-    return { nft: r.nft, tokenId: r.tokenId, salesEnd: r.salesEnd, reserveNonce: r.reserveNonce, reserveCommit: r.reserveCommit, title: r.title, packs: value.packs };
+    return {
+      nft: r.nft,
+      tokenId: r.tokenId,
+      salesEnd: r.salesEnd,
+      reserveNonce: r.reserveNonce,
+      reserveCommit: r.reserveCommit,
+      title: r.title,
+      packs: value.packs
+    };
   };
-  const recordOf = (title: string): Extract<CreateRecord, { kind: "draft" }> => ({ kind: "draft", data: encodeDraft(draftOf(raffleSnapshot({ title }))), id: "9", creationHash: null, pending: null });
+  const recordOf = (title: string): Extract<CreateRecord, { kind: "draft" }> => ({
+    kind: "draft",
+    data: encodeDraft(draftOf(raffleSnapshot({ title }))),
+    id: "9",
+    creationHash: null,
+    pending: null
+  });
 
   function setup(journal: Awaited<ReturnType<RaffleService["pending"]>> = null) {
     const map = new Map<string, string>();
     const storage: Storage = {
-      get length() { return map.size; },
+      get length() {
+        return map.size;
+      },
       clear: () => map.clear(),
       getItem: item => map.get(item) ?? null,
       key: index => [...map.keys()][index] ?? null,
-      removeItem: item => { map.delete(item); },
-      setItem: (item, raw) => { map.set(item, raw); }
+      removeItem: item => {
+        map.delete(item);
+      },
+      setItem: (item, raw) => {
+        map.set(item, raw);
+      }
     };
     // Studio's record still holds the draft as first created; the seller has since edited it on the raffle page.
     const studio: CreateRecord = { kind: "draft", data: encodeDraft(draft), creationHash: hash("create-tx"), id: "9", pending: null };
     writeCreateRecord(storage, BASE, studio);
     let chain = raffleSnapshot({ title: "First edit" });
     // The wallet refuses the approval before sending, as the transaction service reports a rejection.
-    const submit = vi.fn(async (input: Parameters<RaffleService["submit"]>[0]) => { input.beforeRequest?.(checkpoint); input.onNotDispatched?.(checkpoint); throw rejected; });
+    const submit = vi.fn(async (input: Parameters<RaffleService["submit"]>[0]) => {
+      input.beforeRequest?.(checkpoint);
+      input.onNotDispatched?.(checkpoint);
+      throw rejected;
+    });
     const service = {
       manifest: { chainId: 31337, address: RAFFLE },
       readRaffle: async () => chain,
@@ -192,11 +320,37 @@ describe("Create on the raffle page after the seller rejected the approval and e
     /** What the raffle page's Create runs under the Create lock, for the page showing `page`. */
     async function press(page = chain) {
       const shown = draftOf(page);
-      const { key, record } = await raffleCreateRecord({ service, wallet, storage, baseKey: BASE, id: page.id, draft: shown, assertIntent: () => undefined });
-      return finishCreate({ service, wallet, draft: shown, record, save: next => writeCreateRecord(storage, key, next), assertIntent: () => undefined, onStep: () => undefined });
+      const { key, record } = await raffleCreateRecord({
+        service,
+        wallet,
+        storage,
+        baseKey: BASE,
+        id: page.id,
+        draft: shown,
+        assertIntent: () => undefined
+      });
+      return finishCreate({
+        service,
+        wallet,
+        draft: shown,
+        record,
+        save: next => writeCreateRecord(storage, key, next),
+        assertIntent: () => undefined,
+        onStep: () => undefined
+      });
     }
-    const retired = () => [...map.entries()].filter(([item]) => item.startsWith(`${RAFFLE_KEY}:retired:`)).map(([, raw]) => JSON.parse(raw));
-    return { storage, studio, submit, press, retired, edit: (title: string) => { chain = raffleSnapshot({ title }); } };
+    const retired = () =>
+      [...map.entries()].filter(([item]) => item.startsWith(`${RAFFLE_KEY}:retired:`)).map(([, raw]) => JSON.parse(raw));
+    return {
+      storage,
+      studio,
+      submit,
+      press,
+      retired,
+      edit: (title: string) => {
+        chain = raffleSnapshot({ title });
+      }
+    };
   }
 
   it("asks for the approval again instead of refusing every press", async () => {
@@ -258,7 +412,12 @@ describe("a draft whose deadline passed before listing", () => {
     const cancel = actions.find(item => item.kind === "cancel");
     const next = sellerNextStep(value, actions);
 
-    expect(next).toEqual({ kind: "action", action: { ...cancel, label: "Cancel and get NFT back" }, message: "The sales deadline passed before listing. Cancel the draft and get your NFT back. Your wallet asks you to confirm twice. To keep the raffle, set a new deadline in Edit draft instead." });
+    expect(next).toEqual({
+      kind: "action",
+      action: { ...cancel, label: "Cancel and get NFT back" },
+      message:
+        "The sales deadline passed before listing. Cancel the draft and get your NFT back. Your wallet asks you to confirm twice. To keep the raffle, set a new deadline in Edit draft instead."
+    });
     expect(cancelReclaimsPrize(value)).toBe(true);
     expect(sellerSecondaryActions(value, actions, next)).toEqual([]);
     expect(cardNextStep(value, SELLER)).toEqual({ label: "Cancel and get NFT back", status: "Sales deadline passed" });
@@ -268,7 +427,11 @@ describe("a draft whose deadline passed before listing", () => {
     const value = raffleSnapshot({ salesEnd: NOW });
     const actions = sellerPortalActions(availableActions(value, sellerAccount(value, { nftOwner: SELLER })));
 
-    expect(sellerNextStep(value, actions)).toEqual({ kind: "waiting", title: "Sales deadline passed", message: "Set a new deadline in Edit draft. LABx will review the change." });
+    expect(sellerNextStep(value, actions)).toEqual({
+      kind: "waiting",
+      title: "Sales deadline passed",
+      message: "Set a new deadline in Edit draft. LABx will review the change."
+    });
     expect(cancelReclaimsPrize(value)).toBe(false);
   });
 
@@ -296,8 +459,12 @@ describe("locking an NFT into an expired draft", () => {
 
   it("still offers both steps before the deadline", () => {
     const open = raffleSnapshot({ salesEnd: NOW + 1n });
-    expect(availableActions(open, sellerAccount(open, { nftOwner: SELLER, nftApproved: true })).find(item => item.kind === "escrow")).toMatchObject({ enabled: true });
-    expect(availableActions(open, sellerAccount(open, { nftOwner: SELLER })).find(item => item.kind === "approvePrize")).toMatchObject({ enabled: true });
+    expect(
+      availableActions(open, sellerAccount(open, { nftOwner: SELLER, nftApproved: true })).find(item => item.kind === "escrow")
+    ).toMatchObject({ enabled: true });
+    expect(availableActions(open, sellerAccount(open, { nftOwner: SELLER })).find(item => item.kind === "approvePrize")).toMatchObject({
+      enabled: true
+    });
   });
 });
 
@@ -346,6 +513,10 @@ describe("waiting for LABx review", () => {
     const value = raffleSnapshot({ escrowed: true, admission: "changed" });
     const actions = sellerPortalActions(availableActions(value, sellerAccount(value, { nftOwner: RAFFLE })));
 
-    expect(sellerNextStep(value, actions)).toEqual({ kind: "waiting", title: "Waiting for LABx review", message: "Your NFT is locked in. LABx needs to review this raffle again before you can list it." });
+    expect(sellerNextStep(value, actions)).toEqual({
+      kind: "waiting",
+      title: "Waiting for LABx review",
+      message: "Your NFT is locked in. LABx needs to review this raffle again before you can list it."
+    });
   });
 });

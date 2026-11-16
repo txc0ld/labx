@@ -21,7 +21,12 @@ const DATABASE_URL = "postgresql://fixture:private@db.example/labx?sslmode=requi
 
 /** A Neon HTTP answer to the store's SELECT, in the shape the serverless driver parses. */
 function rows(values: string[]): Response {
-  return Response.json({ fields: [{ name: "value", dataTypeID: 25 }], rows: values.map(value => [value]), command: "SELECT", rowCount: values.length });
+  return Response.json({
+    fields: [{ name: "value", dataTypeID: 25 }],
+    rows: values.map(value => [value]),
+    command: "SELECT",
+    rowCount: values.length
+  });
 }
 
 /** A Neon endpoint that holds `value` under the wallet's points key and nothing else. */
@@ -42,7 +47,12 @@ beforeEach(() => {
   vi.stubEnv("LABX_STORE", "neon");
   vi.stubEnv("DATABASE_URL", DATABASE_URL);
   vi.stubEnv("NEON_DATABASE", undefined);
-  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => { throw new Error("connect ECONNREFUSED 10.0.0.7:5432"); }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async () => {
+      throw new Error("connect ECONNREFUSED 10.0.0.7:5432");
+    })
+  );
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -62,8 +72,19 @@ describe("GET /api/points when the store cannot answer (AA-27)", () => {
 
   it.each([
     ["Neon is unreachable", () => {}],
-    ["the points row is not JSON", () => { vi.stubGlobal("fetch", neonHolding("{not json")); }],
-    ["no storage provider is set on Vercel", () => { vi.stubEnv("VERCEL", "1"); vi.stubEnv("LABX_STORE", undefined); }]
+    [
+      "the points row is not JSON",
+      () => {
+        vi.stubGlobal("fetch", neonHolding("{not json"));
+      }
+    ],
+    [
+      "no storage provider is set on Vercel",
+      () => {
+        vi.stubEnv("VERCEL", "1");
+        vi.stubEnv("LABX_STORE", undefined);
+      }
+    ]
   ])("answers a fixed JSON 503 that Profile can show when %s", async (_, breakStore) => {
     breakStore();
     const answer = profileRequest();

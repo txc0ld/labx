@@ -16,14 +16,26 @@ run("seller wallet restoration across a real page reload", () => {
       const wrap = (provider: Provider | undefined) => {
         if (!provider) return provider;
         const request = provider.request.bind(provider);
-        provider.request = input => { target.__restoreRequests.push(input.method); return request(input); };
+        provider.request = input => {
+          target.__restoreRequests.push(input.method);
+          return request(input);
+        };
         return provider;
       };
       let current = wrap(target.ethereum);
-      Object.defineProperty(window, "ethereum", { configurable: true, get: () => current, set: (value: Provider) => { current = wrap(value); } });
+      Object.defineProperty(window, "ethereum", {
+        configurable: true,
+        get: () => current,
+        set: (value: Provider) => {
+          current = wrap(value);
+        }
+      });
     });
   }, 90_000);
-  afterAll(async () => { await fixture?.close(); chain?.close(); });
+  afterAll(async () => {
+    await fixture?.close();
+    chain?.close();
+  });
   it("restores the seller twice with only account/network reads, then honors revoked consent on reload", async () => {
     const page = fixture.page;
     await page.goto(`${fixture.baseUrl}/seller`);

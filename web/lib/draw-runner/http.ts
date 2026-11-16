@@ -9,7 +9,11 @@ import { FINISH_RESERVE_MS, RUN_MS, runDraw, type DrawChain, type RunReport } fr
 export function runnerAccount(value: string | undefined): PrivateKeyAccount | null {
   const hex = value?.trim().match(/^(?:0x)?([0-9a-fA-F]{64})$/)?.[1];
   if (!hex) return null;
-  try { return privateKeyToAccount(`0x${hex}`); } catch { return null; }
+  try {
+    return privateKeyToAccount(`0x${hex}`);
+  } catch {
+    return null;
+  }
 }
 
 export function createDrawCronHandler(dependencies: {
@@ -23,7 +27,8 @@ export function createDrawCronHandler(dependencies: {
     if (!secret || secret.length < MIN_CRON_SECRET_LENGTH) return refused("Draw runner cron is not configured.", {});
     if (!validBearer(request.headers.get("authorization"), secret)) return cronError("Draw runner authorization failed.", 401);
     const account = runnerAccount(process.env.LABX_KEEPER_PRIVATE_KEY);
-    if (!account) return refused("The draw runner key is missing or invalid.", { key: process.env.LABX_KEEPER_PRIVATE_KEY ? "malformed" : "missing" });
+    if (!account)
+      return refused("The draw runner key is missing or invalid.", { key: process.env.LABX_KEEPER_PRIVATE_KEY ? "malformed" : "missing" });
     const deadline = now() + RUN_MS;
 
     let chain: DrawChain;
@@ -31,7 +36,9 @@ export function createDrawCronHandler(dependencies: {
       chain = await within(dependencies.chain(account), deadline - FINISH_RESERVE_MS - now());
       const privileged = await within(chain.privilegedAddresses(), deadline - FINISH_RESERVE_MS - now());
       if (privileged.some(item => sameAddress(item, account.address))) {
-        return refused("The draw runner key must not belong to the LABx owner, a Safe signer or the treasury.", { runner: account.address });
+        return refused("The draw runner key must not belong to the LABx owner, a Safe signer or the treasury.", {
+          runner: account.address
+        });
       }
     } catch (error) {
       return refused("The draw runner could not check the deployment.", { runner: account.address, category: errorCategory(error) });

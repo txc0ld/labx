@@ -1,15 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  createPublicClient,
-  decodeFunctionData,
-  encodeFunctionData,
-  erc20Abi,
-  erc721Abi,
-  http,
-  keccak256,
-  toBytes,
-  type Hex
-} from "viem";
+import { createPublicClient, decodeFunctionData, encodeFunctionData, erc20Abi, erc721Abi, http, keccak256, toBytes, type Hex } from "viem";
 import { createRaffleService } from "../lib/chain/service";
 import { memoryPendingJournal } from "../lib/chain/pending-journal";
 import { raffleAbi } from "../lib/chain/abi";
@@ -46,7 +36,8 @@ run("independent service verification on isolated Anvil", () => {
   async function act(action: WorkflowAction, wallet: WalletSessionPort) {
     const prepared = await service.prepare({ action, wallet });
     const transaction = await service.submit({ prepared, wallet });
-    await chain.client.waitForTransactionReceipt({ hash: transaction.hash }); await chain.mine();
+    await chain.client.waitForTransactionReceipt({ hash: transaction.hash });
+    await chain.mine();
     expect(await service.confirm({ transaction, timeoutMs: 3_000 })).toMatchObject({ kind: "confirmed" });
     return { prepared, transaction };
   }
@@ -72,7 +63,7 @@ run("independent service verification on isolated Anvil", () => {
       reserveNonce: commitment.nonce,
       reserveCommit: commitment.commit,
       title: `Independent ${tokenId}`,
-      packs: standardMembershipPacks((tier) => ({
+      packs: standardMembershipPacks(tier => ({
         priceUsdc: tier === "Entry" ? packPrice : 40_000_000n,
         bonusEntries: tier === "Entry" ? 3 : 7,
         maxSupply: tier === "Entry" ? 20 : 10
@@ -158,20 +149,17 @@ run("independent service verification on isolated Anvil", () => {
     await act({ kind: "requestRandomness", id }, seller);
     const drawing = await service.readRaffle({ id });
     await chain.write(chain.vrf, "fulfill", [chain.raffle.address, drawing.raffle.vrfRequestId, 0n]);
-    await act(
-      { kind: "reveal", id, publicHash: reveal.publicHash, privateHash: reveal.privateHash, salt: reveal.salt },
-      seller
-    );
+    await act({ kind: "reveal", id, publicHash: reveal.publicHash, privateHash: reveal.privateHash, salt: reveal.salt }, seller);
     await act({ kind: "settle", id }, outsider);
 
     const prizeReview = await service.prepare({ action: { kind: "claimPrize", id }, wallet: buyer });
     expect(prizeReview.recipient).toBe(chain.buyer);
     await act({ kind: "claimPrize", id }, buyer);
     const proceedsReview = await service.prepare({ action: { kind: "claimProceeds", id }, wallet: seller });
-    expect(proceedsReview).toMatchObject({ recipient: chain.seller, amountUsdc: quote.principal * 98n / 100n });
+    expect(proceedsReview).toMatchObject({ recipient: chain.seller, amountUsdc: (quote.principal * 98n) / 100n });
     await act({ kind: "claimProceeds", id }, seller);
     const feeReview = await service.prepare({ action: { kind: "claimFee", id }, wallet: outsider });
-    expect(feeReview).toMatchObject({ recipient: chain.treasury, amountUsdc: quote.fee + quote.principal * 2n / 100n });
+    expect(feeReview).toMatchObject({ recipient: chain.treasury, amountUsdc: quote.fee + (quote.principal * 2n) / 100n });
     await act({ kind: "claimFee", id }, outsider);
 
     expect(
@@ -189,7 +177,7 @@ run("independent service verification on isolated Anvil", () => {
         functionName: "balanceOf",
         args: [chain.seller]
       })
-    ).toBe(sellerBefore + quote.principal * 98n / 100n);
+    ).toBe(sellerBefore + (quote.principal * 98n) / 100n);
     expect(
       await chain.client.readContract({
         address: chain.usdc.address,
@@ -197,7 +185,7 @@ run("independent service verification on isolated Anvil", () => {
         functionName: "balanceOf",
         args: [chain.treasury]
       })
-    ).toBe(treasuryBefore + quote.fee + quote.principal * 2n / 100n);
+    ).toBe(treasuryBefore + quote.fee + (quote.principal * 2n) / 100n);
     expect((await service.readRaffle({ id })).raffle).toMatchObject({ principalEscrow: 0n, feeEscrow: 0n });
   }, 30_000);
 
@@ -351,7 +339,9 @@ run("independent service verification on isolated Anvil", () => {
     await chain.mine();
     await chain.mine();
     expect(await service.pending({ wallet: buyer })).toBeNull();
-    expect(await service.inspectOutcome({ hash: hash(reverted), account: chain.buyer, timeoutMs: 3_000 })).toMatchObject({ kind: "reverted" });
+    expect(await service.inspectOutcome({ hash: hash(reverted), account: chain.buyer, timeoutMs: 3_000 })).toMatchObject({
+      kind: "reverted"
+    });
     expect(await service.pending({ wallet: buyer })).toBeNull();
   }, 30_000);
 
@@ -395,12 +385,10 @@ run("independent service verification on isolated Anvil", () => {
     await expect(service.listRaffles({ limit: 0 })).rejects.toThrow(/range/);
     await expect(service.listRaffles({ limit: 25 })).rejects.toThrow(/range/);
     await expect(service.listLots({ id: 1n, limit: 101 })).rejects.toThrow(/range/);
-    await expect(service.history({ account: chain.buyer, toBlock: chain.manifest.deploymentBlock - 1n })).rejects.toThrow(
-      /range/
+    await expect(service.history({ account: chain.buyer, toBlock: chain.manifest.deploymentBlock - 1n })).rejects.toThrow(/range/);
+    await expect(service.listRaffles({ block: { ...first.block, hash: keccak256(toBytes("replaced block")) } })).rejects.toThrow(
+      /Chain state changed/
     );
-    await expect(
-      service.listRaffles({ block: { ...first.block, hash: keccak256(toBytes("replaced block")) } })
-    ).rejects.toThrow(/Chain state changed/);
   }, 30_000);
 
   it("surfaces an unavailable RPC instead of returning authoritative-looking empty data", async () => {

@@ -8,13 +8,23 @@ import { workflowFailure, type WorkflowStage } from "@/lib/workflow-failure";
 export async function POST(request: Request) {
   let stage: WorkflowStage = "request";
   try {
-    const body = parseEnvelope(await workflowRequestBody(request)), input = parseRecordsInput(body.input);
+    const body = parseEnvelope(await workflowRequestBody(request)),
+      input = parseRecordsInput(body.input);
     stage = "deployment";
     const { context, client } = await serverWorkflow(refuseUnsigned("private records", { ...body, input }));
     stage = "records";
     const mailKey = process.env.RESEND_API_KEY;
-    const records = await privateRecords(activeStore(), { ...body, input }, context, signatureVerifier(client), mailKey ? createHash("sha256").update(mailKey).digest("hex") : null);
-    return Response.json({ ok: true, agreements: records.agreements, receipts: records.receipts.map(row => ({ ...row, status: previousReceiptStatus(row) })) }, { headers: { "Cache-Control": "no-store" } });
+    const records = await privateRecords(
+      activeStore(),
+      { ...body, input },
+      context,
+      signatureVerifier(client),
+      mailKey ? createHash("sha256").update(mailKey).digest("hex") : null
+    );
+    return Response.json(
+      { ok: true, agreements: records.agreements, receipts: records.receipts.map(row => ({ ...row, status: previousReceiptStatus(row) })) },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
     return workflowFailure("records", stage, error, {
       invalid: "The records request was invalid.",

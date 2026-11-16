@@ -8,7 +8,11 @@ describe("bounded workflow requests", () => {
   });
   it("enforces the actual stream size despite absent or dishonest content-length", async () => {
     for (const headers of [new Headers(), new Headers({ "content-length": "1" })]) {
-      const request = new Request("http://localhost/api/workflow", { method: "POST", headers, body: JSON.stringify({ data: "x".repeat(70_000) }) });
+      const request = new Request("http://localhost/api/workflow", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ data: "x".repeat(70_000) })
+      });
       await expect(workflowRequestBody(request)).rejects.toThrow(/too large/);
     }
   });

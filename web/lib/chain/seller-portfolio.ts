@@ -10,7 +10,12 @@ export type SellerPortfolioScan =
   | { kind: "incomplete"; raffles: readonly RaffleSnapshot[]; block: BlockRef | null; message: string }
   | { kind: "stale" };
 
-export async function scanSellerPortfolio({ service, seller, isCurrent, onProgress }: {
+export async function scanSellerPortfolio({
+  service,
+  seller,
+  isCurrent,
+  onProgress
+}: {
   service: SellerPortfolioSource;
   seller: Address;
   isCurrent: () => boolean;
@@ -45,26 +50,29 @@ export async function scanSellerPortfolio({ service, seller, isCurrent, onProgre
 }
 
 export function sellerPortfolioTotals(raffles: readonly RaffleSnapshot[]) {
-  return raffles.reduce((totals, snapshot) => {
-    const accounting = sellerAccounting(snapshot);
-    return {
-      grossPrincipal: totals.grossPrincipal + accounting.grossPrincipal,
-      buyerFees: totals.buyerFees + accounting.buyerFees,
-      earnedNetProceeds: totals.earnedNetProceeds + accounting.netProceeds,
-      claimableProceeds: totals.claimableProceeds + accounting.claimableProceeds,
-      paidProceeds: totals.paidProceeds + accounting.paidProceeds,
-      pendingPrincipal: totals.pendingPrincipal + accounting.pendingPrincipal,
-      refundLiability: totals.refundLiability + accounting.refundLiability,
-      escrowHeld: totals.escrowHeld + accounting.escrowHeld
-    };
-  }, {
-    grossPrincipal: 0n,
-    buyerFees: 0n,
-    earnedNetProceeds: 0n,
-    claimableProceeds: 0n,
-    paidProceeds: 0n,
-    pendingPrincipal: 0n,
-    refundLiability: 0n,
-    escrowHeld: 0n
-  });
+  return raffles.reduce(
+    (totals, snapshot) => {
+      const accounting = sellerAccounting(snapshot);
+      return {
+        grossPrincipal: totals.grossPrincipal + accounting.grossPrincipal,
+        buyerFees: totals.buyerFees + accounting.buyerFees,
+        earnedNetProceeds: totals.earnedNetProceeds + accounting.netProceeds,
+        claimableProceeds: totals.claimableProceeds + accounting.claimableProceeds,
+        paidProceeds: totals.paidProceeds + accounting.paidProceeds,
+        pendingPrincipal: totals.pendingPrincipal + accounting.pendingPrincipal,
+        refundLiability: totals.refundLiability + accounting.refundLiability,
+        escrowHeld: totals.escrowHeld + accounting.escrowHeld
+      };
+    },
+    {
+      grossPrincipal: 0n,
+      buyerFees: 0n,
+      earnedNetProceeds: 0n,
+      claimableProceeds: 0n,
+      paidProceeds: 0n,
+      pendingPrincipal: 0n,
+      refundLiability: 0n,
+      escrowHeld: 0n
+    }
+  );
 }

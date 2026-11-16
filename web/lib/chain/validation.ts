@@ -1,6 +1,7 @@
 import { getAddress, isAddress, isHex, type Address, type Hex } from "viem";
 export function address(value: unknown): Address {
-  if (typeof value !== "string" || !isAddress(value) || /^0x0{40}$/i.test(value)) throw new Error("A nonzero wallet or contract address is required.");
+  if (typeof value !== "string" || !isAddress(value) || /^0x0{40}$/i.test(value))
+    throw new Error("A nonzero wallet or contract address is required.");
   return getAddress(value);
 }
 export function hash(value: unknown): Hex {
@@ -13,4 +14,6 @@ export function positiveId(value: bigint): void {
 export function boundedNumber(value: number, min: number, max: number): void {
   if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error("A value is outside the permitted range.");
 }
-export function sameAddress(a: string, b: string): boolean { return a.toLowerCase() === b.toLowerCase(); }
+export function sameAddress(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}

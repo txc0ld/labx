@@ -11,7 +11,9 @@ const scope = "3:11155111:raffle:independent-wallet-restore";
 
 function deferred<T>() {
   let resolve = (_value: T) => {};
-  const promise = new Promise<T>(yes => { resolve = yes; });
+  const promise = new Promise<T>(yes => {
+    resolve = yes;
+  });
   return { promise, resolve };
 }
 
@@ -24,13 +26,24 @@ function browserEnvironment() {
   let tabSetFailure = false;
   const localStorage = {
     getItem: (key: string) => localRecords.get(key) ?? null,
-    setItem: (key: string, value: string) => { if (setFailure) throw new DOMException("set blocked", "QuotaExceededError"); localRecords.set(key, value); },
-    removeItem: (key: string) => { if (removeFailure) throw new DOMException("remove blocked", "SecurityError"); localRecords.delete(key); }
+    setItem: (key: string, value: string) => {
+      if (setFailure) throw new DOMException("set blocked", "QuotaExceededError");
+      localRecords.set(key, value);
+    },
+    removeItem: (key: string) => {
+      if (removeFailure) throw new DOMException("remove blocked", "SecurityError");
+      localRecords.delete(key);
+    }
   };
   const sessionStorage = {
     getItem: (key: string) => tabRecords.get(key) ?? null,
-    setItem: (key: string, value: string) => { if (tabSetFailure) throw new DOMException("tab set blocked", "QuotaExceededError"); tabRecords.set(key, value); },
-    removeItem: (key: string) => { tabRecords.delete(key); }
+    setItem: (key: string, value: string) => {
+      if (tabSetFailure) throw new DOMException("tab set blocked", "QuotaExceededError");
+      tabRecords.set(key, value);
+    },
+    removeItem: (key: string) => {
+      tabRecords.delete(key);
+    }
   };
   vi.stubGlobal("window", {
     location: { origin: "https://labx.test" },
@@ -46,9 +59,15 @@ function browserEnvironment() {
   return {
     key: consentKey(project, scope),
     localRecords,
-    failRemove(value = true) { removeFailure = value; },
-    failSet(value = true) { setFailure = value; },
-    failTabSet(value = true) { tabSetFailure = value; },
+    failRemove(value = true) {
+      removeFailure = value;
+    },
+    failSet(value = true) {
+      setFailure = value;
+    },
+    failTabSet(value = true) {
+      tabSetFailure = value;
+    },
     storageChange(key: string) {
       for (const listener of storageListeners) listener({ key } as StorageEvent);
     }
@@ -80,7 +99,9 @@ describe("independent wallet restoration adversarial checks", () => {
     const selected = readOnlyProvider();
     const chooser: WalletChooser = {
       connect: vi.fn(async () => selected.provider),
-      remember: vi.fn(snapshot => { saveWalletConsent(env.key, { connectorId: "new", account: snapshot.account, chainId: snapshot.chainId }); }),
+      remember: vi.fn(snapshot => {
+        saveWalletConsent(env.key, { connectorId: "new", account: snapshot.account, chainId: snapshot.chainId });
+      }),
       disconnect: vi.fn(async () => {})
     };
     const wallet = new BrowserWalletSession(undefined, 11155111, project, async () => chooser, scope);
@@ -98,7 +119,9 @@ describe("independent wallet restoration adversarial checks", () => {
     const selected = readOnlyProvider();
     const chooser: WalletChooser = {
       connect: vi.fn(async () => selected.provider),
-      remember: vi.fn(snapshot => { saveWalletConsent(env.key, { connectorId: "new", account: snapshot.account, chainId: snapshot.chainId }); }),
+      remember: vi.fn(snapshot => {
+        saveWalletConsent(env.key, { connectorId: "new", account: snapshot.account, chainId: snapshot.chainId });
+      }),
       disconnect: vi.fn(async () => {})
     };
     const wallet = new BrowserWalletSession(undefined, 11155111, project, async () => chooser, scope);
@@ -108,7 +131,10 @@ describe("independent wallet restoration adversarial checks", () => {
     expect(chooser.disconnect).not.toHaveBeenCalled();
     expect(wallet.getSnapshot()).toMatchObject({ kind: "connected", account });
     expect(env.localRecords.has(env.key)).toBe(false);
-    expect(wallet.getConnectionStatus()).toMatchObject({ kind: "error", message: expect.stringMatching(/connected for this tab|not be remembered/i) });
+    expect(wallet.getConnectionStatus()).toMatchObject({
+      kind: "error",
+      message: expect.stringMatching(/connected for this tab|not be remembered/i)
+    });
   });
 
   it("reports tab-only revocation and gives accurate guidance when neither store can persist disconnect", () => {
@@ -149,33 +175,36 @@ describe("independent wallet restoration adversarial checks", () => {
     expect(release).not.toHaveBeenCalled();
   });
 
-  it.each(["account-mismatch", "cross-tab"] as const)("locally releases an adopted SDK session on %s without revoking wallet permissions", async reason => {
-    const env = browserEnvironment();
-    saveWalletConsent(env.key, { connectorId: "old", account, chainId: 11155111 });
-    const restoredProvider = readOnlyProvider(reason === "account-mismatch" ? replacementAccount : account);
-    const provider = deferred<WalletProvider>();
-    const disconnect = vi.fn(async () => {});
-    const release = vi.fn(async () => {});
-    const chooser = {
-      connect: vi.fn(),
-      restore: vi.fn(() => reason === "cross-tab" ? provider.promise : Promise.resolve(restoredProvider.provider)),
-      release,
-      disconnect
-    } as WalletChooser & { release(): Promise<void> };
-    const wallet = new BrowserWalletSession(undefined, 11155111, project, async () => chooser, scope);
+  it.each(["account-mismatch", "cross-tab"] as const)(
+    "locally releases an adopted SDK session on %s without revoking wallet permissions",
+    async reason => {
+      const env = browserEnvironment();
+      saveWalletConsent(env.key, { connectorId: "old", account, chainId: 11155111 });
+      const restoredProvider = readOnlyProvider(reason === "account-mismatch" ? replacementAccount : account);
+      const provider = deferred<WalletProvider>();
+      const disconnect = vi.fn(async () => {});
+      const release = vi.fn(async () => {});
+      const chooser = {
+        connect: vi.fn(),
+        restore: vi.fn(() => (reason === "cross-tab" ? provider.promise : Promise.resolve(restoredProvider.provider))),
+        release,
+        disconnect
+      } as WalletChooser & { release(): Promise<void> };
+      const wallet = new BrowserWalletSession(undefined, 11155111, project, async () => chooser, scope);
 
-    const restoration = wallet.restore();
-    if (reason === "cross-tab") {
-      await vi.waitFor(() => expect(chooser.restore).toHaveBeenCalledOnce());
-      env.storageChange(env.key);
-      provider.resolve(restoredProvider.provider);
+      const restoration = wallet.restore();
+      if (reason === "cross-tab") {
+        await vi.waitFor(() => expect(chooser.restore).toHaveBeenCalledOnce());
+        env.storageChange(env.key);
+        provider.resolve(restoredProvider.provider);
+      }
+      await restoration;
+
+      expect(wallet.getSnapshot()).toMatchObject({ kind: "disconnected" });
+      await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+      expect(disconnect).not.toHaveBeenCalled();
     }
-    await restoration;
-
-    expect(wallet.getSnapshot()).toMatchObject({ kind: "disconnected" });
-    await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
-    expect(disconnect).not.toHaveBeenCalled();
-  });
+  );
 
   it("serializes local release of a restoring chooser before a newer explicit connection", async () => {
     const env = browserEnvironment();
@@ -191,10 +220,13 @@ describe("independent wallet restoration adversarial checks", () => {
     } as WalletChooser & { release(): Promise<void> };
     const current = readOnlyProvider(replacementAccount);
     const currentConnect = vi.fn(async () => current.provider);
-    const currentChooser: WalletChooser = { connect: currentConnect, restore: vi.fn(), remember: vi.fn(), disconnect: vi.fn(async () => {}) };
-    const loadChooser = vi.fn<() => Promise<WalletChooser>>()
-      .mockResolvedValueOnce(oldChooser)
-      .mockResolvedValueOnce(currentChooser);
+    const currentChooser: WalletChooser = {
+      connect: currentConnect,
+      restore: vi.fn(),
+      remember: vi.fn(),
+      disconnect: vi.fn(async () => {})
+    };
+    const loadChooser = vi.fn<() => Promise<WalletChooser>>().mockResolvedValueOnce(oldChooser).mockResolvedValueOnce(currentChooser);
     const wallet = new BrowserWalletSession(undefined, 11155111, project, loadChooser, scope);
     const stale = wallet.restore();
     await vi.waitFor(() => expect(oldChooser.restore).toHaveBeenCalledOnce());
@@ -226,7 +258,10 @@ describe("independent wallet restoration adversarial checks", () => {
   it.each([
     ["malformed marker", "{"],
     ["revocation tombstone", "null"],
-    ["wrong network", JSON.stringify({ version: 1, connectorId: "fixture", account, chainId: 31337, id: "11111111-1111-1111-1111-111111111111" })]
+    [
+      "wrong network",
+      JSON.stringify({ version: 1, connectorId: "fixture", account, chainId: 31337, id: "11111111-1111-1111-1111-111111111111" })
+    ]
   ])("fails closed before loading the SDK for a %s", async (_label, marker) => {
     const env = browserEnvironment();
     env.localRecords.set(env.key, marker);
@@ -255,11 +290,13 @@ describe("independent wallet restoration adversarial checks", () => {
     env.storageChange(env.key);
 
     expect(wallet.getSnapshot()).toMatchObject({ kind: "disconnected" });
-    await expect(wallet.requestTransaction(restored, {
-      to: "0x3333333333333333333333333333333333333333",
-      data: "0x",
-      value: 0n
-    })).rejects.toThrow(/wallet|network|Open this website/i);
+    await expect(
+      wallet.requestTransaction(restored, {
+        to: "0x3333333333333333333333333333333333333333",
+        data: "0x",
+        value: 0n
+      })
+    ).rejects.toThrow(/wallet|network|Open this website/i);
     expect(old.methods).toEqual(["eth_accounts", "eth_chainId", "eth_chainId", "eth_accounts"]);
     expect(readWalletConsent(env.key)).toEqual(newer);
     expect(chooser.disconnect).not.toHaveBeenCalled();
@@ -313,8 +350,18 @@ describe("independent wallet restoration adversarial checks", () => {
       }
     };
 
-    expect(hasAuthorizedRestoreSession({ session: { ...base, namespaces: { eip155: { ...base.namespaces.eip155, events: ["accountsChanged", "chainChanged"] } } } }, consent)).toBe(true);
-    expect(hasAuthorizedRestoreSession({ session: { ...base, namespaces: { eip155: { ...base.namespaces.eip155, events: ["accountsChanged"] } } } }, consent)).toBe(false);
+    expect(
+      hasAuthorizedRestoreSession(
+        { session: { ...base, namespaces: { eip155: { ...base.namespaces.eip155, events: ["accountsChanged", "chainChanged"] } } } },
+        consent
+      )
+    ).toBe(true);
+    expect(
+      hasAuthorizedRestoreSession(
+        { session: { ...base, namespaces: { eip155: { ...base.namespaces.eip155, events: ["accountsChanged"] } } } },
+        consent
+      )
+    ).toBe(false);
     expect(hasAuthorizedRestoreSession({ session: base }, consent)).toBe(false);
   });
 });

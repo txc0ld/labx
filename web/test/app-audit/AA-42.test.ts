@@ -123,7 +123,10 @@ function storeWrite(entries: Record<string, string>, stopWith?: NodeJS.Signals):
 /** Every file under the stand-in web/, relative to it. */
 async function filesLeft(): Promise<string[]> {
   const entries = await readdir(devWeb, { recursive: true, withFileTypes: true });
-  return entries.filter(entry => entry.isFile()).map(entry => path.relative(devWeb, path.join(entry.parentPath, entry.name))).sort();
+  return entries
+    .filter(entry => entry.isFile())
+    .map(entry => path.relative(devWeb, path.join(entry.parentPath, entry.name)))
+    .sort();
 }
 
 /** Whether git would add `file` at that path under the real web/, that is, no repository ignore rule matches it. */
@@ -160,7 +163,7 @@ describe("AA-42: an interrupted local file-store write", () => {
 
   it.each(["SIGINT", "SIGTERM", "SIGKILL"] as const)(
     "a write stopped by %s between writeFile and rename leaves nothing git would add",
-    async (signal) => {
+    async signal => {
       expect(await storeWrite(EARLIER)).toMatchObject({ code: 0, signal: null, saved: true });
 
       const outcome = await storeWrite(RECEIPT, signal);

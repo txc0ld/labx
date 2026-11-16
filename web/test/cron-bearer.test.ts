@@ -18,7 +18,18 @@ describe("cron bearer check", () => {
 
   it("accepts only the exact secret", () => {
     expect(validBearer(`Bearer ${secret}`, secret)).toBe(true);
-    for (const header of [null, "", secret, `Basic ${secret}`, `bearer ${secret}`, `Bearer ${secret} `, `Bearer ${secret.slice(0, -1)}`, `Bearer ${secret}x`, `Bearer ${secret.slice(0, -1)}X`, "Bearer "]) {
+    for (const header of [
+      null,
+      "",
+      secret,
+      `Basic ${secret}`,
+      `bearer ${secret}`,
+      `Bearer ${secret} `,
+      `Bearer ${secret.slice(0, -1)}`,
+      `Bearer ${secret}x`,
+      `Bearer ${secret.slice(0, -1)}X`,
+      "Bearer "
+    ]) {
       expect(validBearer(header, secret)).toBe(false);
     }
   });

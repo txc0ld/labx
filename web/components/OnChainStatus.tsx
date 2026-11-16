@@ -12,5 +12,9 @@ const COPY = {
 };
 
 export function OnChainStatus({ surface, compact = false }: { surface: keyof typeof COPY; compact?: boolean }) {
-  return <p className={`notice warning${compact ? " notice-compact" : ""}`} role="status">{COPY[surface]}</p>;
+  return (
+    <p className={`notice warning${compact ? " notice-compact" : ""}`} role="status">
+      {COPY[surface]}
+    </p>
+  );
 }

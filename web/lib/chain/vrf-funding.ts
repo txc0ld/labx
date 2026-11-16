@@ -26,13 +26,30 @@ export const VRF_VERIFICATION_GAS = 200_000n;
  * nodes expect, not an exact threshold: Sepolia raffle 3 waited at 0.1 ETH and was answered at 0.35 ETH, below this
  * estimate of 0.434 ETH for 500,000 callback gas at 500 gwei.
  */
-export function vrfMinimumNativeBalance(input: { callbackGasLimit: bigint; maxGasPrice: bigint; premiumPercentage: bigint; flatFeePpm: bigint }): bigint {
-  return (input.callbackGasLimit + VRF_VERIFICATION_GAS) * input.maxGasPrice * (100n + input.premiumPercentage) / 100n + input.flatFeePpm * 10n ** 12n;
+export function vrfMinimumNativeBalance(input: {
+  callbackGasLimit: bigint;
+  maxGasPrice: bigint;
+  premiumPercentage: bigint;
+  flatFeePpm: bigint;
+}): bigint {
+  return (
+    ((input.callbackGasLimit + VRF_VERIFICATION_GAS) * input.maxGasPrice * (100n + input.premiumPercentage)) / 100n +
+    input.flatFeePpm * 10n ** 12n
+  );
 }
 
-export async function readDrawFunding(client: Pick<PublicClient, "readContract">, policy: RafflePolicy, raffle: Address, blockNumber: bigint): Promise<DrawFunding> {
+export async function readDrawFunding(
+  client: Pick<PublicClient, "readContract">,
+  policy: RafflePolicy,
+  raffle: Address,
+  blockNumber: bigint
+): Promise<DrawFunding> {
   const base = { address: policy.coordinator, abi: coordinatorAbi, blockNumber } as const;
-  const [, nativeBalance, , , consumers] = await client.readContract({ ...base, functionName: "getSubscription", args: [policy.subscriptionId] });
+  const [, nativeBalance, , , consumers] = await client.readContract({
+    ...base,
+    functionName: "getSubscription",
+    args: [policy.subscriptionId]
+  });
   const consumer = consumers.some(item => sameAddress(item, raffle));
   // LINK billing is not priced here, so it needs only the subscription.
   if (!policy.nativePayment) return { nativeBalance, required: null, consumer };
@@ -42,6 +59,11 @@ export async function readDrawFunding(client: Pick<PublicClient, "readContract">
     client.readContract({ ...base, functionName: "s_provingKeys", args: [policy.keyHash] })
   ]);
   if (!exists) throw new Error("The VRF key hash is not registered with its coordinator.");
-  const required = vrfMinimumNativeBalance({ callbackGasLimit: BigInt(policy.callbackGasLimit), maxGasPrice: maxGas, premiumPercentage: BigInt(config[7]), flatFeePpm: BigInt(config[5]) });
+  const required = vrfMinimumNativeBalance({
+    callbackGasLimit: BigInt(policy.callbackGasLimit),
+    maxGasPrice: maxGas,
+    premiumPercentage: BigInt(config[7]),
+    flatFeePpm: BigInt(config[5])
+  });
   return { nativeBalance, required, consumer };
 }

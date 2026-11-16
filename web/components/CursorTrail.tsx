@@ -19,5 +19,9 @@ export function CursorTrail() {
     };
   }, []);
 
-  return enabled ? <div className="cursor-trail-layer" aria-hidden="true"><PixelCursorTrail /></div> : null;
+  return enabled ? (
+    <div className="cursor-trail-layer" aria-hidden="true">
+      <PixelCursorTrail />
+    </div>
+  ) : null;
 }

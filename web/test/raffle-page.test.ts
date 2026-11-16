@@ -6,7 +6,14 @@ import { BuyerActions, pollStart, SellerProgress } from "../components/workflow/
 import { raffleAbi } from "../lib/chain/abi";
 import type { RaffleService, WalletSessionPort } from "../lib/chain/ports";
 import { transactionOutcomes, type OutcomeStorage } from "../lib/chain/transaction-outcomes";
-import type { AccountRaffleState, Confirmation, DeploymentManifest, OutcomeInspection, RaffleSnapshot, WalletSnapshot } from "../lib/chain/types";
+import type {
+  AccountRaffleState,
+  Confirmation,
+  DeploymentManifest,
+  OutcomeInspection,
+  RaffleSnapshot,
+  WalletSnapshot
+} from "../lib/chain/types";
 import { availableActions } from "../lib/chain/workflow";
 import { PUBLISHED_TERMS_HASH } from "../lib/published-terms";
 import { fixtureTrust } from "./fixtures/deployment";
@@ -14,44 +21,107 @@ import { fixtureTrust } from "./fixtures/deployment";
 // Vitest compiles the page's TSX with the classic JSX runtime, which looks React up globally.
 Object.assign(globalThis, { React });
 
-const BUYER: Address ="0x1111111111111111111111111111111111111111";
+const BUYER: Address = "0x1111111111111111111111111111111111111111";
 const SELLER: Address = "0x4444444444444444444444444444444444444444";
 const CONTRACT: Address = "0x5555555555555555555555555555555555555555";
 const NOW = 1_800_000_000n;
 const SALES_END = NOW + 3_600n;
 const DAY = 86_400n;
 const PURCHASE: Hex = `0x${"ab".repeat(32)}`;
-const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, address: CONTRACT, usdc: SELLER, runtimeCodeHash: PURCHASE, deploymentBlock: 1n, version: 3 };
+const manifest: DeploymentManifest = {
+  ...fixtureTrust,
+  chainId: 31337,
+  address: CONTRACT,
+  usdc: SELLER,
+  runtimeCodeHash: PURCHASE,
+  deploymentBlock: 1n,
+  version: 3
+};
 
 function snapshot(phase: number, raffle: Partial<RaffleSnapshot["raffle"]> = {}, rest: Partial<RaffleSnapshot> = {}): RaffleSnapshot {
   return {
     id: 1n,
     block: { number: 50n, hash: zeroHash, timestamp: NOW },
     raffle: {
-      seller: SELLER, nft: CONTRACT, tokenId: 7n, salesEnd: SALES_END, createdAt: 1n, drawnAt: 0n, vrfRequestedAt: 0n, phase,
-      escrowed: true, snapshotted: false, revealed: false, reserveNonce: zeroHash, reserveCommit: zeroHash, publicHash: zeroHash,
-      lotCursor: 0n, snapshotTotal: 0n, principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n, randomWord: 0n, winner: zeroAddress,
-      packCount: 1, title: "Night garden", ...raffle
+      seller: SELLER,
+      nft: CONTRACT,
+      tokenId: 7n,
+      salesEnd: SALES_END,
+      createdAt: 1n,
+      drawnAt: 0n,
+      vrfRequestedAt: 0n,
+      phase,
+      escrowed: true,
+      snapshotted: false,
+      revealed: false,
+      reserveNonce: zeroHash,
+      reserveCommit: zeroHash,
+      publicHash: zeroHash,
+      lotCursor: 0n,
+      snapshotTotal: 0n,
+      principalEscrow: 0n,
+      feeEscrow: 0n,
+      vrfRequestId: 0n,
+      randomWord: 0n,
+      winner: zeroAddress,
+      packCount: 1,
+      title: "Night garden",
+      ...raffle
     },
     packs: [{ name: "Entry", priceUsdc: 10_000_000n, bonusEntries: 1, maxSupply: 10, sold: 0, active: true }],
     policy: { ...fixtureTrust.expectedPolicy, termsHash: PUBLISHED_TERMS_HASH },
-    admission: phase === 0
-      ? { status: "pending", reviewHash: zeroHash, record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: false } }
-      : { status: "opened", reviewHash: null, record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: true } },
+    admission:
+      phase === 0
+        ? {
+            status: "pending",
+            reviewHash: zeroHash,
+            record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: false }
+          }
+        : {
+            status: "opened",
+            reviewHash: null,
+            record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: true }
+          },
     accounting: { grossPrincipal: 0n, buyerFees: 0n },
-    lotCount: 0n, paused: false, owner: zeroAddress, ethEnabled: false,
-    drawStartGrace: 7n * DAY, randomnessGrace: 7n * DAY, revealGrace: 7n * DAY,
+    lotCount: 0n,
+    paused: false,
+    owner: zeroAddress,
+    ethEnabled: false,
+    drawStartGrace: 7n * DAY,
+    randomnessGrace: 7n * DAY,
+    revealGrace: 7n * DAY,
     ...rest
   };
 }
 
 function accountState(value: RaffleSnapshot, principal = 10_000_000n): AccountRaffleState {
-  return { account: BUYER, snapshot: value, principal, fee: 2_500_000n, usdcBalance: 0n, usdcAllowance: 0n, nftOwner: null, nftApproved: false };
+  return {
+    account: BUYER,
+    snapshot: value,
+    principal,
+    fee: 2_500_000n,
+    usdcBalance: 0n,
+    usdcAllowance: 0n,
+    nftOwner: null,
+    nftApproved: false
+  };
 }
 
 function memoryStorage() {
   const map = new Map<string, string>();
-  const storage: OutcomeStorage = { get length() { return map.size; }, key: index => [...map.keys()][index] ?? null, getItem: key => map.get(key) ?? null, setItem: (key, value) => { map.set(key, value); }, removeItem: key => { map.delete(key); } };
+  const storage: OutcomeStorage = {
+    get length() {
+      return map.size;
+    },
+    key: index => [...map.keys()][index] ?? null,
+    getItem: key => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: key => {
+      map.delete(key);
+    }
+  };
   return { storage, map };
 }
 
@@ -59,18 +129,38 @@ function memoryStorage() {
 async function buyerBrowser(saved?: "confirmed" | "unknown") {
   const wallet: WalletSessionPort = {
     getSnapshot: (): WalletSnapshot => ({ kind: "connected", account: BUYER, chainId: 31337, revision: 1 }),
-    subscribe: () => () => {}, connect: async () => wallet.getSnapshot(), refresh: async () => wallet.getSnapshot(),
-    disconnect: () => {}, assertCurrent: async () => {}, requestTransaction: async () => PURCHASE, signMessage: async () => PURCHASE
+    subscribe: () => () => {},
+    connect: async () => wallet.getSnapshot(),
+    refresh: async () => wallet.getSnapshot(),
+    disconnect: () => {},
+    assertCurrent: async () => {},
+    requestTransaction: async () => PURCHASE,
+    signMessage: async () => PURCHASE
   };
   const data = encodeFunctionData({ abi: raffleAbi, functionName: "buyPack", args: [1n, 0, 1, PUBLISHED_TERMS_HASH] });
-  const receipt = { hash: PURCHASE, account: BUYER, chainId: 31337, to: CONTRACT, data, value: 0n, nonce: 3, blockNumber: 40n, status: "success" as const };
+  const receipt = {
+    hash: PURCHASE,
+    account: BUYER,
+    chainId: 31337,
+    to: CONTRACT,
+    data,
+    value: 0n,
+    nonce: 3,
+    blockNumber: 40n,
+    status: "success" as const
+  };
   const confirmed: Confirmation = { kind: "confirmed", hash: PURCHASE, blockNumber: 40n, replacedHash: null, receipt };
   const service = {
     manifest,
     captureOutcomeLineage: () => null,
-    inspectOutcome: async (): Promise<OutcomeInspection> => saved === "confirmed" ? confirmed : { kind: "unknown", hash: PURCHASE, reason: "The RPC did not answer." },
-    retainOutcome: async (input: Parameters<RaffleService["retainOutcome"]>[0]) => { input.retain({ priorHash: null }); },
-    acknowledgeOutcome: async (input: Parameters<RaffleService["acknowledgeOutcome"]>[0]) => { input.acknowledge(); },
+    inspectOutcome: async (): Promise<OutcomeInspection> =>
+      saved === "confirmed" ? confirmed : { kind: "unknown", hash: PURCHASE, reason: "The RPC did not answer." },
+    retainOutcome: async (input: Parameters<RaffleService["retainOutcome"]>[0]) => {
+      input.retain({ priorHash: null });
+    },
+    acknowledgeOutcome: async (input: Parameters<RaffleService["acknowledgeOutcome"]>[0]) => {
+      input.acknowledge();
+    },
     pending: async () => null
   } as unknown as RaffleService;
   const { storage, map } = memoryStorage();
@@ -84,17 +174,38 @@ async function buyerBrowser(saved?: "confirmed" | "unknown") {
   return { browser: { kind: "configured" as const, service, wallet }, owner, storage, map };
 }
 
-function renderBuyer(browser: Awaited<ReturnType<typeof buyerBrowser>>["browser"], value: RaffleSnapshot, account: AccountRaffleState | null) {
-  return renderToStaticMarkup(createElement(BuyerActions, {
-    browser, snapshot: value, account, availability: availableActions(value, account), termsHash: PUBLISHED_TERMS_HASH,
-    onConfirmed: async () => {}, reloadFailed: false, writesEnabled: true, updating: false
-  }));
+function renderBuyer(
+  browser: Awaited<ReturnType<typeof buyerBrowser>>["browser"],
+  value: RaffleSnapshot,
+  account: AccountRaffleState | null
+) {
+  return renderToStaticMarkup(
+    createElement(BuyerActions, {
+      browser,
+      snapshot: value,
+      account,
+      availability: availableActions(value, account),
+      termsHash: PUBLISHED_TERMS_HASH,
+      onConfirmed: async () => {},
+      reloadFailed: false,
+      writesEnabled: true,
+      updating: false
+    })
+  );
 }
 
-afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe("purchase receipt on the raffle page", () => {
-  it.each([[2, "closed"], [4, "drawn"], [5, "settled"], [6, "cancelled"]] as const)("can be dismissed once the raffle is %s (%s)", async (phase, _name) => {
+  it.each([
+    [2, "closed"],
+    [4, "drawn"],
+    [5, "settled"],
+    [6, "cancelled"]
+  ] as const)("can be dismissed once the raffle is %s (%s)", async (phase, _name) => {
     const { browser, owner, storage, map } = await buyerBrowser("confirmed");
     const value = snapshot(phase, { salesEnd: NOW - DAY }, { lotCount: 1n });
     const markup = renderBuyer(browser, value, accountState(value));
@@ -157,11 +268,23 @@ describe("raffle page polling", () => {
 });
 
 describe("seller progress", () => {
-  const steps = (markup: string) => [...markup.matchAll(/data-state="(\w+)"[^>]*><span class="raffle-timeline-dot"[^>]*>[^<]*<\/span><span>(.*?)<\/span>/g)]
-    .map(([, state, label]) => `${label.replace(/<[^>]+>/g, "")}: ${state}`);
+  const steps = (markup: string) =>
+    [...markup.matchAll(/data-state="(\w+)"[^>]*><span class="raffle-timeline-dot"[^>]*>[^<]*<\/span><span>(.*?)<\/span>/g)].map(
+      ([, state, label]) => `${label.replace(/<[^>]+>/g, "")}: ${state}`
+    );
 
   it("shows a draft cancelled before listing as cancelled only", () => {
-    const cancelledDraft = snapshot(6, {}, { admission: { status: "not-opened", reviewHash: null, record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: false } } });
+    const cancelledDraft = snapshot(
+      6,
+      {},
+      {
+        admission: {
+          status: "not-opened",
+          reviewHash: null,
+          record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: false }
+        }
+      }
+    );
     expect(steps(renderToStaticMarkup(createElement(SellerProgress, { snapshot: cancelledDraft })))).toEqual(["Cancelled: done"]);
   });
 
@@ -174,7 +297,11 @@ describe("seller progress", () => {
 describe("sold-out raffle page", () => {
   it("says the raffle is sold out instead of showing the checkout", async () => {
     const { browser } = await buyerBrowser();
-    const value = snapshot(1, {}, { lotCount: 10n, packs: [{ name: "Entry", priceUsdc: 10_000_000n, bonusEntries: 1, maxSupply: 10, sold: 10, active: true }] });
+    const value = snapshot(
+      1,
+      {},
+      { lotCount: 10n, packs: [{ name: "Entry", priceUsdc: 10_000_000n, bonusEntries: 1, maxSupply: 10, sold: 10, active: true }] }
+    );
     const markup = renderBuyer(browser, value, accountState(value, 0n));
     expect(markup).toContain("Sold out");
     expect(markup).not.toContain("Choose membership");

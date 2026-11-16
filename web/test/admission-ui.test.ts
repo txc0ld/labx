@@ -71,7 +71,12 @@ describe("owner admission UI", () => {
     ["approved", "Approved for current draft"]
   ];
   it.each(draftCases)("labels a draft in %s state without claiming authenticity", (status, expected) => {
-    const record = { reviewRevision: 3n, approvedReviewHash: status === "pending" ? zeroHash : DIGEST, approvedBy: status === "pending" ? zeroAddress : OWNER, approvedAtOpening: false };
+    const record = {
+      reviewRevision: 3n,
+      approvedReviewHash: status === "pending" ? zeroHash : DIGEST,
+      approvedBy: status === "pending" ? zeroAddress : OWNER,
+      approvedAtOpening: false
+    };
     const result = admissionLabel(snapshot({ status, reviewHash: DIGEST, record }));
     expect(result.label).toBe(expected);
     expect(result.detail).not.toMatch(/authentic|guarantee/i);
@@ -79,7 +84,12 @@ describe("owner admission UI", () => {
 
   it("exports only the exact public zero-value call fields", () => {
     const intent: OwnerExecutionIntent = {
-      action: { kind: "approveRaffle", id: 7n, expectedReviewHash: DIGEST, attestations: { canonicalProvenance: true, transferRestrictions: true, drawFunding: true } },
+      action: {
+        kind: "approveRaffle",
+        id: 7n,
+        expectedReviewHash: DIGEST,
+        attestations: { canonicalProvenance: true, transferRestrictions: true, drawFunding: true }
+      },
       runtimeCodeHash: zeroHash,
       chainId: 11155111,
       from: OWNER,
@@ -91,7 +101,9 @@ describe("owner admission UI", () => {
       openingPolicyGeneration: 2n,
       reviewRevision: 3n
     };
-    expect(formatOwnerPayload(intent)).toBe(`{\n  "chainId": 11155111,\n  "from": "${OWNER}",\n  "to": "${RAFFLE}",\n  "value": 0,\n  "data": "0x1234"\n}`);
+    expect(formatOwnerPayload(intent)).toBe(
+      `{\n  "chainId": 11155111,\n  "from": "${OWNER}",\n  "to": "${RAFFLE}",\n  "value": 0,\n  "data": "0x1234"\n}`
+    );
     expect(formatOwnerPayload(intent)).not.toMatch(/proposal|signature|private/i);
   });
 
@@ -117,8 +129,12 @@ describe("owner admission UI", () => {
   it("keeps refund presentation principal-only and owner intent parsing authoritative", () => {
     const workspace = readFileSync(resolve(__dirname, "../components/workflow/RaffleWorkspace.tsx"), "utf8");
     const review = readFileSync(resolve(__dirname, "../components/review/OwnerReview.tsx"), "utf8");
-    expect(workspace).toContain("If this raffle is cancelled, you get ${formatUsdcAmount(account.principal)} USDC back. The processing fee is not refunded.");
-    expect(workspace).toContain("Claim ${formatUsdcAmount(account.principal)} USDC back. The ${formatUsdcAmount(account.fee)} USDC processing fee is not refunded.");
+    expect(workspace).toContain(
+      "If this raffle is cancelled, you get ${formatUsdcAmount(account.principal)} USDC back. The processing fee is not refunded."
+    );
+    expect(workspace).toContain(
+      "Claim ${formatUsdcAmount(account.principal)} USDC back. The ${formatUsdcAmount(account.fee)} USDC processing fee is not refunded."
+    );
     expect(workspace).not.toContain("account.principal + account.fee");
     expect(review).toContain("serializeOwnerExecutionIntent(intent)");
     expect(review).toContain("parseOwnerExecutionIntent(raw, service.manifest, owner)");

@@ -21,7 +21,7 @@ function form(changes: Partial<FormDraft> = {}, closeIn = 30 * DAY): FormDraft {
     ...changes
   };
 }
-const priced = (price: string) => form({ packs: form().packs.map((pack, index) => index === 2 ? { ...pack, price } : pack) });
+const priced = (price: string) => form({ packs: form().packs.map((pack, index) => (index === 2 ? { ...pack, price } : pack)) });
 
 describe("Studio draft limits", () => {
   it("refuses a sales deadline more than 180 days ahead and accepts one within it", () => {

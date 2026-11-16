@@ -8,7 +8,8 @@ export function automaticCommitmentKey(nft: Address, tokenId: bigint) {
 
 export function prepareAutomaticCommitment(nft: Address, tokenId: bigint) {
   const secureRandom = globalThis.crypto?.getRandomValues;
-  if (typeof secureRandom !== "function") throw new Error("Secure random generation is unavailable. This raffle cannot be prepared safely.");
+  if (typeof secureRandom !== "function")
+    throw new Error("Secure random generation is unavailable. This raffle cannot be prepared safely.");
 
   const bytes = new Uint8Array(32);
   try {

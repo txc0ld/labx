@@ -19,18 +19,41 @@ import { BUYER, replaceableSend, SENT } from "../fixtures/replaceable-send";
 
 /** TransactionFlow's activeOutcome: one such row disables every transaction control of the wallet. */
 function blocksActions(item: TransactionOutcome) {
-  return item.kind === "overflow" || item.kind === "submitting" || item.kind === "checking" || item.kind === "pending" || item.kind === "recovery" || item.kind === "unverified"
-    || item.kind === "error" && (item.submitted !== null || item.id === "storage-error");
+  return (
+    item.kind === "overflow" ||
+    item.kind === "submitting" ||
+    item.kind === "checking" ||
+    item.kind === "pending" ||
+    item.kind === "recovery" ||
+    item.kind === "unverified" ||
+    (item.kind === "error" && (item.submitted !== null || item.id === "storage-error"))
+  );
 }
-const blocking = (owner: TransactionOutcomes) => owner.getSnapshot(BUYER).filter(blocksActions).map(item => item.kind);
+const blocking = (owner: TransactionOutcomes) =>
+  owner
+    .getSnapshot(BUYER)
+    .filter(blocksActions)
+    .map(item => item.kind);
 
 /** A page's automatic check of the journal's saved hash (useSavedHashCheck), run until it reports. */
 function savedHashCheck(owner: TransactionOutcomes, service: RaffleService, wallet: WalletSessionPort) {
   return new Promise<"attention" | "settled" | "replaced">(resolve => {
     const run = { stop: undefined as (() => void) | undefined, done: false };
-    const report = (status: "attention" | "settled" | "replaced") => { run.done = true; run.stop?.(); resolve(status); };
-    run.stop = startSavedHashCheck({ owner, service, wallet, account: BUYER, hash: SENT, onAttention: () => report("attention"),
-      onSettled: replaced => report(replaced ? "replaced" : "settled"), visibility: { visible: () => true, onVisible: () => () => {} } });
+    const report = (status: "attention" | "settled" | "replaced") => {
+      run.done = true;
+      run.stop?.();
+      resolve(status);
+    };
+    run.stop = startSavedHashCheck({
+      owner,
+      service,
+      wallet,
+      account: BUYER,
+      hash: SENT,
+      onAttention: () => report("attention"),
+      onSettled: replaced => report(replaced ? "replaced" : "settled"),
+      visibility: { visible: () => true, onVisible: () => () => {} }
+    });
     if (run.done) run.stop();
   });
 }
@@ -38,7 +61,11 @@ function savedHashCheck(owner: TransactionOutcomes, service: RaffleService, wall
 /** Two tabs of the buyer's wallet, sharing the chain, the pending journal and the checkpoint storage. */
 function twoTabs() {
   const send = replaceableSend();
-  return { send, tabA: createTransactionOutcomes(send.service, () => send.storage), tabB: createTransactionOutcomes(send.service, () => send.storage) };
+  return {
+    send,
+    tabA: createTransactionOutcomes(send.service, () => send.storage),
+    tabB: createTransactionOutcomes(send.service, () => send.storage)
+  };
 }
 
 /** Both tabs recover the pending purchase, the wallet cancels it, and tab A's check settles the record. */
@@ -49,11 +76,17 @@ async function cancelledInTabA() {
   expect({ tabA: blocking(tabA), tabB: blocking(tabB) }).toEqual({ tabA: ["unverified"], tabB: ["unverified"] });
   send.cancel();
   expect(await savedHashCheck(tabA, send.service, send.wallet)).toBe("replaced");
-  expect({ journal: send.journal.read(BUYER), checkpoints: [...send.map.keys()], tabA: blocking(tabA) }).toEqual({ journal: null, checkpoints: [], tabA: [] });
+  expect({ journal: send.journal.read(BUYER), checkpoints: [...send.map.keys()], tabA: blocking(tabA) }).toEqual({
+    journal: null,
+    checkpoints: [],
+    tabA: []
+  });
   return { send, tabB };
 }
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("SM-CLIENT-4 a tab whose send another tab settled", () => {
   it("drops its row when its own check finds the record gone and the cancelled hash's nonce spent", async () => {
@@ -77,7 +110,9 @@ describe("SM-CLIENT-4 a tab whose send another tab settled", () => {
       expect({ checkpoints: [...send.map.keys()], tabB: blocking(tabB) }).toEqual({ checkpoints: [], tabB: ["unverified"] });
       events.dispatchEvent(Object.assign(new Event("storage"), { key: send.checkpoint, newValue: null, storageArea: send.storage }));
       await vi.waitFor(() => expect(blocking(tabB)).toEqual([]));
-    } finally { stop(); }
+    } finally {
+      stop();
+    }
   });
 
   it("reports its own slow send as replaced once the other tab settles it, so its waiting checkout returns to its button", async () => {
@@ -106,8 +141,11 @@ describe("SM-CLIENT-4 a tab whose send another tab settled", () => {
     // The wallet then broadcasts its speed-up of the same purchase, which takes nonce 7. Tab B retires its row, and the
     // marker stays, so the next Buy stops before the wallet instead of opening a second purchase.
     send.speedUp();
-    expect({ check: await savedHashCheck(tabB, send.service, send.wallet), tabB: blocking(tabB), marker: send.journal.readCleared(BUYER) })
-      .toEqual({ check: "replaced", tabB: [], marker: { nonce: 7, startedBlock: "99" } });
+    expect({
+      check: await savedHashCheck(tabB, send.service, send.wallet),
+      tabB: blocking(tabB),
+      marker: send.journal.readCleared(BUYER)
+    }).toEqual({ check: "replaced", tabB: [], marker: { nonce: 7, startedBlock: "99" } });
   });
 
   it("keeps the row of a mined send whose hash a node behind the others does not know yet", async () => {

@@ -16,9 +16,18 @@ export default function DiscountsPage() {
         <p className="lede">A little extra from our partners.</p>
       </header>
       <div className="offer-grid">
-        {PARTNER_OFFERS.map((offer) => <PartnerPass key={offer.slug} offer={offer} />)}
+        {PARTNER_OFFERS.map(offer => (
+          <PartnerPass key={offer.slug} offer={offer} />
+        ))}
       </div>
-      <div className="btn-row"><Link className="btn btn-dark" href="/membership">Membership overview</Link><Link className="btn btn-lime" href="/profile">Open profile</Link></div>
+      <div className="btn-row">
+        <Link className="btn btn-dark" href="/membership">
+          Membership overview
+        </Link>
+        <Link className="btn btn-lime" href="/profile">
+          Open profile
+        </Link>
+      </div>
     </section>
   );
 }

@@ -27,7 +27,8 @@ import type { RequestContext } from "@/lib/request-auth";
 import { MemoryStore } from "@/lib/store";
 
 const START = 1_800_000_000_000;
-const MINUTE = 60_000, HOUR = 60 * MINUTE;
+const MINUTE = 60_000,
+  HOUR = 60 * MINUTE;
 const buyer = privateKeyToAccount(generatePrivateKey());
 const contract: Address = "0x1111111111111111111111111111111111111111";
 const transactionHash: Hex = `0x${"22".repeat(32)}`;
@@ -35,9 +36,13 @@ const blockHash: Hex = `0x${"33".repeat(32)}`;
 const context: RequestContext = { origin: "https://labx.example", chainId: 11155111, contract };
 const workflow = { ...context, termsHash: PUBLISHED_TERMS_HASH, termsVersion: TERMS_VERSION };
 const from = "LABx <receipts@labx.example>";
-const KEY = "re_aa32_fixture_not_a_key", ROTATED = "re_aa32_rotated_fixture_not_a_key";
+const KEY = "re_aa32_fixture_not_a_key",
+  ROTATED = "re_aa32_rotated_fixture_not_a_key";
 /** The buyer's typo, the corrected address, a work address, and the address tried after them. */
-const TYPO = "buyer@exmaple.com", CORRECTED = "buyer@example.com", WORK = "work@example.com", FOURTH = "home@example.com";
+const TYPO = "buyer@exmaple.com",
+  CORRECTED = "buyer@example.com",
+  WORK = "work@example.com",
+  FOURTH = "home@example.com";
 const NOT_ACKNOWLEDGED = "Receipt delivery was not acknowledged; retry the same purchase and email.";
 /** Wording that says the receipt was already sent, like today's "Receipt already went to three addresses." */
 const SAYS_SENT = /\bwent\b|already (been )?(sent|delivered)/i;
@@ -45,11 +50,27 @@ const SAYS_SENT = /\bwent\b|already (been )?(sent|delivered)/i;
 /** A finalized PackPurchased event for the buyer, log 3 of the configured contract. */
 const chain: PurchaseReader = {
   getChainId: async () => 11155111,
-  getTransactionReceipt: async () => ({ status: "success", transactionHash, blockHash, blockNumber: 100n, logs: [{
-    address: contract, logIndex: 3,
-    topics: encodeEventTopics({ abi: [purchaseEvent], eventName: "PackPurchased", args: { id: 1n, buyer: buyer.address } }) as Hex[],
-    data: encodeAbiParameters(parseAbiParameters("uint8, uint32, uint32, uint256, uint256, bool"), [0, 2, 2, 50_000_001n, 10_000_000n, false])
-  }] }),
+  getTransactionReceipt: async () => ({
+    status: "success",
+    transactionHash,
+    blockHash,
+    blockNumber: 100n,
+    logs: [
+      {
+        address: contract,
+        logIndex: 3,
+        topics: encodeEventTopics({ abi: [purchaseEvent], eventName: "PackPurchased", args: { id: 1n, buyer: buyer.address } }) as Hex[],
+        data: encodeAbiParameters(parseAbiParameters("uint8, uint32, uint32, uint256, uint256, bool"), [
+          0,
+          2,
+          2,
+          50_000_001n,
+          10_000_000n,
+          false
+        ])
+      }
+    ]
+  }),
   getBlock: async args => ({ number: "blockTag" in args ? 101n : args.blockNumber, hash: blockHash }),
   readContract: async () => ({ name: "Entry" })
 };
@@ -58,7 +79,8 @@ const chain: PurchaseReader = {
 let provider: "down" | "up" = "down";
 const mail: { to: string; key: string | null }[] = [];
 beforeEach(() => {
-  provider = "down"; mail.length = 0;
+  provider = "down";
+  mail.length = 0;
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url !== "https://api.resend.com/emails") throw new Error(`AA-32 refuses a request to ${url}.`);
@@ -66,7 +88,9 @@ beforeEach(() => {
     return provider === "up" ? Response.json({ id: `fixture-${mail.length}` }) : new Response("Service Unavailable", { status: 503 });
   });
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 /** The provider key identity both routes derive from RESEND_API_KEY. */
 function transport(key: string) {
@@ -76,7 +100,14 @@ function transport(key: string) {
 /** /api/email/receipt's call for the buyer's signed request. Returns what the receipts page shows: the refusal, the reason
  * nothing was acknowledged, or Sent. */
 async function emailReceipt(store: MemoryStore, to: string, at: number, key = KEY): Promise<string> {
-  const input: ReceiptRequest = { address: buyer.address, to, transactionHash, logIndex: 3, deadline: String(Math.floor(at / 1000) + 60), signature: "0x" };
+  const input: ReceiptRequest = {
+    address: buyer.address,
+    to,
+    transactionHash,
+    logIndex: 3,
+    deadline: String(Math.floor(at / 1000) + 60),
+    signature: "0x"
+  };
   input.signature = await buyer.signMessage({ message: receiptAuthorizationMessage(input, context) });
   try {
     const result = await deliverPurchaseReceipt(store, input, context, chain, resendSender(key), from, transport(key), at);
@@ -91,12 +122,22 @@ async function receiptRows(store: MemoryStore, at: number, key = KEY) {
   const selection = { raffleIds: [], purchases: [{ transactionHash, logIndex: 3 }] };
   const deadline = String(Math.floor(at / 1000) + 60);
   const signature = await buyer.signMessage({ message: workflowMessage("private records", workflow, buyer.address, selection, deadline) });
-  return (await privateRecords(store, { address: buyer.address, input: selection, deadline, signature }, workflow, verifyMessage, transport(key), at)).receipts;
+  return (
+    await privateRecords(
+      store,
+      { address: buyer.address, input: selection, deadline, signature },
+      workflow,
+      verifyMessage,
+      transport(key),
+      at
+    )
+  ).receipts;
 }
 
 /** During a provider outage the buyer tries the typo, then the corrected address, then a work address. */
 async function threeUnacknowledgedAddresses(store: MemoryStore) {
-  for (const [index, to] of [TYPO, CORRECTED, WORK].entries()) expect(await emailReceipt(store, to, START + index * MINUTE)).toBe(NOT_ACKNOWLEDGED);
+  for (const [index, to] of [TYPO, CORRECTED, WORK].entries())
+    expect(await emailReceipt(store, to, START + index * MINUTE)).toBe(NOT_ACKNOWLEDGED);
   // Control: the provider was asked once per address, each under its own idempotency key, and accepted none.
   expect(mail.map(item => item.to)).toEqual([TYPO, CORRECTED, WORK]);
   expect(new Set(mail.map(item => item.key)).size).toBe(3);
@@ -108,7 +149,9 @@ describe("AA-32: receipt slots used by sends the provider never acknowledged", (
     await threeUnacknowledgedAddresses(store);
     const at = START + 3 * MINUTE;
     // Control: each address holds a slot, none was delivered, and the purchase is full.
-    expect(await receiptRows(store, at)).toEqual([{ transactionHash, logIndex: 3, sent: [TYPO, CORRECTED, WORK].map(to => ({ to, status: "pending" })), full: true }]);
+    expect(await receiptRows(store, at)).toEqual([
+      { transactionHash, logIndex: 3, sent: [TYPO, CORRECTED, WORK].map(to => ({ to, status: "pending" })), full: true }
+    ]);
     expect(await emailReceipt(store, FOURTH, at), "nothing was delivered").not.toMatch(SAYS_SENT);
   });
 
@@ -122,7 +165,9 @@ describe("AA-32: receipt slots used by sends the provider never acknowledged", (
     // Today's state, which ambiguity 2 governs: all three slots are unconfirmed for good and the purchase is full, so the
     // receipts page shows "Not confirmed" and no Email receipt button. The provider being back does not help: the
     // corrected address is refused without a send.
-    expect(await receiptRows(store, at, key)).toEqual([{ transactionHash, logIndex: 3, sent: [TYPO, CORRECTED, WORK].map(to => ({ to, status: "unconfirmed" })), full: true }]);
+    expect(await receiptRows(store, at, key)).toEqual([
+      { transactionHash, logIndex: 3, sent: [TYPO, CORRECTED, WORK].map(to => ({ to, status: "unconfirmed" })), full: true }
+    ]);
     expect(await emailReceipt(store, CORRECTED, at, key)).toMatch(/^Receipt delivery needs reconciliation/);
     expect(mail).toHaveLength(3);
     expect(await emailReceipt(store, FOURTH, at, key), "nothing was delivered").not.toMatch(SAYS_SENT);

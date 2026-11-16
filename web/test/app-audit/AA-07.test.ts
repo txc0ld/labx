@@ -23,8 +23,12 @@ const transport = "44".repeat(32);
 
 class MemoryStore {
   map = new Map<string, string>();
-  async get(key: string) { return this.map.get(key) ?? null; }
-  async set(key: string, value: string) { this.map.set(key, value); }
+  async get(key: string) {
+    return this.map.get(key) ?? null;
+  }
+  async set(key: string, value: string) {
+    this.map.set(key, value);
+  }
   async setIfAbsent(entries: Record<string, string>) {
     if (Object.keys(entries).some(key => this.map.has(key))) return false;
     for (const [key, value] of Object.entries(entries)) this.map.set(key, value);
@@ -38,11 +42,27 @@ type Purchase = { packId: number; qty: number; entries: number; principal: bigin
 function chain(purchase: Purchase): PurchaseReader {
   return {
     getChainId: async () => 11155111,
-    getTransactionReceipt: async () => ({ status: "success", transactionHash, blockHash, blockNumber: 100n, logs: [{
-      address: contract, logIndex: 3,
-      topics: encodeEventTopics({ abi: [purchaseEvent], eventName: "PackPurchased", args: { id: 1n, buyer: buyer.address } }) as Hex[],
-      data: encodeAbiParameters(parseAbiParameters("uint8, uint32, uint32, uint256, uint256, bool"), [purchase.packId, purchase.qty, purchase.entries, purchase.principal, purchase.fee, false])
-    }] }),
+    getTransactionReceipt: async () => ({
+      status: "success",
+      transactionHash,
+      blockHash,
+      blockNumber: 100n,
+      logs: [
+        {
+          address: contract,
+          logIndex: 3,
+          topics: encodeEventTopics({ abi: [purchaseEvent], eventName: "PackPurchased", args: { id: 1n, buyer: buyer.address } }) as Hex[],
+          data: encodeAbiParameters(parseAbiParameters("uint8, uint32, uint32, uint256, uint256, bool"), [
+            purchase.packId,
+            purchase.qty,
+            purchase.entries,
+            purchase.principal,
+            purchase.fee,
+            false
+          ])
+        }
+      ]
+    }),
     getBlock: async args => ({ number: "blockTag" in args ? 101n : args.blockNumber, hash: blockHash }),
     // Raffle 1 offers the five standard tiers, in order.
     readContract: async ({ address, functionName, args }) => {
@@ -54,10 +74,20 @@ function chain(purchase: Purchase): PurchaseReader {
 
 /** Sends the buyer's signed receipt request and returns the email handed to the mail provider. */
 async function emailFor(purchase: Purchase, reader = chain(purchase)): Promise<MailPayload> {
-  const input: ReceiptRequest = { address: buyer.address, to: "buyer@example.com", transactionHash, logIndex: 3, deadline: String(Math.floor(now / 1000) + 60), signature: "0x" };
+  const input: ReceiptRequest = {
+    address: buyer.address,
+    to: "buyer@example.com",
+    transactionHash,
+    logIndex: 3,
+    deadline: String(Math.floor(now / 1000) + 60),
+    signature: "0x"
+  };
   input.signature = await buyer.signMessage({ message: receiptAuthorizationMessage(input, context) });
   const send = vi.fn(async (_payload: MailPayload, _key: string) => true);
-  await expect(deliverPurchaseReceipt(new MemoryStore(), input, context, reader, send, from, transport, now)).resolves.toEqual({ delivered: true, repeated: false });
+  await expect(deliverPurchaseReceipt(new MemoryStore(), input, context, reader, send, from, transport, now)).resolves.toEqual({
+    delivered: true,
+    repeated: false
+  });
   expect(send).toHaveBeenCalledOnce();
   return send.mock.calls[0][0];
 }
@@ -87,7 +117,13 @@ describe("AA-07 purchase receipt wording", () => {
     }
   });
 
-  it.each([[0, "Entry"], [1, "Bronze"], [2, "Silver"], [3, "Gold"], [4, "Platinum"]] as const)("names packId %i as 2 × %s, not by its contract index", async (packId, tier) => {
+  it.each([
+    [0, "Entry"],
+    [1, "Bronze"],
+    [2, "Silver"],
+    [3, "Gold"],
+    [4, "Platinum"]
+  ] as const)("names packId %i as 2 × %s, not by its contract index", async (packId, tier) => {
     // Control: standard raffles list the five tiers in this order, so packId is an index into this list.
     expect(STANDARD_MEMBERSHIP_TIERS[packId]).toBe(tier);
 

@@ -33,7 +33,9 @@ run("independent EIP-7702 direct-wallet boundaries on isolated Anvil", () => {
     const authorization = await walletClient.signAuthorization({ contractAddress: executor.address, executor: "self" });
     const activationHash = await walletClient.sendTransaction({ authorizationList: [authorization], chain: null, to: chain.buyer });
     expect((await chain.client.waitForTransactionReceipt({ hash: activationHash })).status).toBe("success");
-    expect((await chain.client.getCode({ address: chain.seller }))?.toLowerCase()).toBe(`0xef0100${executor.address.slice(2).toLowerCase()}`);
+    expect((await chain.client.getCode({ address: chain.seller }))?.toLowerCase()).toBe(
+      `0xef0100${executor.address.slice(2).toLowerCase()}`
+    );
 
     await chain.write(chain.nft, "mint", [chain.seller, 7_702n]);
     const current = await chain.client.getBlock();
@@ -45,19 +47,28 @@ run("independent EIP-7702 direct-wallet boundaries on isolated Anvil", () => {
       functionName: "hashCommitment",
       args: [reserve, chain.nft.address, 7_702n, reserve, reserve, reserve]
     });
-    await chain.write(chain.raffle, "createRaffle", [
-      chain.nft.address,
-      7_702n,
-      current.timestamp + 86_400n,
-      reserve,
-      commitment,
-      "Independent EIP-7702 boundaries",
-      standardMembershipPacks((_, index) => ({ priceUsdc: 25_000_000n + BigInt(index), bonusEntries: 1, maxSupply: 20 }))
-    ], chain.seller);
+    await chain.write(
+      chain.raffle,
+      "createRaffle",
+      [
+        chain.nft.address,
+        7_702n,
+        current.timestamp + 86_400n,
+        reserve,
+        commitment,
+        "Independent EIP-7702 boundaries",
+        standardMembershipPacks((_, index) => ({ priceUsdc: 25_000_000n + BigInt(index), bonusEntries: 1, maxSupply: 20 }))
+      ],
+      chain.seller
+    );
   }, 30_000);
 
-  beforeEach(async () => { checkpoint = await chain.rpc("evm_snapshot"); });
-  afterEach(async () => { await chain.rpc("evm_revert", [checkpoint]); });
+  beforeEach(async () => {
+    checkpoint = await chain.rpc("evm_snapshot");
+  });
+  afterEach(async () => {
+    await chain.rpc("evm_revert", [checkpoint]);
+  });
   afterAll(() => chain?.close());
 
   async function reviewedApproval() {
@@ -87,30 +98,44 @@ run("independent EIP-7702 direct-wallet boundaries on isolated Anvil", () => {
 
   it("refuses a successful wrapped self-call as confirmation of the reviewed direct action", async () => {
     const { service, wallet, prepared } = await reviewedApproval();
-    replaceRequest(wallet, async transaction => transactionHash(await chain.rpc("eth_sendTransaction", [{
-      from: chain.seller,
-      to: chain.seller,
-      data: encodeFunctionData({ abi: executor.abi, functionName: "execute", args: [transaction.to, transaction.data] }),
-      value: toHex(transaction.value),
-      nonce: toHex(transaction.nonce!),
-      gas: "0x989680"
-    }])));
+    replaceRequest(wallet, async transaction =>
+      transactionHash(
+        await chain.rpc("eth_sendTransaction", [
+          {
+            from: chain.seller,
+            to: chain.seller,
+            data: encodeFunctionData({ abi: executor.abi, functionName: "execute", args: [transaction.to, transaction.data] }),
+            value: toHex(transaction.value),
+            nonce: toHex(transaction.nonce!),
+            gas: "0x989680"
+          }
+        ])
+      )
+    );
 
     const submitted = await service.submit({ prepared, wallet });
     await confirmedBlock(submitted);
-    expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "getApproved", args: [7_702n] })).toBe(chain.raffle.address);
+    expect(
+      await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "getApproved", args: [7_702n] })
+    ).toBe(chain.raffle.address);
     await expect(service.confirm({ transaction: submitted, timeoutMs: 3_000 })).resolves.toMatchObject({ kind: "replaced" });
     await expect(service.pending({ wallet })).resolves.toBeNull();
   });
 
   it("rejects a relayer hash as the delegated wallet's action and preserves recovery", async () => {
     const { service, wallet, prepared } = await reviewedApproval();
-    replaceRequest(wallet, async () => transactionHash(await chain.rpc("eth_sendTransaction", [{
-      from: chain.buyer,
-      to: chain.buyer,
-      value: "0x0",
-      gas: "0x5208"
-    }])));
+    replaceRequest(wallet, async () =>
+      transactionHash(
+        await chain.rpc("eth_sendTransaction", [
+          {
+            from: chain.buyer,
+            to: chain.buyer,
+            value: "0x0",
+            gas: "0x5208"
+          }
+        ])
+      )
+    );
 
     const submitted = await service.submit({ prepared, wallet });
     await confirmedBlock(submitted);
@@ -126,21 +151,27 @@ run("independent EIP-7702 direct-wallet boundaries on isolated Anvil", () => {
     replaceRequest(wallet, async transaction => {
       expectedNonce = transaction.nonce;
       if (expectedNonce === undefined) throw new Error("Service did not bind an explicit nonce.");
-      await chain.rpc("eth_sendTransaction", [{
-        from: chain.seller,
-        to: chain.buyer,
-        value: "0x0",
-        nonce: toHex(expectedNonce),
-        gas: "0x5208"
-      }]);
-      return transactionHash(await chain.rpc("eth_sendTransaction", [{
-        from: chain.seller,
-        to: transaction.to,
-        data: transaction.data,
-        value: toHex(transaction.value),
-        nonce: toHex(expectedNonce + 1),
-        gas: "0x989680"
-      }]));
+      await chain.rpc("eth_sendTransaction", [
+        {
+          from: chain.seller,
+          to: chain.buyer,
+          value: "0x0",
+          nonce: toHex(expectedNonce),
+          gas: "0x5208"
+        }
+      ]);
+      return transactionHash(
+        await chain.rpc("eth_sendTransaction", [
+          {
+            from: chain.seller,
+            to: transaction.to,
+            data: transaction.data,
+            value: toHex(transaction.value),
+            nonce: toHex(expectedNonce + 1),
+            gas: "0x989680"
+          }
+        ])
+      );
     });
 
     const submitted = await service.submit({ prepared, wallet });
@@ -148,7 +179,10 @@ run("independent EIP-7702 direct-wallet boundaries on isolated Anvil", () => {
     if (expectedNonce === undefined) throw new Error("Service did not bind an explicit nonce.");
     await expect(service.resume({ hash: submitted.hash, wallet })).resolves.toMatchObject({ hash: submitted.hash });
     await expect(service.pending({ wallet })).resolves.toMatchObject({ hash: submitted.hash, nonce: expectedNonce + 1 });
-    await expect(service.confirm({ transaction: submitted, timeoutMs: 3_000 })).resolves.toMatchObject({ kind: "confirmed", receipt: { nonce: expectedNonce + 1 } });
+    await expect(service.confirm({ transaction: submitted, timeoutMs: 3_000 })).resolves.toMatchObject({
+      kind: "confirmed",
+      receipt: { nonce: expectedNonce + 1 }
+    });
     await expect(service.pending({ wallet })).resolves.toBeNull();
   });
 
@@ -159,7 +193,9 @@ run("independent EIP-7702 direct-wallet boundaries on isolated Anvil", () => {
 
     const submitted = await service.submit({ prepared, wallet });
     await expect(service.confirm({ transaction: submitted, timeoutMs: 100 })).resolves.toEqual({ kind: "pending", hash: operationId });
-    await expect(service.inspectOutcome({ hash: operationId, account: chain.seller, timeoutMs: 100 })).resolves.toMatchObject({ kind: "unknown" });
+    await expect(service.inspectOutcome({ hash: operationId, account: chain.seller, timeoutMs: 100 })).resolves.toMatchObject({
+      kind: "unknown"
+    });
     await expect(service.resume({ hash: operationId, wallet })).rejects.toThrow();
     await expect(service.pending({ wallet })).resolves.toMatchObject({ hash: operationId });
   });

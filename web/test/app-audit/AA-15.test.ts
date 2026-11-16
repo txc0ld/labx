@@ -10,8 +10,25 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createPublicClient, decodeFunctionData, encodeAbiParameters, encodeErrorResult, encodeFunctionResult, erc20Abi, erc721Abi, http, keccak256,
-  numberToHex, parseAbi, toBytes, zeroAddress, zeroHash, type Abi, type AbiFunction, type AbiParameter, type Address, type Hex
+  createPublicClient,
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeErrorResult,
+  encodeFunctionResult,
+  erc20Abi,
+  erc721Abi,
+  http,
+  keccak256,
+  numberToHex,
+  parseAbi,
+  toBytes,
+  zeroAddress,
+  zeroHash,
+  type Abi,
+  type AbiFunction,
+  type AbiParameter,
+  type Address,
+  type Hex
 } from "viem";
 import { raffleAbi } from "../../lib/chain/abi";
 import type { RaffleService } from "../../lib/chain/ports";
@@ -29,16 +46,40 @@ const SEPOLIA_RAFFLE: Address = "0x8b0332D0ca48908e174F42eA1b3123e63f3F4327";
 const CODE: Hex = "0x600160005260206000f3";
 const BLOCK: BlockRef = { number: 11_942_999n, hash: keccak256(toBytes("block-11942999")), timestamp: 1_800_000_000n };
 const DRAFT: Raffle = {
-  seller: SELLER, nft: NFT, tokenId: 7n, salesEnd: BLOCK.timestamp + 86_400n, createdAt: BLOCK.timestamp, drawnAt: 0n, vrfRequestedAt: 0n,
-  phase: 0, escrowed: false, snapshotted: false, revealed: false, reserveNonce: keccak256(toBytes("nonce")), reserveCommit: keccak256(toBytes("commit")),
-  publicHash: zeroHash, lotCursor: 0n, snapshotTotal: 0n, principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n, randomWord: 0n,
-  winner: zeroAddress, packCount: 1, title: "Draft prize"
+  seller: SELLER,
+  nft: NFT,
+  tokenId: 7n,
+  salesEnd: BLOCK.timestamp + 86_400n,
+  createdAt: BLOCK.timestamp,
+  drawnAt: 0n,
+  vrfRequestedAt: 0n,
+  phase: 0,
+  escrowed: false,
+  snapshotted: false,
+  revealed: false,
+  reserveNonce: keccak256(toBytes("nonce")),
+  reserveCommit: keccak256(toBytes("commit")),
+  publicHash: zeroHash,
+  lotCursor: 0n,
+  snapshotTotal: 0n,
+  principalEscrow: 0n,
+  feeEscrow: 0n,
+  vrfRequestId: 0n,
+  randomWord: 0n,
+  winner: zeroAddress,
+  packCount: 1,
+  title: "Draft prize"
 };
-const offchainLookup = parseAbi(["error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData)"]);
+const offchainLookup = parseAbi([
+  "error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData)"
+]);
 /** The LABx contract's reads and the payment token's balance and allowance reads. */
 const READS = [...raffleAbi, ...erc20Abi] as const;
 
-let rpc: Server, sink: Server, rpcUrl = "", lookup: Hex = "0x";
+let rpc: Server,
+  sink: Server,
+  rpcUrl = "",
+  lookup: Hex = "0x";
 /** The chain ID the stub node reports, set by each build. */
 let chainId = 31337;
 /** Functions the stub node was asked to run on the NFT contract. */
@@ -61,9 +102,12 @@ function zero(param: AbiParameter): unknown {
 type Answer = { result: unknown } | { error: { code: number; message: string; data?: Hex } };
 function answer(method: string, params: readonly unknown[]): Answer {
   switch (method) {
-    case "eth_chainId": return { result: numberToHex(chainId) };
-    case "eth_getBlockByNumber": return { result: { number: numberToHex(BLOCK.number), hash: BLOCK.hash, timestamp: numberToHex(BLOCK.timestamp) } };
-    case "eth_getCode": return { result: CODE };
+    case "eth_chainId":
+      return { result: numberToHex(chainId) };
+    case "eth_getBlockByNumber":
+      return { result: { number: numberToHex(BLOCK.number), hash: BLOCK.hash, timestamp: numberToHex(BLOCK.timestamp) } };
+    case "eth_getCode":
+      return { result: CODE };
     case "eth_call": {
       const { to, data } = params[0] as { to: Address; data: Hex };
       if (to.toLowerCase() === NFT.toLowerCase()) {
@@ -72,28 +116,41 @@ function answer(method: string, params: readonly unknown[]): Answer {
       }
       const call = decodeFunctionData({ abi: READS, data });
       switch (call.functionName) {
-        case "contractVersion": return { result: encodeFunctionResult({ abi: raffleAbi, functionName: "contractVersion", result: 3n }) };
-        case "usdc": return { result: encodeFunctionResult({ abi: raffleAbi, functionName: "usdc", result: USDC }) };
-        case "getRaffle": return { result: encodeFunctionResult({ abi: raffleAbi, functionName: "getRaffle", result: DRAFT }) };
+        case "contractVersion":
+          return { result: encodeFunctionResult({ abi: raffleAbi, functionName: "contractVersion", result: 3n }) };
+        case "usdc":
+          return { result: encodeFunctionResult({ abi: raffleAbi, functionName: "usdc", result: USDC }) };
+        case "getRaffle":
+          return { result: encodeFunctionResult({ abi: raffleAbi, functionName: "getRaffle", result: DRAFT }) };
         default: {
           const read = (READS as Abi).find(item => item.type === "function" && item.name === call.functionName) as AbiFunction;
           return { result: encodeAbiParameters(read.outputs, read.outputs.map(zero)) };
         }
       }
     }
-    default: return { error: { code: -32601, message: `unsupported ${method}` } };
+    default:
+      return { error: { code: -32601, message: `unsupported ${method}` } };
   }
 }
 
 beforeAll(async () => {
-  sink = createServer((request, response) => { sinkRequests.push(`${request.method} ${request.url}`); response.end("{}"); });
+  sink = createServer((request, response) => {
+    sinkRequests.push(`${request.method} ${request.url}`);
+    response.end("{}");
+  });
   await new Promise<void>(resolve => sink.listen(0, "127.0.0.1", resolve));
   const sinkUrl = `http://127.0.0.1:${(sink.address() as AddressInfo).port}`;
   // One URL viem fetches with GET and one it POSTs JSON to.
-  lookup = encodeErrorResult({ abi: offchainLookup, errorName: "OffchainLookup", args: [NFT, [`${sinkUrl}/{sender}/{data}`, `${sinkUrl}/lookup`], "0x1234", "0x12345678", "0x"] });
+  lookup = encodeErrorResult({
+    abi: offchainLookup,
+    errorName: "OffchainLookup",
+    args: [NFT, [`${sinkUrl}/{sender}/{data}`, `${sinkUrl}/lookup`], "0x1234", "0x12345678", "0x"]
+  });
   rpc = createServer((request, response) => {
     let raw = "";
-    request.on("data", chunk => { raw += chunk; });
+    request.on("data", chunk => {
+      raw += chunk;
+    });
     request.on("end", () => {
       const { id, method, params } = JSON.parse(raw) as { id: number; method: string; params: readonly unknown[] };
       response.setHeader("content-type", "application/json");
@@ -104,47 +161,95 @@ beforeAll(async () => {
   rpcUrl = `http://127.0.0.1:${(rpc.address() as AddressInfo).port}`;
 });
 afterAll(async () => {
-  for (const server of [rpc, sink]) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  for (const server of [rpc, sink]) {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
 });
 beforeEach(() => {
   vi.resetModules();
-  for (const name of ["NEXT_PUBLIC_CHAIN_ID", "NEXT_PUBLIC_RAFFLE_ADDRESS", "NEXT_PUBLIC_RPC_URL", "NEXT_PUBLIC_LOCAL_RAFFLE_MANIFEST", "NEXT_PUBLIC_LOCAL_RPC_URL", "NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID"]) vi.stubEnv(name, undefined);
+  for (const name of [
+    "NEXT_PUBLIC_CHAIN_ID",
+    "NEXT_PUBLIC_RAFFLE_ADDRESS",
+    "NEXT_PUBLIC_RPC_URL",
+    "NEXT_PUBLIC_LOCAL_RAFFLE_MANIFEST",
+    "NEXT_PUBLIC_LOCAL_RPC_URL",
+    "NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID"
+  ])
+    vi.stubEnv(name, undefined);
 });
 afterEach(() => {
-  vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals();
-  nftCalls.length = 0; sinkRequests.length = 0;
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  nftCalls.length = 0;
+  sinkRequests.length = 0;
 });
 
 function stubWindow(hostname: string) {
-  const storage = (values = new Map<string, string>()) => ({ getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } });
-  vi.stubGlobal("window", { location: { hostname, origin: `http://${hostname}` }, addEventListener: vi.fn(), removeEventListener: vi.fn(), localStorage: storage(), sessionStorage: storage() });
+  const storage = (values = new Map<string, string>()) => ({
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      values.set(key, value);
+    },
+    removeItem: (key: string) => {
+      values.delete(key);
+    }
+  });
+  vi.stubGlobal("window", {
+    location: { hostname, origin: `http://${hostname}` },
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    localStorage: storage(),
+    sessionStorage: storage()
+  });
 }
 
-const builds = [{
-  name: "a local fixture build, with no full-history RPC",
-  async configure() {
-    chainId = 31337;
-    vi.stubEnv("NODE_ENV", "development");
-    vi.stubEnv("NEXT_PUBLIC_LOCAL_RPC_URL", rpcUrl);
-    vi.stubEnv("NEXT_PUBLIC_LOCAL_RAFFLE_MANIFEST", JSON.stringify({
-      version: 3, chainId: 31337, address: LABX, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: "1", expectedOwner: fixtureTrust.expectedOwner,
-      expectedPolicy: { ...fixtureTrust.expectedPolicy, subscriptionId: fixtureTrust.expectedPolicy.subscriptionId.toString(), minBuyerFeeUsdc: fixtureTrust.expectedPolicy.minBuyerFeeUsdc.toString() }
-    }));
-    stubWindow("127.0.0.1");
+const builds = [
+  {
+    name: "a local fixture build, with no full-history RPC",
+    async configure() {
+      chainId = 31337;
+      vi.stubEnv("NODE_ENV", "development");
+      vi.stubEnv("NEXT_PUBLIC_LOCAL_RPC_URL", rpcUrl);
+      vi.stubEnv(
+        "NEXT_PUBLIC_LOCAL_RAFFLE_MANIFEST",
+        JSON.stringify({
+          version: 3,
+          chainId: 31337,
+          address: LABX,
+          usdc: USDC,
+          runtimeCodeHash: keccak256(CODE),
+          deploymentBlock: "1",
+          expectedOwner: fixtureTrust.expectedOwner,
+          expectedPolicy: {
+            ...fixtureTrust.expectedPolicy,
+            subscriptionId: fixtureTrust.expectedPolicy.subscriptionId.toString(),
+            minBuyerFeeUsdc: fixtureTrust.expectedPolicy.minBuyerFeeUsdc.toString()
+          }
+        })
+      );
+      stubWindow("127.0.0.1");
+    }
+  },
+  {
+    name: "the Sepolia build, with its full-history RPC",
+    async configure() {
+      chainId = 11155111;
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("NEXT_PUBLIC_RAFFLE_ADDRESS", SEPOLIA_RAFFLE);
+      vi.stubEnv("NEXT_PUBLIC_RPC_URL", rpcUrl);
+      stubWindow("labx.example");
+      // The stub node cannot serve the reviewed Sepolia bytecode, so only the bytecode attestation is answered here.
+      const deployment = await import("../../lib/chain/deployment");
+      vi.spyOn(deployment, "attestDeployment").mockImplementation(async (_client, manifest) => ({
+        kind: "verified",
+        manifest,
+        block: BLOCK
+      }));
+    }
   }
-}, {
-  name: "the Sepolia build, with its full-history RPC",
-  async configure() {
-    chainId = 11155111;
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("NEXT_PUBLIC_RAFFLE_ADDRESS", SEPOLIA_RAFFLE);
-    vi.stubEnv("NEXT_PUBLIC_RPC_URL", rpcUrl);
-    stubWindow("labx.example");
-    // The stub node cannot serve the reviewed Sepolia bytecode, so only the bytecode attestation is answered here.
-    const deployment = await import("../../lib/chain/deployment");
-    vi.spyOn(deployment, "attestDeployment").mockImplementation(async (_client, manifest) => ({ kind: "verified", manifest, block: BLOCK }));
-  }
-}];
+];
 
 it("control: a client with viem's default lookup fetches both URLs in the revert", async () => {
   const client = createPublicClient({ transport: http(rpcUrl, { retryCount: 0 }) });

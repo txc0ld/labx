@@ -65,13 +65,13 @@ export function NotificationFeed() {
       const response = await fetch(`/api/notifications${query}`, { signal: controller?.signal, headers: { Accept: "application/json" } });
       const page = parseFeedPage(await response.json());
       if (!response.ok) throw new Error();
-      if (generation !== flow.generation || cursor && token !== flow.moreToken) return;
-      setItems(current => cursor ? mergeItems(current, page.items) : page.items);
+      if (generation !== flow.generation || (cursor && token !== flow.moreToken)) return;
+      setItems(current => (cursor ? mergeItems(current, page.items) : page.items));
       setDeployment(page.deployment);
       setNextCursor(page.nextCursor);
       setState("ready");
     } catch {
-      if (generation !== flow.generation || cursor && token !== flow.moreToken) return;
+      if (generation !== flow.generation || (cursor && token !== flow.moreToken)) return;
       if (cursor) setMoreError(true);
       else if (background) setRefreshError(true);
       else setState("error");
@@ -89,21 +89,34 @@ export function NotificationFeed() {
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  if (state === "loading") return <p className="notification-status" role="status">Loading finalized raffle activity...</p>;
+  if (state === "loading")
+    return (
+      <p className="notification-status" role="status">
+        Loading finalized raffle activity...
+      </p>
+    );
   if (state === "error") {
     return (
       <div className="notification-status" role="alert">
         <p>Finalized raffle activity is unavailable right now.</p>
-        <button className="btn btn-dark" type="button" onClick={() => void load()}>Retry</button>
+        <button className="btn btn-dark" type="button" onClick={() => void load()}>
+          Retry
+        </button>
       </div>
     );
   }
   if (items.length === 0) {
     return (
       <div className="notification-status">
-        <p>{nextCursor ? "No draft or sales events appear in this finalized range." : "No finalized draft or sales activity has been recorded for this deployment."}</p>
+        <p>
+          {nextCursor
+            ? "No draft or sales events appear in this finalized range."
+            : "No finalized draft or sales activity has been recorded for this deployment."}
+        </p>
         <div className="btn-row">
           <button className="btn" type="button" disabled={refreshing} onClick={() => void load(undefined, true)}>
             {refreshing ? "Refreshing..." : "Refresh"}
@@ -132,25 +145,37 @@ export function NotificationFeed() {
             {refreshing ? "Refreshing..." : "Refresh"}
           </button>
           {deployment ? (
-            <button className="notification-read-button" type="button" onClick={() => markNotificationRead({
-              deployment,
-              identity: latestIdentity,
-              blockNumber: latest.blockNumber,
-              logIndex: latest.logIndex
-            })}>
+            <button
+              className="notification-read-button"
+              type="button"
+              onClick={() =>
+                markNotificationRead({
+                  deployment,
+                  identity: latestIdentity,
+                  blockNumber: latest.blockNumber,
+                  logIndex: latest.logIndex
+                })
+              }
+            >
               Mark current activity read
             </button>
           ) : null}
         </div>
       </div>
-      {refreshError ? <p className="notification-refresh-error" role="alert">Current activity could not be refreshed. The existing list is unchanged.</p> : null}
+      {refreshError ? (
+        <p className="notification-refresh-error" role="alert">
+          Current activity could not be refreshed. The existing list is unchanged.
+        </p>
+      ) : null}
       <ol className="notification-list">
         {items.map(item => (
           <li key={`${item.blockHash}:${item.transactionHash}:${item.logIndex}`}>
             <Link href={item.href}>
               <span className={`notification-label notification-label-${item.kind}`}>{item.label}</span>
               <strong>Raffle #{item.raffleId}</strong>
-              <span>Recorded on {network} <time dateTime={item.occurredAt}>{formatTime(item.occurredAt)}</time></span>
+              <span>
+                Recorded on {network} <time dateTime={item.occurredAt}>{formatTime(item.occurredAt)}</time>
+              </span>
             </Link>
           </li>
         ))}
@@ -158,7 +183,12 @@ export function NotificationFeed() {
       {nextCursor ? (
         <div className="notification-pagination">
           {moreError ? <p role="alert">Older activity could not be loaded. Your current list is unchanged.</p> : null}
-          <button className="btn btn-dark notification-more" type="button" disabled={loadingMore || refreshing} onClick={() => void load(nextCursor)}>
+          <button
+            className="btn btn-dark notification-more"
+            type="button"
+            disabled={loadingMore || refreshing}
+            onClick={() => void load(nextCursor)}
+          >
             {loadingMore ? "Loading..." : moreError ? "Retry older activity" : "Load older activity"}
           </button>
         </div>
@@ -173,7 +203,14 @@ function parseFeedPage(value: unknown): FeedPage {
   const rawItems = Reflect.get(value, "items");
   const nextCursor = Reflect.get(value, "nextCursor");
   const fresh = Reflect.get(value, "fresh");
-  if (typeof deployment !== "string" || !Array.isArray(rawItems) || rawItems.length > 50 || nextCursor !== null && typeof nextCursor !== "string" || typeof fresh !== "boolean") throw new Error();
+  if (
+    typeof deployment !== "string" ||
+    !Array.isArray(rawItems) ||
+    rawItems.length > 50 ||
+    (nextCursor !== null && typeof nextCursor !== "string") ||
+    typeof fresh !== "boolean"
+  )
+    throw new Error();
   const items = rawItems.map(parseFeedItem);
   return { deployment, items, nextCursor, fresh };
 }
@@ -191,7 +228,18 @@ function parseFeedItem(value: unknown): FeedItem {
   const href = Reflect.get(value, "href");
   const draft = kind === "draft-created" && label === "Draft awaiting review" && href === `/review/${raffleId}`;
   const opened = kind === "sales-opened" && label === "Raffle live" && href === `/piece/${raffleId}`;
-  if ((!draft && !opened) || typeof raffleId !== "string" || typeof occurredAt !== "string" || typeof blockNumber !== "string" || !/^(0|[1-9]\d{0,77})$/.test(blockNumber) || typeof blockHash !== "string" || typeof transactionHash !== "string" || !Number.isSafeInteger(logIndex) || Number(logIndex) < 0) throw new Error();
+  if (
+    (!draft && !opened) ||
+    typeof raffleId !== "string" ||
+    typeof occurredAt !== "string" ||
+    typeof blockNumber !== "string" ||
+    !/^(0|[1-9]\d{0,77})$/.test(blockNumber) ||
+    typeof blockHash !== "string" ||
+    typeof transactionHash !== "string" ||
+    !Number.isSafeInteger(logIndex) ||
+    Number(logIndex) < 0
+  )
+    throw new Error();
   return { kind, label, raffleId, occurredAt, blockNumber, blockHash, transactionHash, logIndex, href };
 }
 

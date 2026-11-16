@@ -44,8 +44,21 @@ run("independent rendered pending recovery on isolated Anvil", () => {
       await chain.mine();
       expect(await service.confirm({ transaction, timeoutMs: 3_000 })).toMatchObject({ kind: "confirmed" });
     };
-    await chain.write(chain.raffle, "createRaffle", [chain.nft.address, 401n, latest.timestamp + 900n, commitment.nonce, commitment.commit, "Sold-out pending recovery", [{ name: "Last membership", priceUsdc: 20_000_000n, bonusEntries: 3, maxSupply: 1 }]], chain.seller);
-    const id = await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" }) - 1n;
+    await chain.write(
+      chain.raffle,
+      "createRaffle",
+      [
+        chain.nft.address,
+        401n,
+        latest.timestamp + 900n,
+        commitment.nonce,
+        commitment.commit,
+        "Sold-out pending recovery",
+        [{ name: "Last membership", priceUsdc: 20_000_000n, bonusEntries: 3, maxSupply: 1 }]
+      ],
+      chain.seller
+    );
+    const id = (await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" })) - 1n;
     expect(id).toBe(1n);
     await act({ kind: "approvePrize", id }, seller);
     await act({ kind: "escrow", id }, seller);
@@ -72,14 +85,19 @@ run("independent rendered pending recovery on isolated Anvil", () => {
 
     const response = await fixture.page.goto(`${fixture.baseUrl}/piece/1`, { waitUntil: "domcontentloaded" });
     expect(response?.status()).toBe(200);
-    await connectWallet(fixture.page, fixture.page.locator(".wallet-identity", { hasText: `${chain.buyer.slice(0, 6)}…${chain.buyer.slice(-4)}` }));
+    await connectWallet(
+      fixture.page,
+      fixture.page.locator(".wallet-identity", { hasText: `${chain.buyer.slice(0, 6)}…${chain.buyer.slice(-4)}` })
+    );
 
     await fixture.page.locator(".agreements input[type=checkbox]").check();
     // The allowance already covers the total, so the one click sends only the purchase.
     const purchase = fixture.page.getByRole("button", { name: "Buy for 22.50 USDC", exact: true });
     await expect.poll(() => purchase.isEnabled(), { timeout: 10_000 }).toBe(true);
     await purchase.click();
-    const submitted = fixture.page.locator(".buyer-flow .transaction-state", { hasText: "Confirming on the network… usually under 30 seconds" });
+    const submitted = fixture.page.locator(".buyer-flow .transaction-state", {
+      hasText: "Confirming on the network… usually under 30 seconds"
+    });
     await submitted.waitFor({ state: "visible", timeout: 10_000 });
     expect(await fixture.page.getByRole("button", { name: "Confirming…", exact: true }).isDisabled()).toBe(true);
     expect(await fixture.page.locator(".resume-transaction form").isVisible()).toBe(false);
@@ -109,11 +127,17 @@ run("independent rendered pending recovery on isolated Anvil", () => {
     expect(await fixture.page.evaluate((key: string) => localStorage.getItem(key), journalKey)).toContain(transactionHash.toLowerCase());
     expect(await fixture.page.getByRole("button", { name: /^Buy for / }).count()).toBe(0);
     await fixture.page.evaluate(() => {
-      type Scope = Window & { ethereum: { request(input: { method: string; params?: readonly unknown[] }): Promise<unknown> }; __automaticCheckMethods: string[] };
+      type Scope = Window & {
+        ethereum: { request(input: { method: string; params?: readonly unknown[] }): Promise<unknown> };
+        __automaticCheckMethods: string[];
+      };
       const scope = window as unknown as Scope;
       const original = scope.ethereum.request.bind(scope.ethereum);
       scope.__automaticCheckMethods = [];
-      scope.ethereum.request = input => { scope.__automaticCheckMethods.push(input.method); return original(input); };
+      scope.ethereum.request = input => {
+        scope.__automaticCheckMethods.push(input.method);
+        return original(input);
+      };
     });
 
     await chain.mine();
@@ -122,18 +146,30 @@ run("independent rendered pending recovery on isolated Anvil", () => {
     await recovery.getByText(/^Confirmed in block \d+\.$/).waitFor({ state: "visible", timeout: 10_000 });
     expect(await recovery.locator(".transaction-outcome .hash", { hasText: transactionHash }).innerText()).toBe(transactionHash);
     await expect.poll(async () => recovery.locator("form").count(), { timeout: 10_000 }).toBe(0);
-    await expect.poll(async () => fixture.page.getByRole("button", { name: "Refresh", exact: true }).isDisabled(), { timeout: 10_000 }).toBe(false);
+    await expect
+      .poll(async () => fixture.page.getByRole("button", { name: "Refresh", exact: true }).isDisabled(), { timeout: 10_000 })
+      .toBe(false);
     await expect.poll(async () => fixture.page.getByRole("radiogroup", { name: "Membership packs" }).count(), { timeout: 10_000 }).toBe(0);
     expect(await fixture.page.getByRole("button", { name: /^Buy for / }).count()).toBe(0);
     await expect.poll(async () => service.pending({ wallet: buyer }), { timeout: 10_000 }).toBeNull();
     await expect.poll(() => fixture.page.evaluate((key: string) => localStorage.getItem(key), journalKey), { timeout: 10_000 }).toBeNull();
-    const automaticMethods = await fixture.page.evaluate(() => (window as unknown as Window & { __automaticCheckMethods: string[] }).__automaticCheckMethods);
+    const automaticMethods = await fixture.page.evaluate(
+      () => (window as unknown as Window & { __automaticCheckMethods: string[] }).__automaticCheckMethods
+    );
     expect(automaticMethods.length).toBeGreaterThan(0);
-    expect(automaticMethods.filter(method => /^(eth_sendTransaction|eth_sendRawTransaction|eth_sign|personal_sign|wallet_switchEthereumChain|wallet_addEthereumChain|eth_requestAccounts)/.test(method))).toEqual([]);
+    expect(
+      automaticMethods.filter(method =>
+        /^(eth_sendTransaction|eth_sendRawTransaction|eth_sign|personal_sign|wallet_switchEthereumChain|wallet_addEthereumChain|eth_requestAccounts)/.test(
+          method
+        )
+      )
+    ).toEqual([]);
     const purchaseReceipt = fixture.page.locator(".buyer-flow .transaction-state", { hasText: "You’re in" });
     await purchaseReceipt.locator("summary", { hasText: "Transaction details" }).click();
     await purchaseReceipt.getByText(transactionHash, { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-    await expect.poll(async () => purchaseReceipt.getByRole("button", { name: "Dismiss", exact: true }).isEnabled(), { timeout: 10_000 }).toBe(true);
+    await expect
+      .poll(async () => purchaseReceipt.getByRole("button", { name: "Dismiss", exact: true }).isEnabled(), { timeout: 10_000 })
+      .toBe(true);
     await fixture.page.reload({ waitUntil: "domcontentloaded" });
     const reloadedReceipt = fixture.page.locator(".resume-transaction .transaction-outcome", { hasText: transactionHash });
     await openWalletActivity(fixture.page);

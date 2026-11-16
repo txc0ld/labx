@@ -25,9 +25,15 @@ const manifest = {
 } as unknown as DeploymentManifest;
 
 function intent(kind: "approveRaffle" | "revokeRaffleApproval" = "approveRaffle"): OwnerExecutionIntent {
-  const action = kind === "approveRaffle"
-    ? { kind, id: 7n, expectedReviewHash: REVIEW, attestations: { canonicalProvenance: true, transferRestrictions: true, drawFunding: true } as const }
-    : { kind, id: 7n, expectedReviewHash: REVIEW };
+  const action =
+    kind === "approveRaffle"
+      ? {
+          kind,
+          id: 7n,
+          expectedReviewHash: REVIEW,
+          attestations: { canonicalProvenance: true, transferRestrictions: true, drawFunding: true } as const
+        }
+      : { kind, id: 7n, expectedReviewHash: REVIEW };
   return {
     action,
     runtimeCodeHash: zeroHash,
@@ -43,7 +49,16 @@ function intent(kind: "approveRaffle" | "revokeRaffleApproval" = "approveRaffle"
   };
 }
 
-function rpcLog(input: { hash: Hex; blockNumber: bigint; logIndex: number; approver?: Address; id?: bigint; reviewHash?: Hex; kind?: "approveRaffle" | "revokeRaffleApproval"; nextRevision?: bigint }) {
+function rpcLog(input: {
+  hash: Hex;
+  blockNumber: bigint;
+  logIndex: number;
+  approver?: Address;
+  id?: bigint;
+  reviewHash?: Hex;
+  kind?: "approveRaffle" | "revokeRaffleApproval";
+  nextRevision?: bigint;
+}) {
   const kind = input.kind ?? "approveRaffle";
   const eventName = kind === "approveRaffle" ? "RaffleApproved" : "RaffleApprovalRevoked";
   return {
@@ -68,7 +83,10 @@ function fixture(logs: readonly unknown[]) {
   const request = vi.fn(async () => logs);
   const getBlock = vi.fn(async ({ blockNumber }: { blockNumber: bigint }) => ({
     number: blockNumber,
-    hash: blockNumber === reviewBlock.number ? reviewBlock.hash : checkpointOverride ?? (blockNumber === head.number ? BLOCK_HASH : NEXT_BLOCK_HASH),
+    hash:
+      blockNumber === reviewBlock.number
+        ? reviewBlock.hash
+        : (checkpointOverride ?? (blockNumber === head.number ? BLOCK_HASH : NEXT_BLOCK_HASH)),
     timestamp: head.timestamp
   }));
   const client = { request, getBlock } as unknown as PublicClient;
@@ -77,7 +95,9 @@ function fixture(logs: readonly unknown[]) {
     discover: ownerExecutionDiscoverer(client, manifest, reader),
     request,
     getBlock,
-    setCheckpointHash(hash: Hex) { checkpointOverride = hash; }
+    setCheckpointHash(hash: Hex) {
+      checkpointOverride = hash;
+    }
   };
 }
 
@@ -114,11 +134,15 @@ describe("owner execution discovery", () => {
     stalled.request.mockImplementation(() => new Promise(() => undefined));
     await expect(stalled.discover({ intent: intent(), timeoutMs: 25 })).rejects.toThrow(/timed out/i);
 
-    const crowded = fixture(Array.from({ length: 33 }, (_, index) => rpcLog({
-      hash: `0x${(index + 1).toString(16).padStart(64, "0")}` as Hex,
-      blockNumber: 110n + BigInt(index),
-      logIndex: index
-    })));
+    const crowded = fixture(
+      Array.from({ length: 33 }, (_, index) =>
+        rpcLog({
+          hash: `0x${(index + 1).toString(16).padStart(64, "0")}` as Hex,
+          blockNumber: 110n + BigInt(index),
+          logIndex: index
+        })
+      )
+    );
     await expect(crowded.discover({ intent: intent(), timeoutMs: 1_000 })).rejects.toThrow(/too many matching owner events/i);
   });
 
@@ -157,7 +181,9 @@ describe("owner execution discovery", () => {
 
   it("requires exact explicit block identities before advancing a cursor", async () => {
     const wrongPinned = fixture([]);
-    wrongPinned.getBlock.mockResolvedValueOnce(reviewHeader).mockResolvedValueOnce({ number: 2_199n, hash: NEXT_BLOCK_HASH, timestamp: head.timestamp });
+    wrongPinned.getBlock
+      .mockResolvedValueOnce(reviewHeader)
+      .mockResolvedValueOnce({ number: 2_199n, hash: NEXT_BLOCK_HASH, timestamp: head.timestamp });
     await expect(wrongPinned.discover({ intent: intent(), timeoutMs: 1_000 })).rejects.toThrow(/checkpoint/i);
     expect(wrongPinned.request).not.toHaveBeenCalled();
 

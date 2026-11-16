@@ -16,8 +16,12 @@ const run = process.env.RUN_EASY_BUY_BROWSER === "1" ? describe : describe.skip;
 /** Price and bonus entries per tier: every buyer fee rule shows up, the 2.50 USDC minimum and the 2% rate. */
 const PRICES = { Entry: 10_000_000n, Bronze: 20_000_000n, Silver: 30_000_000n, Gold: 50_000_000n, Platinum: 200_000_000n } as const;
 const TIERS = Object.keys(PRICES) as (keyof typeof PRICES)[];
-const total = (principal: bigint) => principal + (principal * 200n / 10_000n > 2_500_000n ? principal * 200n / 10_000n : 2_500_000n);
-const APPROVE = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: ["0x0000000000000000000000000000000000000000", 0n] }).slice(0, 10);
+const total = (principal: bigint) => principal + ((principal * 200n) / 10_000n > 2_500_000n ? (principal * 200n) / 10_000n : 2_500_000n);
+const APPROVE = encodeFunctionData({
+  abi: erc20Abi,
+  functionName: "approve",
+  args: ["0x0000000000000000000000000000000000000000", 0n]
+}).slice(0, 10);
 const PENDING_OWNER = encodeFunctionData({ abi: raffleAbi, functionName: "pendingOwner" });
 const BUY_PACK = encodeFunctionData({ abi: raffleAbi, functionName: "buyPack", args: [0n, 0, 1, PUBLISHED_TERMS_HASH] }).slice(0, 10);
 
@@ -46,10 +50,17 @@ run("one-click membership purchase in a rendered browser", () => {
     await chain.write(chain.usdc, "mint", [chain.stranger, 5_000_000_000n]);
     const latest = await chain.client.getBlock();
     const reserve = keccak256(toBytes("easy-buy"));
-    const draft: DraftInput = { nft: chain.nft.address, tokenId: 1n, salesEnd: latest.timestamp + 7_200n, reserveNonce: reserve, reserveCommit: reserve, title: "Easy buy raffle",
-      packs: standardMembershipPacks(tier => ({ priceUsdc: PRICES[tier], bonusEntries: TIERS.indexOf(tier) + 1, maxSupply: 50 })) };
+    const draft: DraftInput = {
+      nft: chain.nft.address,
+      tokenId: 1n,
+      salesEnd: latest.timestamp + 7_200n,
+      reserveNonce: reserve,
+      reserveCommit: reserve,
+      title: "Easy buy raffle",
+      packs: standardMembershipPacks(tier => ({ priceUsdc: PRICES[tier], bonusEntries: TIERS.indexOf(tier) + 1, maxSupply: 50 }))
+    };
     await act({ kind: "createDraft", draft }, seller);
-    id = await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" }) - 1n;
+    id = (await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" })) - 1n;
     await act({ kind: "approvePrize", id }, seller);
     await act({ kind: "escrow", id }, seller);
     await chain.admit(id);
@@ -69,7 +80,11 @@ run("one-click membership purchase in a rendered browser", () => {
     expect(response?.status()).toBe(200);
     const connect = fixture.page.getByRole("button", { name: "Connect wallet", exact: true });
     const identity = fixture.page.locator(".wallet-identity", { hasText: `${account.slice(0, 6)}…${account.slice(-4)}` });
-    await expect.poll(async () => await connect.isVisible().catch(() => false) || await identity.isVisible().catch(() => false), { timeout: 15_000 }).toBe(true);
+    await expect
+      .poll(async () => (await connect.isVisible().catch(() => false)) || (await identity.isVisible().catch(() => false)), {
+        timeout: 15_000
+      })
+      .toBe(true);
     if (await connect.isVisible().catch(() => false)) await connect.click();
     await identity.waitFor({ state: "visible", timeout: 15_000 });
     await fixture.page.locator(".agreements input[type=checkbox]").waitFor({ state: "visible", timeout: 15_000 });
@@ -82,7 +97,8 @@ run("one-click membership purchase in a rendered browser", () => {
     await expect.poll(() => fixture.page.getByRole("radio", { name: new RegExp(tier) }).isChecked(), { timeout: 10_000 }).toBe(true);
   }
   function call(request: WalletRequest) {
-    if (request.data?.startsWith(APPROVE)) return { name: "approve", args: decodeFunctionData({ abi: erc20Abi, data: request.data as Hex }).args };
+    if (request.data?.startsWith(APPROVE))
+      return { name: "approve", args: decodeFunctionData({ abi: erc20Abi, data: request.data as Hex }).args };
     return { name: "buyPack", args: decodeFunctionData({ abi: raffleAbi, data: request.data as Hex }).args };
   }
   async function buyAgain() {
@@ -91,9 +107,17 @@ run("one-click membership purchase in a rendered browser", () => {
     await again.click();
     await expect.poll(() => youreIn().count(), { timeout: 10_000 }).toBe(0);
   }
-  const journalKey = (account: Address) => `labx:pending:v1:${chain.manifest.chainId}:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${account.toLowerCase()}`;
-  const clearedKey = (account: Address) => `labx:pending-cleared:v1:${chain.manifest.chainId}:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${account.toLowerCase()}`;
-  const allowance = (account: Address) => chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "allowance", args: [account, chain.raffle.address] });
+  const journalKey = (account: Address) =>
+    `labx:pending:v1:${chain.manifest.chainId}:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${account.toLowerCase()}`;
+  const clearedKey = (account: Address) =>
+    `labx:pending-cleared:v1:${chain.manifest.chainId}:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${account.toLowerCase()}`;
+  const allowance = (account: Address) =>
+    chain.client.readContract({
+      address: chain.usdc.address,
+      abi: erc20Abi,
+      functionName: "allowance",
+      args: [account, chain.raffle.address]
+    });
 
   it("buys every membership the raffle offers with one click: two wallet transactions without an allowance and no signatures", async () => {
     await fixture.page.setViewportSize({ width: 390, height: 844 });
@@ -108,7 +132,11 @@ run("one-click membership purchase in a rendered browser", () => {
       await choose(tier);
       const amount = total(PRICES[tier]);
       await buy(amount).waitFor({ state: "visible", timeout: 15_000 });
-      expect(await fixture.page.getByText(`Your wallet asks twice: first to approve exactly ${formatUsdcAmount(amount)} USDC, then to buy.`, { exact: true }).isVisible()).toBe(true);
+      expect(
+        await fixture.page
+          .getByText(`Your wallet asks twice: first to approve exactly ${formatUsdcAmount(amount)} USDC, then to buy.`, { exact: true })
+          .isVisible()
+      ).toBe(true);
       const before = (await wallet.requests()).length;
       await buy(amount).click();
       await youreIn().waitFor({ state: "visible", timeout: 30_000 });
@@ -119,7 +147,12 @@ run("one-click membership purchase in a rendered browser", () => {
         { name: "approve", args: [chain.raffle.address, amount] },
         { name: "buyPack", args: [id, packId, 1, PUBLISHED_TERMS_HASH] }
       ]);
-      expect(requests.every(request => request.from === chain.buyer.toLowerCase() && request.maxFeePerGas !== undefined && request.maxPriorityFeePerGas !== undefined)).toBe(true);
+      expect(
+        requests.every(
+          request =>
+            request.from === chain.buyer.toLowerCase() && request.maxFeePerGas !== undefined && request.maxPriorityFeePerGas !== undefined
+        )
+      ).toBe(true);
       expect(await wallet.reviews()).toBe(0);
       await buyAgain();
       expect(await agreement().isChecked()).toBe(true);
@@ -161,7 +194,9 @@ run("one-click membership purchase in a rendered browser", () => {
     const gold = total(PRICES.Gold);
     await wallet.reject(BUY_PACK);
     await buy(gold).click();
-    await fixture.page.getByText("Cancelled in your wallet. Nothing was sent.", { exact: true }).waitFor({ state: "visible", timeout: 30_000 });
+    await fixture.page
+      .getByText("Cancelled in your wallet. Nothing was sent.", { exact: true })
+      .waitFor({ state: "visible", timeout: 30_000 });
     expect((await wallet.requests()).map(call).map(item => item.name)).toEqual(["approve", "buyPack"]);
     expect(await allowance(chain.buyer)).toBe(gold);
 
@@ -188,13 +223,23 @@ run("one-click membership purchase in a rendered browser", () => {
 
   it("settles a pending record with nothing at its nonce from the chain, without a pasted hash", async () => {
     const intentHash = keccak256(toBytes("easy-buy-stuck"));
-    const write = (record: { id: string; nonce: number; startedBlock: bigint; hash?: Hex }) => fixture.page.evaluate(({ key, value }) => localStorage.setItem(key, value),
-      { key: journalKey(chain.buyer), value: JSON.stringify({ id: record.id, intentHash, nonce: record.nonce, startedBlock: record.startedBlock.toString(), hash: record.hash ?? null }) });
+    const write = (record: { id: string; nonce: number; startedBlock: bigint; hash?: Hex }) =>
+      fixture.page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+        key: journalKey(chain.buyer),
+        value: JSON.stringify({
+          id: record.id,
+          intentHash,
+          nonce: record.nonce,
+          startedBlock: record.startedBlock.toString(),
+          hash: record.hash ?? null
+        })
+      });
     const saved = () => fixture.page.evaluate((key: string) => localStorage.getItem(key), journalKey(chain.buyer));
     const hashField = fixture.page.getByLabel("Transaction hash");
     const unsentPanel = fixture.page.getByText("Your wallet didn’t send your last transaction.", { exact: true });
     const waitingLine = fixture.page.getByText("Waiting for your last transaction to confirm…", { exact: true });
-    const visible = (locator: ReturnType<typeof fixture.page.getByText>) => locator.evaluateAll(nodes => nodes.filter(node => (node as HTMLElement).checkVisibility()).length);
+    const visible = (locator: ReturnType<typeof fixture.page.getByText>) =>
+      locator.evaluateAll(nodes => nodes.filter(node => (node as HTMLElement).checkVisibility()).length);
     // This test sets up its own chain state: a spent buyer nonce, and enough blocks for the 25-block rule.
     await chain.rpc("eth_sendTransaction", [{ from: chain.buyer, to: chain.buyer, value: "0x0", gas: "0x5208" }]);
     await chain.rpc("anvil_mine", ["0x20"]);
@@ -209,9 +254,14 @@ run("one-click membership purchase in a rendered browser", () => {
     expect(await hashField.count()).toBe(0);
     // The reject-it-first line sits next to Continue, not behind Details.
     expect(await fixture.page.locator(".resume-transaction summary", { hasText: /^Details$/ }).count()).toBe(0);
-    expect(await fixture.page.getByText("If your wallet still shows a request from LABx, reject it first.", { exact: true }).first().isVisible()).toBe(true);
+    expect(
+      await fixture.page.getByText("If your wallet still shows a request from LABx, reject it first.", { exact: true }).first().isVisible()
+    ).toBe(true);
     await agreement().check();
-    await fixture.page.locator(".checkout-bar").getByText("Your wallet didn’t send your last transaction.", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+    await fixture.page
+      .locator(".checkout-bar")
+      .getByText("Your wallet didn’t send your last transaction.", { exact: true })
+      .waitFor({ state: "visible", timeout: 10_000 });
     await expect.poll(() => visible(unsentPanel), { timeout: 10_000 }).toBe(1);
     expect(await fixture.page.getByRole("button", { name: "Continue", exact: true }).count()).toBe(1);
     await fixture.page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -234,7 +284,7 @@ run("one-click membership purchase in a rendered browser", () => {
 
     // A gap below its nonce, as when an earlier send dropped and this one may wait in the node's queue: it keeps waiting,
     // with no Continue, even 25 blocks after it started.
-    await write({ id: "gap", nonce: nonce + 1, startedBlock: await chain.client.getBlockNumber() - 25n });
+    await write({ id: "gap", nonce: nonce + 1, startedBlock: (await chain.client.getBlockNumber()) - 25n });
     await fixture.page.reload({ waitUntil: "domcontentloaded" });
     await waitingLine.waitFor({ state: "visible", timeout: 20_000 });
     await fixture.page.waitForTimeout(2 * PENDING_SEND_POLL_MS + 1_000);
@@ -263,13 +313,18 @@ run("one-click membership purchase in a rendered browser", () => {
     // Something is pending at its nonce: the page says so on load, before the box is ticked, then clears once it is mined.
     await chain.rpc("evm_setAutomine", [false]);
     try {
-      await chain.rpc("eth_sendTransaction", [{ from: chain.buyer, to: chain.buyer, value: "0x0", nonce: `0x${nonce.toString(16)}`, gas: "0x5208" }]);
+      await chain.rpc("eth_sendTransaction", [
+        { from: chain.buyer, to: chain.buyer, value: "0x0", nonce: `0x${nonce.toString(16)}`, gas: "0x5208" }
+      ]);
       await write({ id: "waiting", nonce, startedBlock: await chain.client.getBlockNumber() });
       await fixture.page.reload({ waitUntil: "domcontentloaded" });
       await waitingLine.waitFor({ state: "visible", timeout: 20_000 });
       expect(await agreement().isChecked()).toBe(false);
       await agreement().check();
-      await fixture.page.locator(".checkout-bar").getByText("Waiting for your last transaction to confirm…", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+      await fixture.page
+        .locator(".checkout-bar")
+        .getByText("Waiting for your last transaction to confirm…", { exact: true })
+        .waitFor({ state: "visible", timeout: 10_000 });
       await expect.poll(() => visible(waitingLine), { timeout: 10_000 }).toBe(1);
       expect(await saved()).not.toBeNull();
       await chain.mine();
@@ -298,7 +353,9 @@ run("one-click membership purchase in a rendered browser", () => {
       const wallet = await watchWallet(fixture.page);
       await agreement().check();
       await buy(total(PRICES.Entry)).click();
-      await fixture.page.getByText(/^Your wallet needs about \d+(\.\d+)? ETH for the network fee\.$/).waitFor({ state: "visible", timeout: 20_000 });
+      await fixture.page
+        .getByText(/^Your wallet needs about \d+(\.\d+)? ETH for the network fee\.$/)
+        .waitFor({ state: "visible", timeout: 20_000 });
       expect(await fixture.page.getByText("Action unavailable", { exact: true }).count()).toBe(0);
       expect(await wallet.requests()).toEqual([]);
       expect(await fixture.page.evaluate((key: string) => localStorage.getItem(key), journalKey(chain.stranger))).toBeNull();
@@ -338,7 +395,8 @@ run("one-click membership purchase in a rendered browser", () => {
     const wallet = await watchWallet(fixture.page);
     await agreement().check();
     await choose("Gold");
-    const gold = total(PRICES.Gold), entry = total(PRICES.Entry);
+    const gold = total(PRICES.Gold),
+      entry = total(PRICES.Entry);
     expect(await allowance(chain.buyer)).toBe(0n);
     fixture.setMineConfirmation(false);
     await chain.rpc("evm_setAutomine", [false]);
@@ -378,7 +436,9 @@ run("one-click membership purchase in a rendered browser", () => {
     await buy(entry).click();
     const unsent = fixture.page.getByText("Your wallet didn’t send your last transaction.", { exact: true });
     await unsent.first().waitFor({ state: "visible", timeout: 20_000 });
-    await expect.poll(() => unsent.evaluateAll(nodes => nodes.filter(node => (node as HTMLElement).checkVisibility()).length), { timeout: 10_000 }).toBe(1);
+    await expect
+      .poll(() => unsent.evaluateAll(nodes => nodes.filter(node => (node as HTMLElement).checkVisibility()).length), { timeout: 10_000 })
+      .toBe(1);
     expect(await fixture.page.getByRole("button", { name: "Continue", exact: true }).count()).toBe(1);
     expect(await fixture.page.getByText(/reconcile|uncertain|needs attention/i).count()).toBe(0);
     expect(await fixture.page.getByText(/Your wallet asks twice/).count()).toBe(0);
@@ -406,7 +466,9 @@ run("one-click membership purchase in a rendered browser", () => {
     // The wallet still showed that approval, and the person approves it after all: it lands at the cleared nonce.
     await chain.write(chain.usdc, "approve", [chain.raffle.address, entry], chain.buyer);
     await buy(entry).click();
-    const earlier = fixture.page.locator(".resume-transaction").getByText("Your wallet sent an earlier LABx request. Check the page before trying again.", { exact: true });
+    const earlier = fixture.page
+      .locator(".resume-transaction")
+      .getByText("Your wallet sent an earlier LABx request. Check the page before trying again.", { exact: true });
     await earlier.waitFor({ state: "visible", timeout: 20_000 });
     expect((await wallet.requests()).map(call).map(item => item.name)).toEqual(["approve"]);
     // The page read the chain again and found the approval, so the next click sends only the purchase. The line stays.
@@ -465,9 +527,24 @@ run("one-click membership purchase in a rendered browser", () => {
     await fixture.page.route(`${chain.url}/`, async route => {
       const body: unknown = route.request().postDataJSON();
       const check = (Array.isArray(body) ? body : [body]).some(request => {
-        if (!request || typeof request !== "object" || !("method" in request) || request.method !== "eth_call" || !("params" in request) || !Array.isArray(request.params)) return false;
+        if (
+          !request ||
+          typeof request !== "object" ||
+          !("method" in request) ||
+          request.method !== "eth_call" ||
+          !("params" in request) ||
+          !Array.isArray(request.params)
+        )
+          return false;
         const [call, block] = request.params as unknown[];
-        return !!call && typeof call === "object" && "data" in call && call.data === PENDING_OWNER && typeof block === "string" && BigInt(block) > approvalBlock;
+        return (
+          !!call &&
+          typeof call === "object" &&
+          "data" in call &&
+          call.data === PENDING_OWNER &&
+          typeof block === "string" &&
+          BigInt(block) > approvalBlock
+        );
       });
       if (check && held++ === 0) await new Promise(resolve => setTimeout(resolve, 4_000));
       await route.continue();

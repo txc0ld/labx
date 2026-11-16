@@ -58,34 +58,57 @@ run("rendered creation replacement lineage on isolated Anvil", () => {
     await chain.rpc("evm_setAutomine", [false]);
     await tabA.getByRole("button", { name: "Create", exact: true }).click();
 
-    const readJournal = () => tabA.evaluate(account => {
-      const key = Object.keys(localStorage).find(candidate => candidate.startsWith("labx:pending:v1:") && candidate.includes(account.toLowerCase()));
-      return key ? localStorage.getItem(key) : null;
-    }, chain.seller);
+    const readJournal = () =>
+      tabA.evaluate(account => {
+        const key = Object.keys(localStorage).find(
+          candidate => candidate.startsWith("labx:pending:v1:") && candidate.includes(account.toLowerCase())
+        );
+        return key ? localStorage.getItem(key) : null;
+      }, chain.seller);
     // The journal is written before the wallet request with hash null, then again with the hash, so wait for the hash.
     await expect.poll(readJournal, { timeout: 15_000 }).toMatch(/"hash":"0x[0-9a-fA-F]{64}"/);
     const journal = await readJournal();
     if (journal === null) throw new Error("Pending Create journal missing.");
     const parsed: unknown = JSON.parse(journal);
-    if (!parsed || typeof parsed !== "object" || !("hash" in parsed) || typeof parsed.hash !== "string") throw new Error("Submitted Create hash missing.");
+    if (!parsed || typeof parsed !== "object" || !("hash" in parsed) || typeof parsed.hash !== "string")
+      throw new Error("Submitted Create hash missing.");
     const h1 = hash(parsed.hash);
 
     const original = await chain.client.getTransaction({ hash: h1 });
-    const h2 = hash(await chain.rpc("eth_sendTransaction", [{ from: chain.seller, to: chain.seller, nonce: `0x${original.nonce.toString(16)}`, gasPrice: "0xb2d05e00", gas: "0x989680", value: "0x0", data: "0x" }]));
+    const h2 = hash(
+      await chain.rpc("eth_sendTransaction", [
+        {
+          from: chain.seller,
+          to: chain.seller,
+          nonce: `0x${original.nonce.toString(16)}`,
+          gasPrice: "0xb2d05e00",
+          gas: "0x989680",
+          value: "0x0",
+          data: "0x"
+        }
+      ])
+    );
     await chain.mine();
     await chain.mine();
     await tabA.clock.fastForward(121_000);
     // A confirmation poll still waiting on the node when the clock jumps schedules its next timer afterwards, so keep
     // advancing in small steps until the page reports the replacement (this wait failed intermittently in CI).
     const stopped = tabA.getByRole("alert").filter({ hasText: /Creation stopped|canonical confirmation|replaced/ });
-    await expect.poll(async () => {
-      if (await stopped.isVisible()) return true;
-      await tabA.clock.fastForward(5_000);
-      return stopped.isVisible();
-    }, { timeout: 30_000, interval: 500 }).toBe(true);
+    await expect
+      .poll(
+        async () => {
+          if (await stopped.isVisible()) return true;
+          await tabA.clock.fastForward(5_000);
+          return stopped.isVisible();
+        },
+        { timeout: 30_000, interval: 500 }
+      )
+      .toBe(true);
 
     const createRecord = await tabA.evaluate(account => {
-      const key = Object.keys(localStorage).find(candidate => candidate.startsWith("labx:create:v1:") && candidate.endsWith(account.toLowerCase()));
+      const key = Object.keys(localStorage).find(
+        candidate => candidate.startsWith("labx:create:v1:") && candidate.endsWith(account.toLowerCase())
+      );
       return key ? localStorage.getItem(key) : null;
     }, chain.seller);
     expect(createRecord).not.toBeNull();
@@ -104,7 +127,10 @@ run("rendered creation replacement lineage on isolated Anvil", () => {
       const scope = window as unknown as Scope;
       const originalRequest = scope.ethereum.request.bind(scope.ethereum);
       scope.__lineageReloadSends = 0;
-      scope.ethereum.request = input => { if (input.method === "eth_sendTransaction") scope.__lineageReloadSends += 1; return originalRequest(input); };
+      scope.ethereum.request = input => {
+        if (input.method === "eth_sendTransaction") scope.__lineageReloadSends += 1;
+        return originalRequest(input);
+      };
     });
     await tabA.waitForTimeout(750);
     expect(await tabA.evaluate(() => (window as unknown as Window & { __lineageReloadSends: number }).__lineageReloadSends)).toBe(0);
