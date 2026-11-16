@@ -57,8 +57,9 @@ export function historyClient(historyRpc: string) {
 /** A check serverWorkflow runs with the configured context and the node's signature check, before the deployment attestation's reads. */
 export type WorkflowPrecheck = (configured: { context: WorkflowContext; verify: SignatureVerifier }) => Promise<void>;
 /**
- * A signed route passes a precheck that throws for a request no wallet signed, so such a request costs at most the node's
- * signature check. The route's signed step still checks the signature against the attested deployment.
+ * A signed route passes a precheck that throws for a signature it can refuse without the node, such as an expired one, so
+ * such a request costs no read. Any other signature is left to the route's signed step, which checks it against the
+ * attested deployment.
  */
 export async function serverWorkflow(precheck?: WorkflowPrecheck) {
   const chainId = configuredChainId();
