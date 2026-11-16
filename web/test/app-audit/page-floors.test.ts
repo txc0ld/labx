@@ -7,6 +7,8 @@
  * FU-4: the raffle page's recovery confirms a send saved before a reload and re-reads the page without that send's block.
  * FU-11: the studio scans the seller's raffles from latest right after Create, and the owner review page, mounted again
  * after its approval was confirmed, started with no minimum block and offered Approve again.
+ * FU2-2: a List the raffle page confirmed raised only that page's own minimum; the page mounted again and the studio
+ * started with none.
  *
  * The pages render in a React root over the fake DOM with the real raffle service, wallet session and outcome owner. The
  * RPC, the wallet and the clock are fakes. Create's sends are faked at the service's prepare, submit and confirm, as in
@@ -344,6 +346,59 @@ describe("FU-4 the raffle page's refresh after the recovery panel confirms a sen
     expect(page.text()).toContain("Raffle #1 · openWithPolicyConfirmed in block 105.");
     expect(page.text()).not.toContain("List your raffle");
     expect(page.text()).toContain("State block106");
+  });
+});
+
+describe("FU2-2 the pages that mount after a List the raffle page confirmed", () => {
+  it("control: with nothing confirmed in this page session, as after a full reload, the seller's page and the studio show the draft before its List", async () => {
+    vi.useFakeTimers();
+    const c = chain("0x6666666666666666666666666666666666666607", 106n, { created: 100n, nftApproved: 101n, locked: 102n, reviewed: 103n, opened: 105n });
+    const wallet = await connectWallet();
+    // For the next second, "latest" comes from a node at block 104, before the List.
+    c.state.lag = { block: 104n, until: Date.now() + 1_000 };
+    const page = await sellerPage(c, wallet);
+    expect(page.text()).toContain("List your raffle");
+    expect(page.text()).toContain("State block104");
+    c.state.lag = { block: 104n, until: Date.now() + 1_000 };
+    const dashboard = await studio(c, wallet);
+    expect(dashboard.text()).toContain("Approved by LABx");
+  });
+
+  /**
+   * As in FU-4: LABx approved the draft at 103, the seller's List was mined at 105, two blocks deep at head 106, and the
+   * seller reloaded while it was confirming. The seller's page confirms it through its recovery while "latest" comes from a
+   * node at block 104, before the List. Afterwards "latest" comes from that node for another second.
+   */
+  async function afterConfirmedList(contract: Address) {
+    const c = chain(contract, 106n, { created: 100n, nftApproved: 101n, locked: 102n, reviewed: 103n, opened: 105n });
+    const list = keccak256(toBytes("list raffle 1"));
+    c.state.mined.set(list, { to: c.manifest.address, input: encodeFunctionData({ abi: raffleAbi, functionName: "openWithPolicy", args: [ID, POLICY_HASH] }), nonce: 3, block: 105n });
+    const saved = { [`labx:outcome:v1:31337:${c.manifest.address.toLowerCase()}:${c.manifest.runtimeCodeHash}:${SELLER.toLowerCase()}:${list}`]: list };
+    const wallet = await connectWallet();
+    c.state.lag = { block: 104n, until: Date.now() + 1_000 };
+    const page = await sellerPage(c, wallet, saved, text => text.includes("Transaction confirmed"));
+    expect(page.text()).toContain("State block106");
+    c.state.lag = { block: 104n, until: Date.now() + 1_000 };
+    return { c, wallet, page };
+  }
+
+  it("does not offer List again on the seller's page mounted again", async () => {
+    vi.useFakeTimers();
+    const { page } = await afterConfirmedList("0x6666666666666666666666666666666666666608");
+    // The seller goes back to the studio and opens the raffle again.
+    await page.remount();
+    await page.settle(() => !page.text().includes("Loading raffle") && !page.text().includes("Updating"));
+    expect(page.text()).not.toContain("List your raffle");
+    expect(page.text()).toContain("State block106");
+  });
+
+  it("lists the raffle as live in the studio", async () => {
+    vi.useFakeTimers();
+    const { c, wallet } = await afterConfirmedList("0x6666666666666666666666666666666666666609");
+    // The seller goes back to the studio.
+    const dashboard = await studio(c, wallet);
+    expect(dashboard.text()).not.toContain("Approved by LABx");
+    expect(dashboard.text()).toContain("Your raffle is live");
   });
 });
 

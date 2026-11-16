@@ -16,7 +16,7 @@ import { isWalletRequestRejected } from "@/lib/chain/wallet-errors";
 import { drawRunnerEnabled } from "@/lib/draw-runner/enabled";
 import { sameAddress } from "@/lib/chain/validation";
 import type { ReserveRecord } from "@/lib/reserve";
-import { confirmedBlockOf } from "@/lib/chain/confirmed-blocks";
+import { confirmedBlockOf, noteConfirmedBlock } from "@/lib/chain/confirmed-blocks";
 import { CompleteCreate } from "./CompleteCreate";
 import { SellerDraftForm, type FormDraft, type SaveCommitment } from "./SellerDraftForm";
 import { TransactionFlow } from "./TransactionFlow";
@@ -154,6 +154,8 @@ export function RaffleWorkspace({ browser, id, termsHash, availableActions, save
   const revealedAt = useRevealTime(browser.kind === "configured" ? browser.service : null, scopedState.kind === "ready" ? scopedState.snapshot : null, mode === "seller" && drawRunnerEnabled());
 
   async function refresh(minBlock?: bigint) {
+    // A confirmed block passed here also becomes the minimum of the studio scan and of a later raffle page.
+    if (minBlock !== undefined && browser.kind === "configured") noteConfirmedBlock(browser.service.manifest, id, minBlock);
     const observedScope = workspaceScope(browser, id);
     if (!sameWorkspace(observedScope, currentScope.current)) return;
     if (minBlock !== undefined && minBlock > confirmedBlock.current) confirmedBlock.current = minBlock;
