@@ -4,8 +4,8 @@ out
 dist
 coverage
 .vercel
-.env
-.env.local
+.env*
+!.env.example
 web/data/store.json
 web/data/store.json.*.tmp
 contracts/out
@@ -14,3 +14,7 @@ contracts/broadcast
 *.log
 .DS_Store
 *.tsbuildinfo
+.next-*/
+/artifacts/
+.claude/worktrees/
+.claude/settings.local.json
