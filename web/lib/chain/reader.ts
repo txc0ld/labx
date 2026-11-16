@@ -151,6 +151,8 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
       draft ? client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "getApproved", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(zeroAddress)) : zeroAddress,
       draft ? client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "isApprovedForAll", args: [account, manifest.address], blockNumber: at }).catch(collectionDefault(false)) : false
     ]);
+    // A passed snapshot's block was checked when the snapshot was read; this check rejects it if it was replaced since.
+    if (snapshot === known) await checkedBlock(snapshot.block);
     return { account, snapshot, principal, fee, usdcBalance, usdcAllowance, nftOwner, nftApproved: sameAddress(approved, manifest.address) || operatorApproved };
   }
   async function listLots({ id, cursor = 0n, limit = 50, block }: { id: bigint; cursor?: bigint; limit?: number; block?: BlockRef }) {

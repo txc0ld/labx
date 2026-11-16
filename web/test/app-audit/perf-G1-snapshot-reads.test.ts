@@ -327,7 +327,7 @@ async function rafflePage(service: RaffleService, id: bigint, account?: Address)
     service.readArtwork({ id, block: snapshot.block }),
     phase === 0 || phase === 1 ? service.assertActionTrust({ kind: phase === 0 ? "opening" : "membership", id, block: snapshot.block }) : null,
     salesOpen ? service.quoteMembership({ id, packId, quantity: 1 }) : null,
-    account ? service.readAccount({ id, account, block: snapshot.block }) : null
+    account ? service.readAccount({ id, account, block: snapshot.block, snapshot }) : null
   ]);
   return snapshot;
 }
@@ -564,7 +564,7 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
         const openId = BigInt(layout.openIds[0]);
         poll.appliedTickEndedConnected = strip(await lab.measure(tickSetup, async current => {
           const snapshot = await pollTick(current, endedId);
-          await Promise.all([current.readArtwork({ id: endedId, block: snapshot.block }), current.readAccount({ id: endedId, account: chain.buyer, block: snapshot.block })]);
+          await Promise.all([current.readArtwork({ id: endedId, block: snapshot.block }), current.readAccount({ id: endedId, account: chain.buyer, block: snapshot.block, snapshot })]);
         }, { latency: true }));
         poll.appliedTickOpenConnected = strip(await lab.measure(tickSetup, async current => {
           const snapshot = await pollTick(current, openId);
@@ -572,7 +572,7 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
             current.readArtwork({ id: openId, block: snapshot.block }),
             current.assertActionTrust({ kind: "membership", id: openId, block: snapshot.block }),
             current.quoteMembership({ id: openId, packId: 0, quantity: 1 }),
-            current.readAccount({ id: openId, account: chain.buyer, block: snapshot.block })
+            current.readAccount({ id: openId, account: chain.buyer, block: snapshot.block, snapshot })
           ]);
         }, { latency: true }));
         out.poll = poll;

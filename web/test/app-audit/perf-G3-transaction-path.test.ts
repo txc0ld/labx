@@ -260,7 +260,7 @@ function refresh(service: RaffleService, id: bigint, minBlock: bigint) {
 async function readsAfterSnapshot(service: RaffleService, id: bigint, snapshot: RaffleSnapshot) {
   const artwork = perf.tagged("artwork", () => service.readArtwork({ id, block: snapshot.block }));
   const [state, quote] = await Promise.all([
-    perf.tagged("account", () => service.readAccount({ id, account: chain.buyer, block: snapshot.block })),
+    perf.tagged("account", () => service.readAccount({ id, account: chain.buyer, block: snapshot.block, snapshot })),
     perf.tagged("quote", () => readFromBlock(() => service.quoteMembership({ id, packId: PACK, quantity: QTY }), snapshot.block.number)),
     perf.tagged("trust", () => service.assertActionTrust({ kind: "membership", id, block: snapshot.block }))
   ]);

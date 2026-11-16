@@ -261,7 +261,7 @@ export function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availab
       return;
     }
     setAccountState("loading");
-    void browser.service.readAccount({ id: snapshot.id, account: walletSnapshot.account, block: snapshot.block }).then((next) => {
+    void browser.service.readAccount({ id: snapshot.id, account: walletSnapshot.account, block: snapshot.block, snapshot }).then((next) => {
       if (version === accountRequest.current) { setAccount(next); setAccountState("ready"); }
     }).catch((error: unknown) => {
       if (version === accountRequest.current) {
