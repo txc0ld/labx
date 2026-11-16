@@ -279,20 +279,6 @@ label:has(input[type="checkbox"]) {
   margin: 0;
 }
 
-.bench {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(11rem, 0.85fr) minmax(16rem, 1.35fr) minmax(11rem, 0.85fr);
-  grid-template-areas:
-    "hero hero hero"
-    "side-l capsule side-r"
-    "pieces pieces pieces";
-  gap: 1.4rem 1.6rem;
-  align-items: center;
-  margin-block-start: 0.4rem;
-  padding-block: 0.35rem 0.8rem;
-}
-
 .terminal h2 { color: var(--on-dark); }
 .price { font-weight: 700; }
 
@@ -405,15 +391,7 @@ dialog::backdrop { background: rgba(20, 12, 46, 0.46); }
 dialog .pearl { padding: 1rem; width: min(440px, 92vw); }
 
 @media (max-width: 900px) {
-  .piece-layout, .split, .bench { grid-template-columns: 1fr; }
-  .bench {
-    grid-template-areas:
-      "hero"
-      "capsule"
-      "side-l"
-      "side-r"
-      "pieces";
-  }
+  .piece-layout, .split { grid-template-columns: 1fr; }
   .notice { align-items: flex-start; }
 }
 @media (max-width: 640px) {
