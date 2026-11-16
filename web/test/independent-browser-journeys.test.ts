@@ -35,18 +35,17 @@ run("independent rendered wallet journeys on isolated Anvil", () => {
     chain?.close();
   });
 
-  function short(account: string) {
-    return `${account.slice(0, 6)}…${account.slice(-4)}`;
-  }
-
   async function ensureConnected(account: string) {
     const connect = fixture.page.getByRole("button", { name: "Connect wallet", exact: true });
+    // The wallet's own account list says the page is connected. The connected-identity line shows only while seller
+    // controls load, which can now finish before the first poll.
     await expect.poll(async () => {
-      if (await connect.isVisible().catch(() => false)) await connect.click();
-      return (await fixture.page.locator(".wallet-identity").allInnerTexts()).join(" ");
+      if (await connect.isVisible().catch(() => false)) { await connect.click(); return "clicked"; }
+      const accounts = await fixture.page.evaluate(async () => (window as unknown as Window & { ethereum: { request(input: { method: string }): Promise<unknown> } }).ethereum.request({ method: "eth_accounts" }));
+      return (accounts as string[]).map(item => item.toLowerCase()).join(" ");
     }, {
       timeout: 10_000
-    }).toContain(short(account));
+    }).toBe(account.toLowerCase());
   }
 
   async function switchAccount(account: typeof chain.seller) {
