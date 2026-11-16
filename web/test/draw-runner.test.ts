@@ -749,7 +749,8 @@ describe("draw runner cron handler", () => {
     const memory = new MemoryStore();
     const store: Store = {
       get: key => memory.get(key), set: (key, value) => memory.set(key, value),
-      setIfAbsent: entries => new Promise(done => setTimeout(() => done(memory.setIfAbsent(entries)), 12_000))
+      // The lease write is slow. The send record's writes are not.
+      setIfAbsent: entries => Object.keys(entries).some(key => key.startsWith("draw-runner:lease:")) ? new Promise(done => setTimeout(() => done(memory.setIfAbsent(entries)), 12_000)) : memory.setIfAbsent(entries)
     };
     const raffles = Object.fromEntries(Array.from({ length: 200 }, (_, index) => [String(index + 1), drawn()]));
     const { chain, sent } = fakeChain(raffles, { scanRead: (_, raffle) => new Promise(done => setTimeout(() => done(raffle), 2_000)) });
@@ -1263,7 +1264,7 @@ describe("draw runner lease", () => {
   it("writes one lease row per scheduled run across a day", async () => {
     const keys = new Set<string>();
     const memory = new MemoryStore();
-    const store: Store = { get: key => memory.get(key), set: (key, value) => memory.set(key, value), async setIfAbsent(entries) { Object.keys(entries).forEach(key => keys.add(key)); return memory.setIfAbsent(entries); } };
+    const store: Store = { get: key => memory.get(key), set: (key, value) => memory.set(key, value), async setIfAbsent(entries) { Object.keys(entries).filter(key => key.startsWith("draw-runner:lease:")).forEach(key => keys.add(key)); return memory.setIfAbsent(entries); } };
     const runs = 288;
     for (let index = 0; index < runs; index++) {
       const { body } = await call(fakeChain({ 1: drawn() }).chain, store, () => edge + index * BUCKET + (index % 7) * 1_000);
@@ -1468,13 +1469,25 @@ describe("draw runner stuck transaction replacement", () => {
     const run = async (at: number) => (await call(chain, store, () => at)).body;
     return { state, sends, run };
   }
-  const record = async (store: Store) => JSON.parse((await store.get("draw-runner:last-send"))!);
+  /** Slot `slot`, from 1, of the record that `address` keeps for `nonce`. */
+  const slotKey = (address: Address, nonce: number, slot: number) => `draw-runner:send:${address.toLowerCase()}:${nonce}:${slot}`;
+  /** Every key of the runner's send record: the earlier runner's record of its last send, and the slots. */
+  const isRecordKey = (key: string) => key === "draw-runner:last-send" || key.startsWith("draw-runner:send:");
+  /** What the runner's own slots record for `nonce`, in slot order up to the first empty slot. */
+  async function recorded(store: Store, nonce: number) {
+    const sends: unknown[] = [];
+    for (let slot = 1; ; slot++) {
+      const value = await store.get(slotKey(runner, nonce, slot));
+      if (value === null) return sends;
+      sends.push(JSON.parse(value));
+    }
+  }
 
   it("replaces its own stuck transaction at the same nonce with bumped fees once suggested fees rise", async () => {
     const store = new MemoryStore();
     const { state, sends, run } = stuckChain(store);
     expect(await run(START)).toMatchObject({ ok: false, status: "pending-transaction", sends: 1 });
-    expect(await record(store)).toEqual({ runner, nonce: 0, sends: [{ hash: pad(toHex(1), { size: 32 }), maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() }] });
+    expect(await recorded(store, 0)).toEqual([{ hash: pad(toHex(1), { size: 32 }), maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() }]);
 
     state.quote = fees("20");
     state.mine = true;
@@ -1488,20 +1501,23 @@ describe("draw runner stuck transaction replacement", () => {
       `requestRandomness:2:${parseGwei("20")}:${parseGwei("1")}`
     ]);
     expect(outcomes(body)).toEqual(["1:close:succeeded:null", "1:snapshot:succeeded:null", "1:requestRandomness:succeeded:null"]);
-    expect(await record(store)).toMatchObject({ nonce: 2, sends: [{ maxFeePerGas: parseGwei("20").toString() }] });
+    expect(await recorded(store, 2)).toMatchObject([{ maxFeePerGas: parseGwei("20").toString() }]);
   });
 
   it("keeps waiting while suggested fees have not risen or the pending transaction is not the one it recorded", async () => {
-    const store = new MemoryStore();
+    let memory = new MemoryStore();
+    const store: Store = { get: key => memory.get(key), set: (key, value) => memory.set(key, value), setIfAbsent: entries => memory.setIfAbsent(entries) };
     const { state, sends, run } = stuckChain(store);
     await run(START);
     expect(await run(LATER)).toMatchObject({ ok: false, status: "pending-transaction", sends: 0 });
-    const recorded = await record(store);
-    await store.set("draw-runner:last-send", JSON.stringify({ ...recorded, nonce: 1 }));
+    const close = (await memory.get(slotKey(runner, 0, 1)))!;
     state.quote = fees("20");
-    expect(await run(LAST)).toMatchObject({ ok: false, status: "pending-transaction", sends: 0 });
-    await store.set("draw-runner:last-send", JSON.stringify({ ...recorded, runner: owner }));
-    expect(await run(LAST + LEASE_BUCKET_MS)).toMatchObject({ ok: false, status: "pending-transaction", sends: 0 });
+    // The close recorded for another nonce, then for another runner, in a store that records nothing else.
+    for (const [key, at] of [[slotKey(runner, 1, 1), LAST], [slotKey(owner, 0, 1), LAST + LEASE_BUCKET_MS]] as const) {
+      memory = new MemoryStore();
+      await memory.set(key, close);
+      expect(await run(at)).toMatchObject({ ok: false, status: "pending-transaction", sends: 0 });
+    }
     expect(sends).toHaveLength(1);
   });
 
@@ -1519,7 +1535,7 @@ describe("draw runner stuck transaction replacement", () => {
     const memory = new MemoryStore();
     let failing = false;
     const store: Store = {
-      async get(key) { if (failing && key === "draw-runner:last-send") throw new Error("store unavailable"); return memory.get(key); },
+      async get(key) { if (failing && isRecordKey(key)) throw new Error("store unavailable"); return memory.get(key); },
       set: (key, value) => memory.set(key, value),
       setIfAbsent: entries => memory.setIfAbsent(entries)
     };
@@ -1535,12 +1551,12 @@ describe("draw runner stuck transaction replacement", () => {
     const memory = new MemoryStore();
     const store: Store = {
       get: key => memory.get(key),
-      async set(key, value) { if (key === "draw-runner:last-send") throw new Error("store unavailable"); return memory.set(key, value); },
-      setIfAbsent: entries => memory.setIfAbsent(entries)
+      async set(key, value) { if (isRecordKey(key)) throw new Error("store unavailable"); return memory.set(key, value); },
+      async setIfAbsent(entries) { if (Object.keys(entries).some(isRecordKey)) throw new Error("store unavailable"); return memory.setIfAbsent(entries); }
     };
     const { state, sends, run } = stuckChain(store);
     expect(await run(START)).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
-    expect(await memory.get("draw-runner:last-send")).toBeNull();
+    expect(await memory.get(slotKey(runner, 0, 1))).toBeNull();
     state.quote = fees("20");
     expect(await run(LATER)).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
     expect(sends).toHaveLength(0);
@@ -1555,7 +1571,7 @@ describe("draw runner stuck transaction replacement", () => {
     state.quote = fees("48");
     expect(await run(LATER)).toMatchObject({ ok: false, status: "fee-cap", sends: 0, nextCursor: "1" });
     expect(sends).toHaveLength(1);
-    expect(await record(store)).toMatchObject({ nonce: 0, sends: [{ maxFeePerGas: parseGwei("46").toString() }] });
+    expect(await recorded(store, 0)).toMatchObject([{ maxFeePerGas: parseGwei("46").toString() }]);
   });
 
   it("moves on from the next step when the stuck transaction is mined just before its replacement", async () => {
@@ -1593,10 +1609,10 @@ describe("draw runner stuck transaction replacement", () => {
     state.acceptNextSendSilently = true;
     expect(await run(LATER)).toMatchObject({ ok: false, status: "pending-transaction", sends: 1 });
     // The pool now holds the replacement, and the record lists it after the close it replaced.
-    expect(await record(store)).toEqual({ runner, nonce: 0, sends: [
+    expect(await recorded(store, 0)).toEqual([
       { hash: pad(toHex(1), { size: 32 }), maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() },
       { hash: pad(toHex(2), { size: 32 }), maxFeePerGas: parseGwei("20").toString(), maxPriorityFeePerGas: parseGwei("1.1").toString() }
-    ] });
+    ]);
 
     state.quote = fees("25");
     state.mine = true;
@@ -1627,6 +1643,6 @@ describe("draw runner stuck transaction replacement", () => {
     expect(await run(LATER)).toMatchObject({ ok: true, status: "busy", sends: 0, items: [] });
     expect(state.nonceReads).toBe(reads);
     expect(sends).toHaveLength(1);
-    expect(await record(store)).toMatchObject({ nonce: 0, sends: [{ maxFeePerGas: parseGwei("2").toString() }] });
+    expect(await recorded(store, 0)).toMatchObject([{ maxFeePerGas: parseGwei("2").toString() }]);
   });
 });

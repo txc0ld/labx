@@ -38,12 +38,18 @@ const CURSOR_KEY = "draw-runner:cursor";
  * are always written together.
  */
 const LOW_WATER_KEY = "draw-runner:low-water";
-/** The nonce of the runner's last send, and the hash and fees of every transaction it signed at that nonce, oldest first. */
+/**
+ * The earlier runner's record of its last send, { runner, nonce, hash, maxFeePerGas, maxPriorityFeePerGas }. It is read
+ * as slot 0 of its nonce and never written.
+ */
 const LAST_SEND_KEY = "draw-runner:last-send";
 /**
- * Most sends the record keeps for one nonce. Past this the oldest is dropped, as a broadcast outage adds one send a run,
- * but never the send the run found held in the pool, which later runs must still know to replace it.
+ * Slot `slot` of the record for `nonce`: the hash and fees of one transaction the runner signed at that nonce, written
+ * once with setIfAbsent. Each send takes the first empty slot from 1, so a write that commits after its run stopped
+ * waiting for it can only fill an empty slot, never remove a recorded send.
  */
+const sendKey = (runner: Address, nonce: number, slot: number) => `draw-runner:send:${runner.toLowerCase()}:${nonce}:${slot}`;
+/** Most sends the runner records for one nonce. A run that would sign another sends nothing and stops with record-full. */
 const MAX_RECORDED_SENDS = 16;
 
 export type Quote = { gasLimit: bigint; maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
@@ -88,7 +94,7 @@ export type DrawChain = {
 export type RunOutcome = "succeeded" | "reverted" | "unknown" | "failed" | "skipped" | "low-funds" | "gas-cap";
 /** "Refused" marks a prepared call that the runner's own allowlist rejected. */
 export type RunItem = { id: string; action: RunnerAction["kind"]; hash: Hex | null; outcome: RunOutcome; error: ErrorCategory | "Refused" | null };
-export type RunStatus = "complete" | "busy" | "send-cap" | "deadline" | "low-funds" | "fee-cap" | "pending-transaction" | "send-failed" | "interrupted";
+export type RunStatus = "complete" | "busy" | "send-cap" | "deadline" | "low-funds" | "fee-cap" | "pending-transaction" | "record-full" | "send-failed" | "interrupted";
 export type RunReport = { ok: boolean; status: RunStatus; runner: Address; sends: number; items: RunItem[]; nextCursor: string | null };
 const HEALTHY: ReadonlySet<RunStatus> = new Set(["complete", "busy", "send-cap", "deadline"]);
 
@@ -114,26 +120,20 @@ const larger = (left: bigint, right: bigint) => left > right ? left : right;
 type RecordedSend = { hash: Hex; maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
 
 /**
- * Every transaction the record lists for this runner at `nonce`, oldest first. The single-send record written before the
- * list reads as a list of one. A record that is unreadable, malformed, too long, or for another runner or nonce lists none.
+ * The transaction a slot of the record lists for this runner at `nonce`, or null. Slot 0, the earlier runner's record,
+ * lists its send only when it names this runner and nonce. A value that is unreadable or malformed lists none.
  */
-function recordedSends(raw: string | null, runner: Address, nonce: number): RecordedSend[] {
-  let record: unknown;
-  try { record = raw === null ? null : JSON.parse(raw); } catch { return []; }
-  if (!record || typeof record !== "object" || !("runner" in record) || typeof record.runner !== "string" || !sameAddress(record.runner, runner) || !("nonce" in record) || record.nonce !== nonce) return [];
-  const list: unknown = "sends" in record ? record.sends : [record];
-  if (!Array.isArray(list) || list.length > MAX_RECORDED_SENDS) return [];
-  const sends: RecordedSend[] = [];
-  for (const send of list) {
-    if (
-      !send || typeof send !== "object"
-      || !("hash" in send) || typeof send.hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(send.hash)
-      || !("maxFeePerGas" in send) || typeof send.maxFeePerGas !== "string" || !/^\d{1,30}$/.test(send.maxFeePerGas)
-      || !("maxPriorityFeePerGas" in send) || typeof send.maxPriorityFeePerGas !== "string" || !/^\d{1,30}$/.test(send.maxPriorityFeePerGas)
-    ) return [];
-    sends.push({ hash: send.hash as Hex, maxFeePerGas: BigInt(send.maxFeePerGas), maxPriorityFeePerGas: BigInt(send.maxPriorityFeePerGas) });
-  }
-  return sends;
+function slotSend(raw: string | null, slot: number, runner: Address, nonce: number): RecordedSend | null {
+  let send: unknown;
+  try { send = raw === null ? null : JSON.parse(raw); } catch { return null; }
+  if (
+    !send || typeof send !== "object"
+    || slot === 0 && (!("runner" in send) || typeof send.runner !== "string" || !sameAddress(send.runner, runner) || !("nonce" in send) || send.nonce !== nonce)
+    || !("hash" in send) || typeof send.hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(send.hash)
+    || !("maxFeePerGas" in send) || typeof send.maxFeePerGas !== "string" || !/^\d{1,30}$/.test(send.maxFeePerGas)
+    || !("maxPriorityFeePerGas" in send) || typeof send.maxPriorityFeePerGas !== "string" || !/^\d{1,30}$/.test(send.maxPriorityFeePerGas)
+  ) return null;
+  return { hash: send.hash as Hex, maxFeePerGas: BigInt(send.maxFeePerGas), maxPriorityFeePerGas: BigInt(send.maxPriorityFeePerGas) };
 }
 
 /** The saved mark and its list. A malformed mark, or a list that is not ascending below the mark, starts the scan over from the first raffle. */
@@ -252,11 +252,13 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
         // The second read decides what is sent, so a transaction that reached the pool during the estimate is seen.
         const nonce = await bounded(chain.nonces());
         if (nonce.latest !== before.latest) { stop("pending-transaction", id); break raffles; }
-        // Every transaction the runner signed at this nonce stays its own until the nonce is used. Without the record, a send
-        // would overwrite it and drop the sends it lists, so a failed read sends nothing.
-        let sends: RecordedSend[];
+        // Every transaction the runner signed at this nonce stays its own until the nonce is used. The record lists them in
+        // slot 0 and in slots from 1 up to the first empty one, `free`, which a send takes. A failed read sends nothing.
+        let sends: RecordedSend[], free = 1;
         try {
-          sends = recordedSends(await bounded(store.get(LAST_SEND_KEY)), chain.runner, nonce.latest);
+          const raws = await bounded(Promise.all([store.get(LAST_SEND_KEY), store.get(sendKey(chain.runner, nonce.latest, 1))]));
+          while (raws[free] !== null && ++free <= MAX_RECORDED_SENDS) raws.push(await bounded(store.get(sendKey(chain.runner, nonce.latest, free))));
+          sends = raws.map((raw, slot) => slotSend(raw, slot, chain.runner, nonce.latest)).filter(send => send !== null);
         } catch (error) {
           record(action, null, "failed", errorCategory(error));
           stop("interrupted", id); break raffles;
@@ -277,14 +279,17 @@ export async function runDraw({ chain, store, now, deadline }: { chain: DrawChai
         if (deadline - now() < SEND_MIN_REMAINING_MS) { stop("deadline", id); break raffles; }
         const signed = await chain.sign(prepared, nonce.latest, quote);
         // The transaction is stored before it is broadcast, so a later run knows it as its own whatever becomes of the
-        // broadcast. One that cannot be stored is not broadcast.
-        const listed = [...sends.filter(send => send.hash !== signed.hash), { hash: signed.hash, maxFeePerGas: quote.maxFeePerGas, maxPriorityFeePerGas: quote.maxPriorityFeePerGas }];
-        while (listed.length > MAX_RECORDED_SENDS) listed.splice(listed.findIndex(send => send !== held), 1);
+        // broadcast. One that cannot be stored is not broadcast. A slot that another write filled since the read is read
+        // again and the next one tried. With every slot filled, a transaction the record does not list is not sent.
+        const value = JSON.stringify({ hash: signed.hash, maxFeePerGas: quote.maxFeePerGas.toString(), maxPriorityFeePerGas: quote.maxPriorityFeePerGas.toString() });
         try {
-          await bounded(store.set(LAST_SEND_KEY, JSON.stringify({
-            runner: chain.runner, nonce: nonce.latest,
-            sends: listed.map(send => ({ hash: send.hash, maxFeePerGas: send.maxFeePerGas.toString(), maxPriorityFeePerGas: send.maxPriorityFeePerGas.toString() }))
-          })));
+          for (let slot = free; !sends.some(send => send.hash === signed.hash); slot++) {
+            if (slot > MAX_RECORDED_SENDS) { stop("record-full", id); break raffles; }
+            const key = sendKey(chain.runner, nonce.latest, slot);
+            if (await bounded(store.setIfAbsent({ [key]: value }))) break;
+            const send = slotSend(await bounded(store.get(key)), slot, chain.runner, nonce.latest);
+            if (send) sends.push(send);
+          }
         } catch (error) {
           record(action, null, "failed", errorCategory(error));
           stop("interrupted", id); break raffles;
