@@ -16,7 +16,7 @@ import { isWalletRequestRejected } from "@/lib/chain/wallet-errors";
 import { drawRunnerEnabled } from "@/lib/draw-runner/enabled";
 import { sameAddress } from "@/lib/chain/validation";
 import type { ReserveRecord } from "@/lib/reserve";
-import { confirmedBlockOf } from "@/lib/chain/create-flow";
+import { confirmedBlockOf } from "@/lib/chain/confirmed-blocks";
 import { CompleteCreate } from "./CompleteCreate";
 import { SellerDraftForm, type FormDraft, type SaveCommitment } from "./SellerDraftForm";
 import { TransactionFlow } from "./TransactionFlow";

@@ -2,9 +2,10 @@ import { decodeFunctionData, encodeFunctionData, erc721Abi, type Hex } from "vie
 import { transactionIntent } from "./pending-journal";
 import { raffleAbi } from "./abi";
 import { hash, sameAddress } from "./validation";
+import { noteConfirmedBlock } from "./confirmed-blocks";
 import type { RaffleService, WalletSessionPort } from "./ports";
 import type { TransactionOutcomes } from "./transaction-outcomes";
-import type { CanonicalReceipt, DeploymentManifest, DraftInput, RaffleSnapshot, SubmissionCheckpoint, SubmittedAction, WorkflowAction } from "./types";
+import type { CanonicalReceipt, DraftInput, RaffleSnapshot, SubmissionCheckpoint, SubmittedAction, WorkflowAction } from "./types";
 
 type Step = "createDraft" | "approvePrize" | "escrow";
 type Pending = { step: Step; hash: Hex | null; checkpoint?: SubmissionCheckpoint };
@@ -239,30 +240,6 @@ export async function recoverCreateTransaction({ service, wallet, record, save, 
     assertIntent();
     persist({ ...current, creationHash: receipt.hash, id: snapshot.id.toString(), pending: null, confirmedBlock });
   } else persist({ ...current, pending: null, confirmedBlock });
-}
-type Deployment = Pick<DeploymentManifest, "chainId" | "address">;
-/**
- * The newest block of a transaction this page session confirmed for each raffle, by chain and raffle contract: Create's
- * last step, or an owner review's approval or revocation. A page that mounts afterwards, such as the raffle page Create
- * opens, reads from it rather than from a node still behind it. It lives only in this document's memory, so no link can
- * set it, and a full reload starts again with no minimum.
- */
-const confirmedBlocks = new Map<string, Map<bigint, bigint>>();
-const deploymentKey = (deployment: Deployment) => `${deployment.chainId}:${deployment.address.toLowerCase()}`;
-export function noteConfirmedBlock(deployment: Deployment, id: bigint, block: bigint) {
-  const raffles = confirmedBlocks.get(deploymentKey(deployment)) ?? new Map<bigint, bigint>();
-  if (block > (raffles.get(id) ?? 0n)) raffles.set(id, block);
-  confirmedBlocks.set(deploymentKey(deployment), raffles);
-}
-/** The block noted for raffle `id`, or 0n. */
-export function confirmedBlockOf(deployment: Deployment, id: bigint) {
-  return confirmedBlocks.get(deploymentKey(deployment))?.get(id) ?? 0n;
-}
-/** The newest block noted for any raffle of the deployment, or 0n. */
-export function newestConfirmedBlock(deployment: Deployment) {
-  let newest = 0n;
-  for (const block of confirmedBlocks.get(deploymentKey(deployment))?.values() ?? []) if (block > newest) newest = block;
-  return newest;
 }
 export async function finishCreate({ service, wallet, draft, record, save, assertIntent, onStep, outcomes }: {
   service: RaffleService; wallet: WalletSessionPort; draft: DraftInput;

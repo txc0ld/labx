@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { formatEther, isHex, zeroAddress, zeroHash, type Address, type Hex } from "viem";
 import { useBench } from "@/lib/bench";
-import { confirmedBlockOf, noteConfirmedBlock } from "@/lib/chain/create-flow";
+import { confirmedBlockOf, noteConfirmedBlock } from "@/lib/chain/confirmed-blocks";
 import { parseOwnerExecutionIntent, serializeOwnerExecutionIntent } from "@/lib/chain/owner-execution";
 import type { OwnerExecutionDiscoveryCursor } from "@/lib/chain/owner-execution-discovery";
 import { chainName, explorerAddress, explorerToken, safeQueue } from "@/lib/chain/networks";
