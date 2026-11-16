@@ -242,7 +242,9 @@ describe("draw runner report when its replacement loses to its stuck send (AA-34
     const first = await cron(node, store, START);
     const a = keccak256(node.broadcasts[0]);
     expect(first).toMatchObject({ ok: false, status: "pending-transaction", sends: 1, items: [{ id: "1", action: "close", hash: a, outcome: "unknown", error: "Rpc" }] });
-    expect(JSON.parse((await store.get("draw-runner:last-send"))!)).toEqual({ runner, nonce: NONCE, sends: [{ hash: a, maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() }] });
+    const slot = (index: number) => store.get(`draw-runner:send:${runner.toLowerCase()}:${NONCE}:${index}`);
+    expect(JSON.parse((await slot(1))!)).toEqual({ hash: a, maxFeePerGas: parseGwei("2").toString(), maxPriorityFeePerGas: parseGwei("1").toString() });
+    expect(await slot(2)).toBeNull();
 
     // Someone else closes raffle 1 and fees rise. A builder still holds A, whose close now reverts.
     node.closeRaffle();

@@ -39,7 +39,12 @@ const GRACE = 7n * 86_400n, SALES_END = 1_000_000n;
 const START = 1_700_000_000_000;
 /** The start of the kth scheduled run, each in its own lease bucket. */
 const at = (k: number) => START + k * LEASE_BUCKET_MS;
-const RECORD_KEY = "draw-runner:last-send";
+/** The earlier runner's record of its last send, which the runner reads as slot 0 of the record for that send's nonce. */
+const LAST_SEND_KEY = "draw-runner:last-send";
+/** The runner's own record slot `slot`, from 1, for `nonce`. */
+const slotKey = (nonce: number, slot: number) => `draw-runner:send:${runner.toLowerCase()}:${nonce}:${slot}`;
+/** Every key of the runner's send record. */
+const isRecordKey = (key: string) => key === LAST_SEND_KEY || key.startsWith("draw-runner:send:");
 const policy = {
   treasury: owner, termsHash: zeroHash, coordinator: zeroAddress, keyHash: zeroHash,
   subscriptionId: 1n, callbackGasLimit: 500_000, requestConfirmations: 3, nativePayment: true, buyerFeeBps: 200, sellerFeeBps: 200, minBuyerFeeUsdc: 2_500_000n
@@ -191,7 +196,15 @@ async function run(chain: DrawChain, store: Store, start: number): Promise<RunRe
   return (await createDrawCronHandler({ store: () => store, chain: async () => chain, now: () => start })(request())).json();
 }
 const outcomes = (body: { items: RunItem[] }) => body.items.map(item => `${item.id}:${item.action}:${item.outcome}:${item.error}`);
-const record = async (store: Store) => JSON.parse((await store.get(RECORD_KEY))!);
+/** What the runner's own slots record for `nonce`, in slot order up to the first empty slot. */
+async function recorded(store: Store, nonce = 0) {
+  const sends: unknown[] = [];
+  for (let slot = 1; ; slot++) {
+    const value = await store.get(slotKey(nonce, slot));
+    if (value === null) return sends;
+    sends.push(JSON.parse(value));
+  }
+}
 const waiting = { ok: false, status: "pending-transaction" } as const;
 
 beforeEach(() => {
@@ -208,7 +221,7 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
     state.quote = fees("20", "1");
     state.deliveries.push("lost in transit");
     expect(await run(chain, store, at(1))).toMatchObject({ ...waiting, sends: 1 });
-    const afterLoss = await record(store);
+    const afterLoss = await recorded(store);
 
     // The node still holds the first close. Fees have not moved, so the replacement is the same transaction again.
     state.mine = true;
@@ -217,7 +230,7 @@ describe("draw runner replacement of its own transactions (state-machines.md iss
     expect(broadcasts).toEqual(["close:0:2:1", "close:0:20:1.1", "close:0:20:1.1", "snapshot:1:20:1", "requestRandomness:2:20:1"]);
     expect(outcomes(body)).toEqual(["1:close:succeeded:null", "1:snapshot:succeeded:null", "1:requestRandomness:succeeded:null"]);
     const [close, replacement] = versions();
-    expect(afterLoss).toEqual({ runner, nonce: 0, sends: [listed(close), listed(replacement)] });
+    expect(afterLoss).toEqual([listed(close), listed(replacement)]);
   });
 
   it("guard: replaces each of three replacements the node took without answering, bumping from the last one", async () => {
@@ -394,8 +407,8 @@ describe("draw runner record written before the broadcast (state-machines.md kno
     let failing = true;
     const store: Store = {
       get: key => memory.get(key),
-      async set(key, value) { if (failing && key === RECORD_KEY) throw new Error("store unavailable"); return memory.set(key, value); },
-      setIfAbsent: entries => memory.setIfAbsent(entries)
+      async set(key, value) { if (failing && isRecordKey(key)) throw new Error("store unavailable"); return memory.set(key, value); },
+      async setIfAbsent(entries) { if (failing && Object.keys(entries).some(isRecordKey)) throw new Error("store unavailable"); return memory.setIfAbsent(entries); }
     };
     const { chain, state, broadcasts, held } = poolChain();
     const refused = await run(chain, store, at(0));
@@ -413,7 +426,7 @@ describe("draw runner record written before the broadcast (state-machines.md kno
     const memory = new MemoryStore();
     let failing = false;
     const store: Store = {
-      async get(key) { if (failing && key === RECORD_KEY) throw new Error("store unavailable"); return memory.get(key); },
+      async get(key) { if (failing && isRecordKey(key)) throw new Error("store unavailable"); return memory.get(key); },
       set: (key, value) => memory.set(key, value),
       setIfAbsent: entries => memory.setIfAbsent(entries)
     };
@@ -430,7 +443,7 @@ describe("draw runner record written before the broadcast (state-machines.md kno
     expect(refused).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
     expect(outcomes(refused)).toEqual(["1:close:failed:Other"]);
     expect(broadcasts).toEqual(["close:0:2:1"]);
-    expect(await record(memory)).toEqual({ runner, nonce: 0, sends: [listed(close)] });
+    expect(await recorded(memory)).toEqual([listed(close)]);
     // Once the record can be read, a run that reads the second node finds the close there and replaces it.
     failing = false;
     state.readFrom = state.sendTo = 1;
@@ -438,78 +451,176 @@ describe("draw runner record written before the broadcast (state-machines.md kno
     expect(await run(chain, store, at(2))).toMatchObject({ ok: true, status: "complete", sends: 3 });
     expect(broadcasts).toEqual(["close:0:2:1", "close:0:20:1.1", "snapshot:1:20:1", "requestRandomness:2:20:1"]);
   });
+
+  it.each([
+    ["its read of the second slot", false],
+    ["its second read of a slot that another write took after its first", true]
+  ] as const)("broadcasts nothing when %s fails, and replaces the close once it can", async (_, raced) => {
+    const memory = new MemoryStore(), second = slotKey(0, 2);
+    let failing = false;
+    const store: Store = {
+      async get(key) {
+        if (failing && key === second && (!raced || await memory.get(key) !== null)) throw new Error("store unavailable");
+        return memory.get(key);
+      },
+      set: (key, value) => memory.set(key, value),
+      async setIfAbsent(entries) {
+        // An overlapping write takes the second slot after the run read it empty.
+        if (failing && raced && second in entries) await memory.set(second, JSON.stringify({ hash: pad("0xbb", { size: 32 }), maxFeePerGas: parseGwei("3").toString(), maxPriorityFeePerGas: parseGwei("1").toString() }));
+        return memory.setIfAbsent(entries);
+      }
+    };
+    const { chain, state, broadcasts } = poolChain();
+    expect(await run(chain, store, at(0))).toMatchObject({ ...waiting, sends: 1 });
+    failing = true;
+    state.quote = fees("20", "1");
+    const refused = await run(chain, store, at(1));
+    expect(refused).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
+    expect(outcomes(refused)).toEqual(["1:close:failed:Other"]);
+    expect(broadcasts).toEqual(["close:0:2:1"]);
+    failing = false;
+    state.mine = true;
+    expect(await run(chain, store, at(2))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts).toEqual(["close:0:2:1", "close:0:20:1.1", "snapshot:1:20:1", "requestRandomness:2:20:1"]);
+  });
+});
+
+describe("draw runner record when a record write that timed out commits later (XR-1)", () => {
+  /** The runner's send record, whatever its keys: everything it writes except its lease, cursor and low-water mark. */
+  const recordKey = (key: string) => !key.startsWith("draw-runner:lease:") && key !== "draw-runner:cursor" && key !== "draw-runner:low-water";
+  /**
+   * A store that loses its answer to one write of the send record: the write reports failure, as when the store client
+   * gives up waiting, and the store applies it later, at commit() or right before the next record write. A delayed
+   * setIfAbsent writes only when none of its keys exist at that point, as the database decides when the statement runs.
+   */
+  function delayedCommitStore() {
+    const memory = new MemoryStore(), delayed: (() => Promise<unknown>)[] = [];
+    let delayNext = false, commitBeforeNext = false;
+    const commit = async () => { for (const write of delayed.splice(0)) await write(); };
+    async function write<T>(keys: string[], apply: () => Promise<T>): Promise<T> {
+      if (keys.some(recordKey)) {
+        if (delayNext) { delayNext = false; delayed.push(apply); throw new Error("Store request failed."); }
+        if (commitBeforeNext) { commitBeforeNext = false; await commit(); }
+      }
+      return apply();
+    }
+    const store: Store = {
+      get: key => memory.get(key),
+      set: (key, value) => write([key], () => memory.set(key, value)),
+      setIfAbsent: entries => write(Object.keys(entries), () => memory.setIfAbsent(entries))
+    };
+    return { store, commit, delayNextWrite: () => { delayNext = true; }, commitBeforeNextWrite: () => { commitBeforeNext = true; } };
+  }
+
+  it.each([
+    ["replaces the close the node holds when the delayed record of a close that was never broadcast commits after the next run's record", false],
+    ["guard: replaces the close the node holds when the delayed record of a close that was never broadcast commits just before the next run's record", true]
+  ] as const)("%s", async (_, beforeNextRecord) => {
+    const { store, commit, delayNextWrite, commitBeforeNextWrite } = delayedCommitStore(), { chain, state, broadcasts, held } = poolChain();
+    // The first run signs a 2 gwei close. Its record write reports failure, so the close is never broadcast.
+    delayNextWrite();
+    const refused = await run(chain, store, at(0));
+    expect(refused).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
+    expect(outcomes(refused)).toEqual(["1:close:failed:Other"]);
+    expect(broadcasts).toEqual([]);
+    // The next run records a 3 gwei close at the same nonce and broadcasts it. The node takes it, and it is not mined.
+    if (beforeNextRecord) commitBeforeNextWrite();
+    state.quote = fees("3", "1");
+    expect(await run(chain, store, at(1))).toMatchObject({ ...waiting, sends: 1 });
+    expect(held()).toEqual(["close:0:3:1"]);
+    await commit();
+    // Fees rise past the 3 gwei close, so a later run replaces it.
+    state.quote = fees("20", "1");
+    state.mine = true;
+    expect(await run(chain, store, at(2))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts).toEqual(["close:0:3:1", "close:0:20:1.1", "snapshot:1:20:1", "requestRandomness:2:20:1"]);
+  });
 });
 
 describe("draw runner stored record of its sends", () => {
-  const filler = (index: number) => ({ hash: pad(toHex(index), { size: 32 }), maxFeePerGas: parseGwei("3").toString(), maxPriorityFeePerGas: parseGwei("1").toString() });
-  const records: [string, (close: Version) => unknown][] = [
-    ["not JSON", () => "{"],
-    ["a list for another runner", close => ({ runner: owner, nonce: 0, sends: [listed(close)] })],
-    ["a list for another nonce", close => ({ runner, nonce: 1, sends: [listed(close)] })],
-    ["a list whose nonce is a string", close => ({ runner, nonce: "0", sends: [listed(close)] })],
-    ["a list with one malformed entry", close => ({ runner, nonce: 0, sends: [listed(close), { hash: "0x1234", maxFeePerGas: "1", maxPriorityFeePerGas: "1" }] })],
-    ["a list whose fees are numbers", close => ({ runner, nonce: 0, sends: [{ hash: close.hash, maxFeePerGas: 2e9, maxPriorityFeePerGas: 1e9 }] })],
-    ["an empty list", () => ({ runner, nonce: 0, sends: [] })],
-    ["a list of 17 sends", close => ({ runner, nonce: 0, sends: [listed(close), ...Array.from({ length: 16 }, (_, index) => filler(index + 1))] })],
-    ["a single entry instead of a list", close => ({ runner, nonce: 0, sends: listed(close) })],
-    ["a single send for another runner", close => ({ runner: owner, nonce: 0, ...listed(close) })]
+  /** A record in the runner's first slot, or in the earlier runner's record, which is read as slot 0. */
+  const records: [string, number, (close: Version) => unknown][] = [
+    ["the runner's first slot is not JSON", 1, () => "{"],
+    ["the runner's first slot holds a malformed hash", 1, () => ({ hash: "0x1234", maxFeePerGas: "1", maxPriorityFeePerGas: "1" })],
+    ["the runner's first slot holds fees as numbers", 1, close => ({ hash: close.hash, maxFeePerGas: 2e9, maxPriorityFeePerGas: 1e9 })],
+    ["the runner's first slot holds a list", 1, close => [listed(close)]],
+    ["the earlier runner's record is not JSON", 0, () => "{"],
+    ["the earlier runner's record is for another runner", 0, close => ({ runner: owner, nonce: 0, ...listed(close) })],
+    ["the earlier runner's record is for another nonce", 0, close => ({ runner, nonce: 1, ...listed(close) })],
+    ["the earlier runner's record gives its nonce as a string", 0, close => ({ runner, nonce: "0", ...listed(close) })],
+    ["the earlier runner's record is a list, which no deployed runner wrote", 0, close => ({ runner, nonce: 0, sends: [listed(close)] })]
   ];
-  it.each(records)("guard: waits instead of replacing the transaction the node holds when the record is %s", async (_, written) => {
-    const store = new MemoryStore(), { chain, state, broadcasts, versions } = poolChain();
-    await run(chain, store, at(0));
+  it.each(records)("guard: waits instead of replacing the transaction the node holds when %s", async (_, slot, written) => {
+    const { chain, state, broadcasts, versions } = poolChain();
+    await run(chain, new MemoryStore(), at(0));
+    // The next run reads a store that holds only this record, so the close the node holds is listed nowhere else.
+    const store = new MemoryStore(), key = slot === 0 ? LAST_SEND_KEY : slotKey(0, slot);
     const value = written(versions()[0]);
     const raw = typeof value === "string" ? value : JSON.stringify(value);
-    await store.set(RECORD_KEY, raw);
+    await store.set(key, raw);
     state.quote = fees("20", "1");
     expect(await run(chain, store, at(1))).toMatchObject({ ...waiting, sends: 0, nextCursor: "1" });
     expect(broadcasts).toEqual(["close:0:2:1"]);
-    expect(await store.get(RECORD_KEY)).toBe(raw);
+    expect(await store.get(key)).toBe(raw);
   });
 
-  it("reads a record in the single-send format as a list of one, and adds the replacement to it", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, versions } = poolChain();
-    await run(chain, store, at(0));
+  it("reads the earlier runner's record of its last send as slot 0, and records the replacement in slot 1", async () => {
+    const { chain, state, broadcasts, versions } = poolChain();
+    await run(chain, new MemoryStore(), at(0));
     const [close] = versions();
-    // The record as the runner wrote it before it listed every send for a nonce.
-    await store.set(RECORD_KEY, JSON.stringify({ runner, nonce: 0, ...listed(close) }));
+    // The record as the runner wrote it before each send had a slot, alone in the store.
+    const store = new MemoryStore(), earlier = JSON.stringify({ runner, nonce: 0, ...listed(close) });
+    await store.set(LAST_SEND_KEY, earlier);
     state.quote = fees("20", "1");
     state.deliveries.push("answer lost");
     expect(await run(chain, store, at(1))).toMatchObject({ ...waiting, sends: 1 });
     expect(broadcasts).toEqual(["close:0:2:1", "close:0:20:1.1"]);
-    expect(await record(store)).toEqual({ runner, nonce: 0, sends: [listed(close), listed(versions()[1])] });
+    expect(await recorded(store)).toEqual([listed(versions()[1])]);
+    expect(await store.get(LAST_SEND_KEY)).toBe(earlier);
   });
 
-  it("keeps the newest 16 sends for a nonce and goes on sending when every broadcast is lost", async () => {
+  it("records 16 sends for a nonce, then sends there only a transaction it recorded, and reports record-full", async () => {
     const store = new MemoryStore(), { chain, state, broadcasts, versions } = poolChain();
-    for (let k = 0; k < 17; k++) {
+    for (let k = 0; k < 16; k++) {
       state.quote = fees(String(2 + k), "1");
       state.deliveries.push("lost in transit");
       expect(await run(chain, store, at(k))).toMatchObject({ ...waiting, sends: 1 });
     }
-    expect(broadcasts).toEqual(Array.from({ length: 17 }, (_, k) => `close:0:${2 + k}:1`));
-    expect(await record(store)).toEqual({ runner, nonce: 0, sends: versions().slice(1).map(listed) });
+    expect(broadcasts).toEqual(Array.from({ length: 16 }, (_, k) => `close:0:${2 + k}:1`));
+    expect(await recorded(store)).toEqual(versions().map(listed));
+    // A 17th close would need a 17th slot. Nothing is trimmed, so it is not sent, in this run or a later one.
+    state.quote = fees("18", "1");
     state.mine = true;
-    expect(await run(chain, store, at(17))).toMatchObject({ ok: true, status: "complete", sends: 3 });
-    expect(broadcasts.slice(17)).toEqual(["close:0:18:1", "snapshot:1:18:1", "requestRandomness:2:18:1"]);
+    for (const k of [16, 17]) expect(await run(chain, store, at(k))).toEqual({ ok: false, status: "record-full", runner, sends: 0, items: [], nextCursor: "1" });
+    expect(broadcasts).toHaveLength(16);
+    expect(await recorded(store)).toEqual(versions().slice(0, 16).map(listed));
+    // At 17 gwei the close is the one recorded last, so it is sent again unchanged.
+    state.quote = fees("17", "1");
+    expect(await run(chain, store, at(18))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts.slice(16)).toEqual(["close:0:17:1", "snapshot:1:17:1", "requestRandomness:2:17:1"]);
   });
 
-  it("keeps the send the node holds in a full record, and replaces it after 16 replacements were lost", async () => {
-    const store = new MemoryStore(), { chain, state, broadcasts, versions, held } = poolChain();
+  it("keeps the send the node holds in a full record, sends no 17th transaction at its nonce, and goes on once it is mined", async () => {
+    const store = new MemoryStore(), { chain, state, broadcasts, versions, held, mineVersion } = poolChain();
     expect(await run(chain, store, at(0))).toMatchObject({ ...waiting, sends: 1 });
     // The node holds the 2 gwei close. Each replacement is lost in transit while the suggested fee falls from 40 gwei.
-    for (let k = 1; k <= 16; k++) {
+    for (let k = 1; k < 16; k++) {
       state.quote = fees(String(41 - k), "1");
       state.deliveries.push("lost in transit");
       expect(await run(chain, store, at(k))).toMatchObject({ ...waiting, sends: 1 });
     }
     expect(held()).toEqual(["close:0:2:1"]);
-    // The oldest replacement makes room, not the close.
-    const [close, , ...newest] = versions();
-    expect(await record(store)).toEqual({ runner, nonce: 0, sends: [close, ...newest].map(listed) });
-    state.quote = fees("24", "1");
+    // The close and 15 replacements fill the record. The close stays in it, and the next replacement is not sent.
+    state.quote = fees("25", "1");
+    expect(await run(chain, store, at(16))).toEqual({ ok: false, status: "record-full", runner, sends: 0, items: [], nextCursor: "1" });
+    const [close] = versions();
+    expect(await recorded(store)).toEqual(versions().slice(0, 16).map(listed));
+    expect(broadcasts).toEqual(["close:0:2:1", ...Array.from({ length: 15 }, (_, k) => `close:0:${40 - k}:1.1`)]);
+    // Once the close is mined, the runner goes on at the next nonce.
+    mineVersion(close);
     state.mine = true;
-    expect(await run(chain, store, at(17))).toMatchObject({ ok: true, status: "complete", sends: 3 });
-    expect(broadcasts).toEqual(["close:0:2:1", ...Array.from({ length: 17 }, (_, k) => `close:0:${40 - k}:1.1`), "snapshot:1:24:1", "requestRandomness:2:24:1"]);
+    expect(await run(chain, store, at(17))).toMatchObject({ ok: true, status: "complete", sends: 2 });
+    expect(broadcasts.slice(16)).toEqual(["snapshot:1:25:1", "requestRandomness:2:25:1"]);
   });
 });
 

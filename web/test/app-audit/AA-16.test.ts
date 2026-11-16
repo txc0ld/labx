@@ -316,6 +316,46 @@ describe("FU2-4: the agreement and receipt routes' signature precheck never asks
   });
 });
 
+describe("XR-2: the receipt route answers an invalid field with the message it gave before the precheck, whatever the signature", () => {
+  /** The claimed wallet's own signature, the same past its deadline, another wallet's, and one no wallet could have made. */
+  const signers = ["wallet", "expired", "other wallet", "no wallet"] as const;
+  /** Posts a receipt request signed over its exact fields and returns what the client saw and every RPC request it cost. */
+  async function receipt(signer: typeof signers[number], fields: Partial<typeof purchase>) {
+    const now = Math.floor(Date.now() / 1000);
+    const request = { address: seller.address, ...purchase, ...fields, deadline: String(signer === "expired" ? now - 60 : now + 120) };
+    const message = receiptAuthorizationMessage({ ...request, signature: "0x" }, context);
+    const signature = signer === "no wallet" ? NEVER_VALID : await (signer === "other wallet" ? stranger : seller).signMessage({ message });
+    const before = rpc.length;
+    const response = await receiptRoute(new Request(`${SITE}/api/email/receipt`, {
+      method: "POST", headers: { "content-type": "application/json", ...CLIENT }, body: JSON.stringify({ ...request, signature })
+    }));
+    const body = await response.json() as { error?: string };
+    return { signer, status: response.status, error: body.error, rpc: rpc.slice(before) };
+  }
+
+  it("control: with valid fields, each signature gets the answer it got before", async () => {
+    const results = [];
+    for (const signer of signers) results.push(await receipt(signer, {}));
+    expect(results).toEqual([
+      // The node knows no such purchase, so the wallet's own request stops at the purchase check.
+      { signer: "wallet", status: 400, error: "A finalized LABx purchase could not be verified.", rpc: [...ATTESTATION, "eth_chainId", "eth_getTransactionReceipt"] },
+      { signer: "expired", status: 400, error: "Receipt authorization was refused.", rpc: [] },
+      { signer: "other wallet", status: 400, error: "Receipt authorization was refused.", rpc: [...ATTESTATION, "eth_call:signature check"] },
+      { signer: "no wallet", status: 400, error: "Receipt authorization was refused.", rpc: [] }
+    ]);
+  });
+
+  it.each([
+    ["an invalid email", { to: "buyer.example.com" }, "A valid wallet and receipt email are required."],
+    ["a negative log index", { logIndex: -1 }, "A purchase transaction and log index are required."],
+    ["a malformed transaction hash", { transactionHash: "0x1234" }, "Receipt request could not be completed."]
+  ] as const)("answers %s with its own message under every signature, before any read", async (_, fields, error) => {
+    const results = [];
+    for (const signer of signers) results.push(await receipt(signer, fields));
+    expect(results).toEqual(signers.map(signer => ({ signer, status: 400, error, rpc: [] })));
+  });
+});
+
 /** One GET of the public feed from the client, with the RPC requests the server made for it. */
 async function feed(cursor: string) {
   const before = rpc.length;

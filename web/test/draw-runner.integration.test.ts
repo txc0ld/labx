@@ -134,6 +134,15 @@ run("draw runner on a local chain", () => {
 
   let first: Awaited<ReturnType<typeof listed>>;
   const measured: string[] = [];
+  /** What the runner's own slots record for `nonce`, in slot order up to the first empty slot. */
+  async function recorded(store: MemoryStore, nonce: number) {
+    const sends: { hash: Hex; maxFeePerGas: string; maxPriorityFeePerGas: string }[] = [];
+    for (let slot = 1; ; slot++) {
+      const value = await store.get(`draw-runner:send:${runner.toLowerCase()}:${nonce}:${slot}`);
+      if (value === null) return sends;
+      sends.push(JSON.parse(value));
+    }
+  }
   /** Runs the runner once with a close that stays pending, then calls `then` with its record and a second run at higher fees. */
   async function stuckClose(then: (saved: { nonce: number; sends: { hash: Hex }[] }, rerun: () => ReturnType<typeof runDraw>, store: MemoryStore) => Promise<void>) {
     await isolated(async () => {
@@ -145,8 +154,10 @@ run("draw runner on a local chain", () => {
       const start = realNow();
       await chain.rpc("evm_setAutomine", [false]);
       try {
+        const nonce = await runnerNonce();
         expect((await runDraw({ chain: drawChain, store, now: () => start, deadline: start + RUN_MS })).sends).toBe(1);
-        const saved = JSON.parse((await store.get("draw-runner:last-send"))!);
+        const saved = { nonce, sends: await recorded(store, nonce) };
+        expect(saved.sends).toHaveLength(1);
         drawChain.quote = async () => ({ gasLimit: 100_000n, maxFeePerGas: parseGwei("20"), maxPriorityFeePerGas: parseGwei("3") });
         // Two buckets on, so the second run never shares a lease bucket with the first.
         const next = start + 2 * LEASE_BUCKET_MS;
@@ -158,10 +169,10 @@ run("draw runner on a local chain", () => {
   it("replaces its own close at the same nonce once fees rise past it", async () => {
     await stuckClose(async (saved, rerun, store) => {
       expect(await rerun()).toMatchObject({ sends: 1 });
-      const replacement = JSON.parse((await store.get("draw-runner:last-send"))!);
-      expect(replacement).toMatchObject({ nonce: saved.nonce, sends: [saved.sends[0], { maxFeePerGas: parseGwei("20").toString() }] });
-      expect(replacement.sends[1].hash).not.toBe(saved.sends[0].hash);
-      const sent = await chain.client.getTransaction({ hash: replacement.sends[1].hash });
+      const replacement = await recorded(store, saved.nonce);
+      expect(replacement).toMatchObject([saved.sends[0], { maxFeePerGas: parseGwei("20").toString() }]);
+      expect(replacement[1].hash).not.toBe(saved.sends[0].hash);
+      const sent = await chain.client.getTransaction({ hash: replacement[1].hash });
       expect(sent.nonce).toBe(saved.nonce);
       expect(decodeFunctionData({ abi: raffleAbi, data: sent.input }).functionName).toBe("close");
     });
@@ -171,7 +182,7 @@ run("draw runner on a local chain", () => {
     await stuckClose(async (saved, rerun, store) => {
       await chain.rpc("eth_sendTransaction", [{ from: runner, to: runner, value: "0x0", nonce: toHex(saved.nonce), gas: "0x5208", maxFeePerGas: toHex(parseGwei("4")), maxPriorityFeePerGas: toHex(parseGwei("2")) }]);
       expect(await rerun()).toMatchObject({ ok: false, status: "pending-transaction", sends: 0 });
-      expect(JSON.parse((await store.get("draw-runner:last-send"))!)).toEqual(saved);
+      expect(await recorded(store, saved.nonce)).toEqual(saved.sends);
     });
   }, 30_000);
 

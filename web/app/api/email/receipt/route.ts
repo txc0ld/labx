@@ -1,7 +1,7 @@
 import { isHex } from "viem";
 import { address, hash } from "@/lib/chain/validation";
 import { workflowRequestBody } from "@/lib/chain/request-body";
-import { deliverPurchaseReceipt, receiptAuthorizationMessage, resendSender } from "@/lib/receipt-delivery";
+import { deliverPurchaseReceipt, receiptAuthorizationMessage, requireReceiptFields, resendSender } from "@/lib/receipt-delivery";
 import { authorizedRequest } from "@/lib/request-auth";
 import { precheckVerifier, serverWorkflow, signatureVerifier } from "@/lib/chain/server";
 import { activeStore } from "@/lib/store";
@@ -15,6 +15,8 @@ export async function POST(request: Request) {
     if (!key || !from) return fail(new Error("Receipt delivery is not configured."), 503);
     if (typeof body.to !== "string" || typeof body.logIndex !== "number" || typeof body.deadline !== "string" || typeof body.signature !== "string" || !isHex(body.signature)) throw new Error("Receipt request is invalid.");
     const input = { address: address(body.address), to: body.to, transactionHash: hash(body.transactionHash), logIndex: body.logIndex, deadline: body.deadline, signature: body.signature };
+    // The field checks run before the signature precheck, so an invalid email or log index gets its own message whatever the signature.
+    requireReceiptFields(input);
     const { context, client } = await serverWorkflow(async signed => {
       if (!await authorizedRequest(input.address, input.deadline, input.signature, receiptAuthorizationMessage(input, signed.context), Date.now(), precheckVerifier)) throw new Error("Receipt authorization was refused.");
     });
