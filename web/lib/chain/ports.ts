@@ -45,7 +45,7 @@ export interface RaffleService {
   confirmOwnerExecution(input: { intent: OwnerExecutionIntent; hash: Hex; timeoutMs?: number }): Promise<OwnerExecutionConfirmation>;
   readRaffle(input: { id: bigint; block?: BlockRef }): Promise<RaffleSnapshot>;
   readArtwork(input: { id: bigint; block?: BlockRef }): Promise<ArtworkMetadata>;
-  readAccount(input: { id: bigint; account: Address; block?: BlockRef }): Promise<AccountRaffleState>;
+  readAccount(input: { id: bigint; account: Address; block?: BlockRef; snapshot?: RaffleSnapshot }): Promise<AccountRaffleState>;
   /**
    * Whether `account` holds contract code other than an EIP-7702 delegation marker, the rule by which submit refuses a direct
    * send. Each account's code is read once; a failed read is tried again at the next call. It writes nothing.

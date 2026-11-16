@@ -260,7 +260,7 @@ function refresh(service: RaffleService, id: bigint, minBlock: bigint) {
 async function readsAfterSnapshot(service: RaffleService, id: bigint, snapshot: RaffleSnapshot) {
   const artwork = perf.tagged("artwork", () => service.readArtwork({ id, block: snapshot.block }));
   const [state, quote] = await Promise.all([
-    perf.tagged("account", () => service.readAccount({ id, account: chain.buyer, block: snapshot.block })),
+    perf.tagged("account", () => service.readAccount({ id, account: chain.buyer, block: snapshot.block, snapshot })),
     perf.tagged("quote", () => readFromBlock(() => service.quoteMembership({ id, packId: PACK, quantity: QTY }), snapshot.block.number)),
     perf.tagged("trust", () => service.assertActionTrust({ kind: "membership", id, block: snapshot.block }))
   ]);
@@ -461,6 +461,15 @@ describe.runIf(enabled)("G3 transaction path performance (app audit)", () => {
     summary: {} as Record<string, unknown>
   };
   let recoveryHashes: Hex[] = [];
+  /** P3: nothing is mined between prepare and submit on the static chain, so each prompt sends the build its prepare made. */
+  function expectOneBuildPerPrompt(prefix: string) {
+    const visits = results.buyVisits.filter(visit => visit.label.startsWith(prefix));
+    expect(visits.map(visit => [visit.label, visit.calls.clickToApprovalPrompt.build, visit.calls.buyMountToBuyPrompt.build])).toEqual(visits.map(visit => [visit.label, 1, 1]));
+    for (const visit of visits) for (const name of ["clickToApprovalPrompt", "buyMountToBuyPrompt"] as const) {
+      expect(visit.windows[name].requests, `${visit.label} ${name} requests`).toBeLessThanOrEqual(48);
+      expect(visit.windows[name].sequentialRoundTrips, `${visit.label} ${name} round trips`).toBeLessThanOrEqual(24);
+    }
+  }
 
   beforeAll(async () => {
     chain = await localChain();
@@ -496,12 +505,14 @@ describe.runIf(enabled)("G3 transaction path performance (app audit)", () => {
     for (let rep = 1; rep <= REPS; rep++) for (const latency of LATENCIES) {
       results.buyVisits.push(await buyVisit(`visit-fresh-${latency}ms-r${rep}`, raffleFresh, { latencyMs: latency, blockTime: null }));
     }
+    expectOneBuildPerPrompt("visit-fresh-");
   }, 1_800_000);
 
   it("buy visit on a raffle with 1,000 prior purchases, static chain", async () => {
     for (let rep = 1; rep <= REPS; rep++) for (const latency of LATENCIES.slice(0, 2)) {
       results.buyVisits.push(await buyVisit(`visit-busy-${latency}ms-r${rep}`, raffleBusy, { latencyMs: latency, blockTime: null }));
     }
+    expectOneBuildPerPrompt("visit-busy-");
   }, 1_800_000);
 
   it("buy visit with 1 s and 12 s interval blocks, 100 ms latency, 2 confirmations", async () => {

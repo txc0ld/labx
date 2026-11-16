@@ -3,7 +3,6 @@ import { decodeEventLog, encodeFunctionData, getAbiItem, BaseError, HttpRequestE
 import { EarlierSendError, NotSentError, SubmissionNotDispatchedError } from "./submission-errors";
 import { checkNetworkFee } from "./network-fee";
 import { raffleAbi } from "./abi";
-import { attestDeployment } from "./deployment";
 import { createReader } from "./reader";
 import { createSellerReader } from "./seller-reader";
 import { ownerExecutionConfirmer } from "./owner-execution";
@@ -171,7 +170,10 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
       let broadcastHash: Hex | null = null;
       try {
         await wallet.assertCurrent(entry.session);
-        const fresh = await build(entry.action, entry.session);
+        // Every read a build makes is pinned to its block, so while the prepared block is the latest, a second build returns
+        // the prepared transaction. A new or replaced block is built again.
+        const latest = await reader.checkedBlock();
+        const fresh = latest.hash === entry.transaction.block.hash ? entry.transaction : await build(entry.action, entry.session);
         await assertDraft(entry.action, entry.expectedDraft, account, fresh.block);
         if (!sameTransaction(fresh, entry.transaction) || fresh.amountUsdc !== entry.transaction.amountUsdc || !sameAddress(fresh.recipient, entry.transaction.recipient)) throw new Error("Amounts or recipients changed. Review this action again.");
         const fees = await checkNetworkFee(client, manifest.chainId, { account, to: entry.transaction.to, data: entry.transaction.data, value: entry.transaction.value, blockNumber: fresh.block.number });
@@ -527,6 +529,6 @@ export function createRaffleService(client: PublicClient, manifest: DeploymentMa
     if (current && expectedIntent && current.intentHash !== expectedIntent) throw new Error("Recover the unrelated wallet transaction before continuing this creation.");
     return current ? { id: current.id, hash: current.hash, nonce: current.nonce, ...(expectedIntent ? { checkpoint: { id: current.id, intentHash: current.intentHash, nonce: current.nonce, startedBlock: current.startedBlock } } : {}) } : null;
   }
-  return { manifest, pending, captureOutcomeLineage, retainOutcome, acknowledgeOutcome, attest: () => attestDeployment(client, manifest), ...reader, ...sellerReader, inspectOutcome, prepare, exportOwnerExecution, requestOwnerExecution, resolveCreatedDraft,
+  return { manifest, pending, captureOutcomeLineage, retainOutcome, acknowledgeOutcome, ...reader, ...sellerReader, inspectOutcome, prepare, exportOwnerExecution, requestOwnerExecution, resolveCreatedDraft,
     discoverOwnerExecutions: ownerExecutionDiscoverer(client, manifest, reader), confirmOwnerExecution: ownerExecutionConfirmer(client, manifest, reader), submit, confirm, resume, settlePending, settleCheckpoint, findCreation, hashReplaced, contractWallet };
 }

@@ -327,7 +327,7 @@ async function rafflePage(service: RaffleService, id: bigint, account?: Address)
     service.readArtwork({ id, block: snapshot.block }),
     phase === 0 || phase === 1 ? service.assertActionTrust({ kind: phase === 0 ? "opening" : "membership", id, block: snapshot.block }) : null,
     salesOpen ? service.quoteMembership({ id, packId, quantity: 1 }) : null,
-    account ? service.readAccount({ id, account, block: snapshot.block }) : null
+    account ? service.readAccount({ id, account, block: snapshot.block, snapshot }) : null
   ]);
   return snapshot;
 }
@@ -428,13 +428,13 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
         check("readRaffle warm (P=5)", units.readRaffleWarm.requests, 20);
         check("readRaffle draft warm (P=5, D=1)", units.readRaffleDraftWarm.requests, 21);
         check("readArtwork warm", units.readArtworkWarm.requests, 6);
-        check("readAccount warm (P=5)", units.readAccountWarm.requests, 27);
+        check("readAccount warm (P=5)", units.readAccountWarm.requests, 24);
         check("assertActionTrust membership", units.assertActionTrustMembership.requests, 8);
         check("assertActionTrust opening", units.assertActionTrustOpening.requests, 23);
         check("openingPolicy warm", units.openingPolicyWarm.requests, 16);
-        // The fixture deployment enables the ETH path, so each quote adds quoteEthForUsdc; with it off the counts are 30 and 35.
-        check("quoteMembership warm, ETH path on", units.quoteMembershipWarm.requests, 31);
-        check("quoteMembership after a new block, ETH path on", units.quoteMembershipNewBlock.requests, 36);
+        // The fixture deployment enables the ETH path, so each quote adds quoteEthForUsdc; with it off the counts are 26 and 31.
+        check("quoteMembership warm, ETH path on", units.quoteMembershipWarm.requests, 27);
+        check("quoteMembership after a new block, ETH path on", units.quoteMembershipNewBlock.requests, 32);
       }, 900_000);
 
       it("catalog: first page (L = 12, 24), Load more and the full walk", async () => {
@@ -508,7 +508,8 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
           const fan = await lab.measure(async () => { const service = lab.service(); const { block } = await service.readOwner(); return { service, block }; },
             ({ service, block }) => Promise.all(ids.map(id => service.readAccount({ id, account: chain.buyer, block }))), { latency: true, http1: r > 1 });
           profile[`R${r}`] = { ...fan.m, raffles: ids.length, ethCallsPerRaffle: (fan.m.byMethod.eth_call ?? 0) / ids.length };
-          check(`N=${n} readAccount fan-out R=${r}: eth_call = 23R`, fan.m.byMethod.eth_call ?? 0, 23 * r);
+          // No bought raffle is a draft, so none reads the NFT's owner and approval.
+          check(`N=${n} readAccount fan-out R=${r}: eth_call = 20R`, fan.m.byMethod.eth_call ?? 0, 20 * r);
         }
         out.profileFanOut = profile;
       }, 900_000);
@@ -550,8 +551,8 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
           totalRequests: total(item => item.requests), totalResponseBytes: total(item => item.responseBytes), totalGetCodeBytes: total(item => item.getCodeBytes),
           perVisibleHourExtrapolated: { requests: total(item => item.requests) * 6, responseBytes: total(item => item.responseBytes) * 6, getCodeBytes: total(item => item.getCodeBytes) * 6, note: "linear: every tick costs the same; 240 ticks per hour" }
         };
-        check(`N=${n} poll tick with a new block`, ticks[0].requests, 30);
-        check(`N=${n} poll tick getCode`, ticks[0].byMethod.eth_getCode ?? 0, 2);
+        check(`N=${n} poll tick with a new block`, ticks[0].requests, 25);
+        check(`N=${n} poll tick getCode`, ticks[0].byMethod.eth_getCode ?? 0, 1);
         const tickSetup = async () => { await chain.mine(); return service; };
         poll.tickNewBlockTimed = strip(await lab.measure(tickSetup, current => pollTick(current, endedId), { latency: true, pad: true }));
         poll.tickSameBlock = strip(await lab.measure(async () => { await pollTick(service, endedId); return service; }, current => pollTick(current, endedId), { latency: true }));
@@ -563,7 +564,7 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
         const openId = BigInt(layout.openIds[0]);
         poll.appliedTickEndedConnected = strip(await lab.measure(tickSetup, async current => {
           const snapshot = await pollTick(current, endedId);
-          await Promise.all([current.readArtwork({ id: endedId, block: snapshot.block }), current.readAccount({ id: endedId, account: chain.buyer, block: snapshot.block })]);
+          await Promise.all([current.readArtwork({ id: endedId, block: snapshot.block }), current.readAccount({ id: endedId, account: chain.buyer, block: snapshot.block, snapshot })]);
         }, { latency: true }));
         poll.appliedTickOpenConnected = strip(await lab.measure(tickSetup, async current => {
           const snapshot = await pollTick(current, openId);
@@ -571,7 +572,7 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
             current.readArtwork({ id: openId, block: snapshot.block }),
             current.assertActionTrust({ kind: "membership", id: openId, block: snapshot.block }),
             current.quoteMembership({ id: openId, packId: 0, quantity: 1 }),
-            current.readAccount({ id: openId, account: chain.buyer, block: snapshot.block })
+            current.readAccount({ id: openId, account: chain.buyer, block: snapshot.block, snapshot })
           ]);
         }, { latency: true }));
         out.poll = poll;
@@ -626,6 +627,7 @@ describe.runIf(PERF)("G1 JS bytes per route from the existing build", () => {
       return { viemVersionString: text.includes("\"2.57.3\""), raffleAbi: text.includes("getRafflePolicy"), motion: text.includes("MotionValue"), appkit: text.includes("appkit") };
     };
     const layoutChunks = js(pages["/layout"]).map(file => ({ file, ...size(file), ...fingerprint(file) })).sort((a, b) => b.raw - a.raw);
+    check("root layout chunks containing MotionValue", layoutChunks.filter(chunk => chunk.motion).length, 0);
     const appkitEntry = Object.entries(loadable).find(([key]) => key.endsWith("-> ./appkit-provider"));
     const appkitFiles = appkitEntry ? appkitEntry[1].files.filter(file => file.endsWith(".js")) : [];
     results.bundle = {
@@ -635,6 +637,7 @@ describe.runIf(PERF)("G1 JS bytes per route from the existing build", () => {
       perRoute,
       rootLayoutChunks: layoutChunks,
       rootLayoutJs: total(js(pages["/layout"])),
+      entriesLoadingMotion: Object.keys(pages).filter(entry => js(pages[entry]).some(file => fingerprint(file).motion)),
       appkitDynamicImport: { entry: appkitEntry?.[0] ?? null, files: appkitFiles.map(file => ({ file, ...size(file), viemVersionString: fingerprint(file).viemVersionString })), total: total(appkitFiles) },
       notMeasured: "Whether the AppKit chunks load with and without a saved consent needs the browser lane, which was not run."
     };

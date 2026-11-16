@@ -93,6 +93,8 @@ export class FakeDocument extends FakeNode {
     this.body = this.documentElement.appendChild(new FakeElement(this, "body"));
   }
   createElement(tag: string) { return new FakeElement(this, tag); }
+  /** React creates SVG elements, such as lucide-react's icons, in the SVG namespace. */
+  createElementNS(namespace: string, tag: string) { return new FakeElement(this, tag, namespace); }
   createTextNode(text: string) { return new FakeText(this, text); }
 }
 
