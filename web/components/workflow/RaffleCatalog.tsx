@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { Layers3 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import type { BrowserService, RaffleService } from "@/lib/chain/ports";
+import { useState } from "react";
+import type { RaffleService } from "@/lib/chain/ports";
 import type { RaffleSnapshot } from "@/lib/chain/types";
 import { catalogAvailability, fromPriceLabel } from "./format";
 import { LocalTime } from "./LocalTime";
@@ -13,51 +13,6 @@ export type CatalogState =
   | { kind: "loading" }
   | { kind: "unavailable" | "legacy" | "mismatch" | "error"; message: string }
   | { kind: "ready"; items: readonly RaffleSnapshot[]; nextCursor: bigint | null; loadingMore: boolean };
-
-export function RaffleCatalog({ browser }: { browser: BrowserService }) {
-  const [state, setState] = useState<CatalogState>({ kind: "loading" });
-  const request = useRef(0);
-
-  async function load(cursor?: bigint) {
-    if (browser.kind === "unavailable") {
-      setState({ kind: "unavailable", message: browser.reason });
-      return;
-    }
-    const version = ++request.current;
-    try {
-      if (cursor === undefined) {
-        setState({ kind: "loading" });
-        const deployment = await browser.service.attest();
-        if (version !== request.current) return;
-        if (deployment.kind !== "verified") {
-          setState({ kind: deployment.kind, message: deployment.reason });
-          return;
-        }
-      } else {
-        setState((current) => current.kind === "ready" ? { ...current, loadingMore: true } : current);
-      }
-      const page = await browser.service.listRaffles({ cursor, limit: 12 });
-      if (version !== request.current) return;
-      setState((current) => ({
-        kind: "ready",
-        items: cursor !== undefined && current.kind === "ready" ? [...current.items, ...page.items] : page.items,
-        nextCursor: page.nextCursor,
-        loadingMore: false
-      }));
-    } catch (error) {
-      if (version === request.current) setState({ kind: "error", message: error instanceof Error ? error.message : "The collection could not be loaded." });
-    }
-  }
-
-  useEffect(() => {
-    void load();
-    return () => { request.current += 1; };
-    // A new runtime invalidates the previous authoritative read.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [browser]);
-
-  return <RaffleCatalogView state={state} service={browser.kind === "configured" ? browser.service : undefined} onRetry={() => void load()} onLoadMore={(cursor) => void load(cursor)} />;
-}
 
 export function RaffleCatalogView({ state, service, onRetry, onLoadMore }: {
   state: CatalogState;

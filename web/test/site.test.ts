@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { OnChainStatus } from "../components/OnChainStatus";
 import { ResolvedTitle } from "../components/ResolvedTitle";
 import { ScrollStory } from "../components/ScrollStory";
-import { SquishyPackCard } from "../components/ui/squishy-card-component";
+import { SquishyPackCard } from "./fixtures/squishy-pack-card";
 
 const webRoot = path.resolve(__dirname, "..");
 

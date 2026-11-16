@@ -1,6 +1,6 @@
 import { fixtureTrust } from "./fixtures/deployment";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createPublicClient, http, keccak256, type Address, type Hex } from "viem";
+import { createPublicClient, http, keccak256, type Address } from "viem";
 import { configuredBrowserService } from "../lib/chain/browser";
 import { readPrivateRecords } from "../lib/chain/api";
 import { memoryPendingJournal, transactionIntent, type PendingIntent } from "../lib/chain/pending-journal";

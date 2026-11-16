@@ -6,7 +6,7 @@ import { createRaffleService } from "../lib/chain/service";
 import { createTransactionOutcomes, transactionMeaning, type OutcomeStorage, type TransactionOutcome } from "../lib/chain/transaction-outcomes";
 import { hash } from "../lib/chain/validation";
 import { PUBLISHED_TERMS_HASH } from "../lib/published-terms";
-import type { RaffleService, WalletSessionPort } from "../lib/chain/ports";
+import type { RaffleService } from "../lib/chain/ports";
 import { standardMembershipPacks } from "./fixtures/membership-tiers";
 import { localChain, type LocalChain } from "./fixtures/local-chain";
 

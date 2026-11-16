@@ -64,7 +64,7 @@ run("independent buyer state journeys", () => {
     await chain.write(chain.usdc, "mint", [chain.buyer, 2_000_000_000n]);
     await chain.write(chain.usdc, "mint", [chain.stranger, 2_000_000_000n]);
     await chain.write(chain.usdc, "mint", [chain.treasury, 2_000_000_000n]);
-    expect(await createOpenRaffle(951n, "Independent selection raffle", standardMembershipPacks((tier, index) => ({
+    expect(await createOpenRaffle(951n, "Independent selection raffle", standardMembershipPacks((_tier, index) => ({
       priceUsdc: [11_000_000n, 27_000_000n, 43_000_000n, 55_000_000n, 70_000_000n][index] ?? 11_000_000n,
       bonusEntries: [1, 4, 9, 12, 15][index] ?? 1,
       maxSupply: 20

@@ -2,7 +2,7 @@ import { openWalletActivity } from "./fixtures/wallet-activity";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { decodeEventLog, encodeFunctionData, erc20Abi, keccak256, toBytes, toHex, type Address, type Hex } from "viem";
+import { decodeEventLog, encodeFunctionData, keccak256, toBytes, toHex, type Address, type Hex } from "viem";
 import type { Route } from "playwright";
 import { raffleAbi } from "../lib/chain/abi";
 import { PUBLISHED_TERMS_HASH } from "../lib/published-terms";

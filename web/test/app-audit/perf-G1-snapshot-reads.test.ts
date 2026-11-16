@@ -21,7 +21,7 @@ import { createReader } from "../../lib/chain/reader";
 import { createRaffleService } from "../../lib/chain/service";
 import { scanSellerPortfolio } from "../../lib/chain/seller-portfolio";
 import type { RaffleService } from "../../lib/chain/ports";
-import type { BlockRef, RaffleSnapshot } from "../../lib/chain/types";
+import type { RaffleSnapshot } from "../../lib/chain/types";
 import { STANDARD_MEMBERSHIP_TIERS } from "../../lib/membership-tiers";
 import { PUBLISHED_TERMS_HASH } from "../../lib/published-terms";
 

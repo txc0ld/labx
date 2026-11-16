@@ -1,5 +1,5 @@
 // Historical v2 publication. Preserve its JSON serialization and hash exactly.
-import { keccak256, stringToHex, type Hex } from "viem";
+import { keccak256, stringToHex } from "viem";
 
 export type PublishedSection = { heading: string; paragraphs: readonly string[] };
 export const TERMS_VERSION = "labx-membership-2026-10-06-v2";

@@ -3,9 +3,9 @@
 import { getAddress, isAddress, type Address } from "viem";
 import { safeArtworkUrl } from "./chain/metadata";
 import { configuredChainId } from "./chain/networks";
-import { MAX_RESPONSE_BYTES, boundedWalletNftText, isValidWalletNftCursor, nftTitle, normalizeTokenId, objectRecord, type WalletNft, type WalletNftPage } from "./wallet-nfts-shared";
+import { MAX_RESPONSE_BYTES, boundedWalletNftText, isValidWalletNftCursor, normalizeTokenId, objectRecord, type WalletNft, type WalletNftPage } from "./wallet-nfts-shared";
 
-export { canApplyWalletNftSelection, mergeWalletNftItems, nftTitle, shouldAutofillWalletNftTitle, type WalletNft, type WalletNftPage } from "./wallet-nfts-shared";
+export { canApplyWalletNftSelection, mergeWalletNftItems, nftTitle, shouldAutofillWalletNftTitle, type WalletNft } from "./wallet-nfts-shared";
 
 function parseClientPage(value: unknown): WalletNftPage {
   const root = objectRecord(value), chainId = configuredChainId();

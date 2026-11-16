@@ -11,7 +11,8 @@ import type { BlockRef, DeploymentManifest, RaffleSnapshot, WalletProvider, Wall
 import { BrowserWalletSession, type WalletChooser } from "../lib/chain/wallet-connectors";
 import { consentKey, readWalletConsent, saveWalletConsent } from "../lib/chain/wallet-consent";
 import { WalletSession } from "../lib/chain/wallet-session";
-import { COMMIT_VECTOR, hashCommitment } from "../lib/commitment";
+import { hashCommitment } from "../lib/commitment";
+import { COMMIT_VECTOR } from "./fixtures/commit-vector";
 import { PUBLISHED_TERMS_HASH, TERMS_VERSION } from "../lib/published-terms";
 import { requestContext } from "../lib/request-auth";
 import { MemoryStore } from "../lib/store";

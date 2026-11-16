@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { verifyMessage, type Address, type Hex } from "viem";
 
 export type Store = {
