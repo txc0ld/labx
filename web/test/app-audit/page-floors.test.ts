@@ -7,6 +7,12 @@
  * FU-4: the raffle page's recovery confirms a send saved before a reload and re-reads the page without that send's block.
  * FU-11: the studio scans the seller's raffles from latest right after Create, and the owner review page, mounted again
  * after its approval was confirmed, started with no minimum block and offered Approve again.
+ * FU2-2: a List the raffle page confirmed raised only that page's own minimum; the page mounted again and the studio
+ * started with none.
+ * FU2-3: the raffle page Create opens took the reader's "Raffle not found." from a node behind the draft's creation as
+ * final, although Create had noted a block at which the raffle exists.
+ * FU2-6: the owner review page noted a confirmed approval's block only after the Web Lock that retires its saved intent,
+ * so a page left while another tab held that lock retired the intent without noting the block.
  *
  * The pages render in a React root over the fake DOM with the real raffle service, wallet session and outcome owner. The
  * RPC, the wallet and the clock are fakes. Create's sends are faked at the service's prepare, submit and confirm, as in
@@ -63,8 +69,9 @@ function chain(contract: Address, head: bigint, steps: Steps) {
       case "contractVersion": return 3n;
       case "usdc": return USDC;
       case "nextId": return reached(s.created, block) ? ID + 1n : ID;
+      // Before the draft is created, its id reads as the empty struct, which the reader reports as "Raffle not found.".
       case "getRaffle": return {
-        seller: SELLER, nft: NFT, tokenId: draft.tokenId, salesEnd: draft.salesEnd, createdAt: blockTime(s.created), drawnAt: 0n, vrfRequestedAt: 0n,
+        seller: reached(s.created, block) ? SELLER : zeroAddress, nft: NFT, tokenId: draft.tokenId, salesEnd: draft.salesEnd, createdAt: blockTime(s.created), drawnAt: 0n, vrfRequestedAt: 0n,
         phase: reached(s.opened, block) ? 1 : 0, escrowed: reached(s.locked, block), snapshotted: false, revealed: false, reserveNonce: draft.reserveNonce,
         reserveCommit: draft.reserveCommit, publicHash: zeroHash, lotCursor: 0n, snapshotTotal: 0n, principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n,
         randomWord: 0n, winner: zeroAddress, packCount: 1, title: draft.title
@@ -225,7 +232,7 @@ afterEach(async () => {
  * window's interval timers, which a listed raffle's background re-read uses, run on the fake clock. `visible` makes the
  * page report itself visible, as pages that check for something only while seen need. `settle` runs the fake clock until
  * `ready` holds, for up to ten seconds, `remount` unmounts the page and mounts it again, as a client-side navigation away
- * and back does, and `click` presses the one button with that text.
+ * and back does, running `away` in between, and `click` presses the one button with that text.
  */
 async function render<P extends object>(load: () => Promise<(props: P) => React.ReactNode>, props: P, saved: Record<string, string> = {}, visible = false) {
   const { container, window, document } = installFakeDom();
@@ -251,8 +258,9 @@ async function render<P extends object>(load: () => Promise<(props: P) => React.
       for (let step = 0; step < 400 && !ready(); step++) await act(async () => { await vi.advanceTimersByTimeAsync(25); });
       if (!ready()) throw new Error(`The page did not settle: ${text()}`);
     },
-    async remount() {
+    async remount(away?: () => Promise<void>) {
       await act(async () => { root.render(null); });
+      if (away) await act(away);
       await act(async () => { root.render(createElement(component, props)); });
     },
     click: (name: string) => click(container, name)
@@ -304,6 +312,30 @@ describe("FU-3 the raffle page Create opens when it finishes", () => {
   });
 });
 
+describe("FU2-3 the raffle page Create opens while the node answering latest is behind the draft's creation", () => {
+  it("control: with nothing confirmed in this page session, as after a full reload, shows the raffle as not found", async () => {
+    vi.useFakeTimers();
+    const c = chain("0x666666666666666666666666666666666666660a", 105n, { created: 100n, nftApproved: 102n, locked: 104n });
+    const wallet = await connectWallet();
+    c.state.lag = { block: 99n, until: Date.now() + 1_000 };
+    const page = await sellerPage(c, wallet);
+    expect(page.text()).toContain("This raffle was not found.");
+  });
+
+  it("waits for the block that showed the NFT locked instead of showing the raffle as not found", async () => {
+    vi.useFakeTimers();
+    const c = chain("0x666666666666666666666666666666666666660b", 101n, { created: 100n });
+    const wallet = await connectWallet();
+    await create(c, wallet);
+    // The studio opens /seller/1. For the next second, "latest" comes from a node at block 99, before the draft.
+    c.state.lag = { block: 99n, until: Date.now() + 1_000 };
+    const page = await sellerPage(c, wallet);
+    expect(page.text()).not.toContain("This raffle was not found.");
+    expect(page.text()).toContain("Your NFT is locked in. Once LABx approves, you can list it here.");
+    expect(page.text()).toContain("State block105");
+  });
+});
+
 describe("FU-11 the studio after Create", () => {
   it("control: with nothing confirmed in this page session, as after a full reload, lists what the node answering latest returns", async () => {
     vi.useFakeTimers();
@@ -347,18 +379,72 @@ describe("FU-4 the raffle page's refresh after the recovery panel confirms a sen
   });
 });
 
+describe("FU2-2 the pages that mount after a List the raffle page confirmed", () => {
+  it("control: with nothing confirmed in this page session, as after a full reload, the seller's page and the studio show the draft before its List", async () => {
+    vi.useFakeTimers();
+    const c = chain("0x6666666666666666666666666666666666666607", 106n, { created: 100n, nftApproved: 101n, locked: 102n, reviewed: 103n, opened: 105n });
+    const wallet = await connectWallet();
+    // For the next second, "latest" comes from a node at block 104, before the List.
+    c.state.lag = { block: 104n, until: Date.now() + 1_000 };
+    const page = await sellerPage(c, wallet);
+    expect(page.text()).toContain("List your raffle");
+    expect(page.text()).toContain("State block104");
+    c.state.lag = { block: 104n, until: Date.now() + 1_000 };
+    const dashboard = await studio(c, wallet);
+    expect(dashboard.text()).toContain("Approved by LABx");
+  });
+
+  /**
+   * As in FU-4: LABx approved the draft at 103, the seller's List was mined at 105, two blocks deep at head 106, and the
+   * seller reloaded while it was confirming. The seller's page confirms it through its recovery while "latest" comes from a
+   * node at block 104, before the List. Afterwards "latest" comes from that node for another second.
+   */
+  async function afterConfirmedList(contract: Address) {
+    const c = chain(contract, 106n, { created: 100n, nftApproved: 101n, locked: 102n, reviewed: 103n, opened: 105n });
+    const list = keccak256(toBytes("list raffle 1"));
+    c.state.mined.set(list, { to: c.manifest.address, input: encodeFunctionData({ abi: raffleAbi, functionName: "openWithPolicy", args: [ID, POLICY_HASH] }), nonce: 3, block: 105n });
+    const saved = { [`labx:outcome:v1:31337:${c.manifest.address.toLowerCase()}:${c.manifest.runtimeCodeHash}:${SELLER.toLowerCase()}:${list}`]: list };
+    const wallet = await connectWallet();
+    c.state.lag = { block: 104n, until: Date.now() + 1_000 };
+    const page = await sellerPage(c, wallet, saved, text => text.includes("Transaction confirmed"));
+    expect(page.text()).toContain("State block106");
+    c.state.lag = { block: 104n, until: Date.now() + 1_000 };
+    return { c, wallet, page };
+  }
+
+  it("does not offer List again on the seller's page mounted again", async () => {
+    vi.useFakeTimers();
+    const { page } = await afterConfirmedList("0x6666666666666666666666666666666666666608");
+    // The seller goes back to the studio and opens the raffle again.
+    await page.remount();
+    await page.settle(() => !page.text().includes("Loading raffle") && !page.text().includes("Updating"));
+    expect(page.text()).not.toContain("List your raffle");
+    expect(page.text()).toContain("State block106");
+  });
+
+  it("lists the raffle as live in the studio", async () => {
+    vi.useFakeTimers();
+    const { c, wallet } = await afterConfirmedList("0x6666666666666666666666666666666666666609");
+    // The seller goes back to the studio.
+    const dashboard = await studio(c, wallet);
+    expect(dashboard.text()).not.toContain("Approved by LABx");
+    expect(dashboard.text()).toContain("Your raffle is live");
+  });
+});
+
 /**
  * The LABx owner's review page for raffle 1 after the owner pressed Approve and the Safe request went out, so the page holds
  * the approval's saved intent and checks for its execution automatically. The draft's NFT is locked at 102. `execute` is
  * the Safe's co-signers executing the approval in block 106, two blocks deep at 107; with `executedBeforeCheck` it happens
- * before the page's first check, and otherwise that check finds the execution still pending.
+ * before the page's first check, and otherwise that check finds the execution still pending. `locks` grants the page's Web
+ * Locks, at once by default.
  */
-async function ownerReviewPage(contract: Address, executedBeforeCheck: boolean) {
+async function ownerReviewPage(contract: Address, executedBeforeCheck: boolean, locks = { request: async (_name: string, run: () => unknown) => run() }) {
   const c = chain(contract, 105n, { created: 100n, nftApproved: 101n, locked: 102n });
   const owner = fixtureTrust.expectedOwner;
   const wallet = await connectWallet(owner);
   // Retiring the saved intent takes a Web Lock; react-dom reads the user agent when it loads.
-  vi.stubGlobal("navigator", { userAgent: navigator.userAgent, locks: { request: async (_name: string, run: () => unknown) => run() } });
+  vi.stubGlobal("navigator", { userAgent: navigator.userAgent, locks });
   const execution = keccak256(toBytes("safe execution"));
   const execute = () => { c.state.steps.reviewed = 106n; c.state.head = 107n; };
   vi.spyOn(c.service, "discoverOwnerExecutions").mockImplementation(async () => {
@@ -380,10 +466,13 @@ async function ownerReviewPage(contract: Address, executedBeforeCheck: boolean) 
   return { c, page, execute };
 }
 
-/** The owner goes back to the queue and opens the raffle again. For the next second, "latest" comes from a node at block 105, before the approval. */
-async function reopenBehindApproval({ c, page }: Awaited<ReturnType<typeof ownerReviewPage>>) {
+/**
+ * The owner goes back to the queue, `away` runs, and the owner opens the raffle again. For the next second, "latest" comes
+ * from a node at block 105, before the approval.
+ */
+async function reopenBehindApproval({ c, page }: Awaited<ReturnType<typeof ownerReviewPage>>, away?: () => Promise<void>) {
   c.state.lag = { block: 105n, until: Date.now() + 1_000 };
-  await page.remount();
+  await page.remount(away);
   await page.settle(() => !page.text().includes("Loading exact review data"));
 }
 
@@ -406,6 +495,46 @@ describe("FU-11 the owner review page after a confirmed approval", () => {
     await act(async () => { review.page.click("Check execution again"); });
     await review.page.settle(() => review.page.text().includes("Approval recorded") && review.page.text().includes("Approved for current draft"));
     await reopenBehindApproval(review);
+    expect(review.page.text()).toContain("Approved for current draft");
+    expect(review.page.text()).not.toContain("Approve this raffle");
+    expect(review.page.text()).toContain("Review block107");
+  });
+});
+
+/** A Web Lock another tab of the owner holds, as while it saves its own review: each request waits until `release`. */
+function heldLock() {
+  const queue: (() => void)[] = [];
+  let held = true;
+  return {
+    get waiting() { return queue.length; },
+    locks: { request: async (_name: string, run: () => unknown) => { if (held) await new Promise<void>(resolve => queue.push(resolve)); return run(); } },
+    release() { held = false; for (const resume of queue.splice(0)) resume(); }
+  };
+}
+
+describe("FU2-6 the owner review page left while its confirmed approval waits for the Web Lock", () => {
+  it("does not offer Approve again when it mounts again behind an approval its automatic check confirmed", async () => {
+    vi.useFakeTimers();
+    const lock = heldLock();
+    const review = await ownerReviewPage("0x666666666666666666666666666666666666660c", true, lock.locks);
+    // The automatic check confirmed the approval and waits for the lock to retire the saved intent.
+    await review.page.settle(() => lock.waiting > 0);
+    // The owner goes back to the queue, the other tab releases the lock, and the owner opens the raffle again.
+    await reopenBehindApproval(review, async () => { lock.release(); });
+    expect(review.page.text()).toContain("Approved for current draft");
+    expect(review.page.text()).not.toContain("Approve this raffle");
+    expect(review.page.text()).toContain("Review block107");
+  });
+
+  it("does not offer Approve again when it mounts again behind an approval the owner's Check execution again confirmed", async () => {
+    vi.useFakeTimers();
+    const lock = heldLock();
+    const review = await ownerReviewPage("0x666666666666666666666666666666666666660d", false, lock.locks);
+    await review.page.settle(() => review.page.text().includes("Check execution again"));
+    review.execute();
+    await act(async () => { review.page.click("Check execution again"); });
+    await review.page.settle(() => lock.waiting > 0);
+    await reopenBehindApproval(review, async () => { lock.release(); });
     expect(review.page.text()).toContain("Approved for current draft");
     expect(review.page.text()).not.toContain("Approve this raffle");
     expect(review.page.text()).toContain("Review block107");

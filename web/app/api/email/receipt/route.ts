@@ -3,7 +3,7 @@ import { address, hash } from "@/lib/chain/validation";
 import { workflowRequestBody } from "@/lib/chain/request-body";
 import { deliverPurchaseReceipt, receiptAuthorizationMessage, resendSender } from "@/lib/receipt-delivery";
 import { authorizedRequest } from "@/lib/request-auth";
-import { serverWorkflow, signatureVerifier } from "@/lib/chain/server";
+import { precheckVerifier, serverWorkflow, signatureVerifier } from "@/lib/chain/server";
 import { activeStore } from "@/lib/store";
 import { fail, json } from "@/lib/http";
 
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     if (typeof body.to !== "string" || typeof body.logIndex !== "number" || typeof body.deadline !== "string" || typeof body.signature !== "string" || !isHex(body.signature)) throw new Error("Receipt request is invalid.");
     const input = { address: address(body.address), to: body.to, transactionHash: hash(body.transactionHash), logIndex: body.logIndex, deadline: body.deadline, signature: body.signature };
     const { context, client } = await serverWorkflow(async signed => {
-      if (!await authorizedRequest(input.address, input.deadline, input.signature, receiptAuthorizationMessage(input, signed.context), Date.now(), signed.verify)) throw new Error("Receipt authorization was refused.");
+      if (!await authorizedRequest(input.address, input.deadline, input.signature, receiptAuthorizationMessage(input, signed.context), Date.now(), precheckVerifier)) throw new Error("Receipt authorization was refused.");
     });
     const transportIdentity = createHash("sha256").update(key).digest("hex");
     const result = await deliverPurchaseReceipt(activeStore(), input, context, client, resendSender(key), from, transportIdentity, Date.now(), signatureVerifier(client));

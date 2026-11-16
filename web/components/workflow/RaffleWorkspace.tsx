@@ -16,7 +16,7 @@ import { isWalletRequestRejected } from "@/lib/chain/wallet-errors";
 import { drawRunnerEnabled } from "@/lib/draw-runner/enabled";
 import { sameAddress } from "@/lib/chain/validation";
 import type { ReserveRecord } from "@/lib/reserve";
-import { confirmedBlockOf } from "@/lib/chain/create-flow";
+import { confirmedBlockOf, noteConfirmedBlock } from "@/lib/chain/confirmed-blocks";
 import { CompleteCreate } from "./CompleteCreate";
 import { SellerDraftForm, type FormDraft, type SaveCommitment } from "./SellerDraftForm";
 import { TransactionFlow } from "./TransactionFlow";
@@ -102,8 +102,12 @@ function sameWorkspace(left: WorkspaceScope, right: WorkspaceScope) {
  */
 export async function readFromBlock<T extends { block: { number: bigint } }>(read: () => Promise<T>, minBlock: bigint, wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)), attempts = 5, active = () => true): Promise<T> {
   for (let attempt = 1; ; attempt++) {
-    const value = await read();
-    if (value.block.number >= minBlock) return value;
+    const value = await read().catch((error: unknown) => {
+      // The raffle exists at a confirmed minimum, so the reader's "Raffle not found." comes from a node behind it.
+      if (minBlock > 0n && error instanceof Error && error.message === "Raffle not found.") return null;
+      throw error;
+    });
+    if (value !== null && value.block.number >= minBlock) return value;
     if (attempt >= attempts) throw new Error("The network hasn’t caught up yet. Try again in a moment.");
     if (active()) await wait(2_000);
     if (!active()) throw new Error("A newer read replaced this one.");
@@ -154,6 +158,8 @@ export function RaffleWorkspace({ browser, id, termsHash, availableActions, save
   const revealedAt = useRevealTime(browser.kind === "configured" ? browser.service : null, scopedState.kind === "ready" ? scopedState.snapshot : null, mode === "seller" && drawRunnerEnabled());
 
   async function refresh(minBlock?: bigint) {
+    // A confirmed block passed here also becomes the minimum of the studio scan and of a later raffle page.
+    if (minBlock !== undefined && browser.kind === "configured") noteConfirmedBlock(browser.service.manifest, id, minBlock);
     const observedScope = workspaceScope(browser, id);
     if (!sameWorkspace(observedScope, currentScope.current)) return;
     if (minBlock !== undefined && minBlock > confirmedBlock.current) confirmedBlock.current = minBlock;
@@ -268,7 +274,8 @@ export function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availab
     const owner = sameAddress(walletSnapshot.account, snapshot.owner);
     void Promise.all([
       browser.service.readAccount({ id: snapshot.id, account: walletSnapshot.account, block: snapshot.block }),
-      owner && browser.service.contractWallet({ account: walletSnapshot.account })
+      // A failed code read offers the owner's controls as before this check and shows no error; submit still refuses a contract wallet.
+      owner && browser.service.contractWallet({ account: walletSnapshot.account }).catch(() => false)
     ]).then(([next, contract]) => {
       if (version === accountRequest.current) { setAccount(next); setContractOwner(contract); setAccountState("ready"); }
     }).catch((error: unknown) => {

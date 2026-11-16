@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { formatEther, isHex, zeroAddress, zeroHash, type Address, type Hex } from "viem";
 import { useBench } from "@/lib/bench";
-import { confirmedBlockOf, noteConfirmedBlock } from "@/lib/chain/create-flow";
+import { confirmedBlockOf, noteConfirmedBlock } from "@/lib/chain/confirmed-blocks";
 import { parseOwnerExecutionIntent, serializeOwnerExecutionIntent } from "@/lib/chain/owner-execution";
 import type { OwnerExecutionDiscoveryCursor } from "@/lib/chain/owner-execution-discovery";
 import { chainName, explorerAddress, explorerToken, safeQueue } from "@/lib/chain/networks";
@@ -655,12 +655,14 @@ function OwnerExecutionFlowScope({ service, wallet, currentWallet, review, onRec
             pendingHash ??= confirmation.hash;
             continue;
           }
+          // Noted before retiring the intent: the page can be left while it waits for the Web Lock, and a retired intent
+          // with no noted block lets the next mount read from a node behind this confirmation.
+          noteConfirmedBlock(service.manifest, intent.action.id, confirmation.blockNumber);
           await retireIntent(intent);
           if (!isCurrent(operation)) return;
           setHashInput(confirmation.hash);
           discoveryOperation.current = null;
           setState({ kind: "executed", confirmation });
-          noteConfirmedBlock(service.manifest, intent.action.id, confirmation.blockNumber);
           await onRecorded(confirmation.blockNumber);
           return;
         } catch (error) {
@@ -867,13 +869,14 @@ function OwnerExecutionFlowScope({ service, wallet, currentWallet, review, onRec
       if (!isCurrent(operation)) return;
       if (confirmation.kind === "pending") setState({ kind: "pending", intent, hash: confirmation.hash, confirmationOnly });
       else {
+        // Noted before retiring the intent, as in discover.
+        noteConfirmedBlock(service.manifest, intent.action.id, confirmation.blockNumber);
         await retireIntent(intent);
         if (!isCurrent(operation)) return;
         discoveryCursor.current = undefined;
         setDiscovery({ kind: "idle" });
         setDiscoveryBusy(false);
         setState({ kind: "executed", confirmation });
-        noteConfirmedBlock(service.manifest, intent.action.id, confirmation.blockNumber);
         if (!isCurrent(operation)) return;
         await onRecorded(confirmation.blockNumber);
       }

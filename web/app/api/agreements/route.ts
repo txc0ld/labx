@@ -4,7 +4,7 @@ import { workflowRequestBody } from "@/lib/chain/request-body";
 import { agreementMessage, recordAgreement } from "@/lib/agreement-record";
 import { authorizedRequest } from "@/lib/request-auth";
 import { activeStore } from "@/lib/store";
-import { serverWorkflow, signatureVerifier } from "@/lib/chain/server";
+import { precheckVerifier, serverWorkflow, signatureVerifier } from "@/lib/chain/server";
 import { raffleAbi } from "@/lib/chain/abi";
 import { requirePublishedTerms, TERMS_VERSION } from "@/lib/published-terms";
 export async function POST(request: Request) {
@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     if (body.terms !== true || body.rules !== true || body.age !== true || typeof body.deadline !== "string" || typeof body.signature !== "string" || !isHex(body.signature)) throw new Error("Signed agreements are required.");
     const input = { address: address(body.address), pieceId: body.pieceId, terms: true, rules: true, age: true, termsHash: hash(body.termsHash), deadline: body.deadline, signature: body.signature };
     const { context, client, block } = await serverWorkflow(async signed => {
-      if (!await authorizedRequest(input.address, input.deadline, input.signature, agreementMessage(input, signed.context), Date.now(), signed.verify)) throw new Error("Agreement authorization was refused.");
+      if (!await authorizedRequest(input.address, input.deadline, input.signature, agreementMessage(input, signed.context), Date.now(), precheckVerifier)) throw new Error("Agreement authorization was refused.");
     });
     const policy = await client.readContract({ address: context.contract, abi: raffleAbi, functionName: "getRafflePolicy", args: [BigInt(body.pieceId)], blockNumber: block.number });
     requirePublishedTerms(policy.termsHash);

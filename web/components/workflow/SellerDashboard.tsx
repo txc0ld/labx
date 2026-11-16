@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { Address } from "viem";
-import { newestConfirmedBlock } from "@/lib/chain/create-flow";
+import { newestConfirmedBlock } from "@/lib/chain/confirmed-blocks";
 import { SELLER_FEE_BPS, sellerAccounting } from "@/lib/chain/fees";
 import type { BrowserService, RaffleService } from "@/lib/chain/ports";
 import { scanSellerPortfolio, sellerPortfolioTotals } from "@/lib/chain/seller-portfolio";

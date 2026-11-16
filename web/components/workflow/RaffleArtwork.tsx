@@ -31,7 +31,9 @@ export function RaffleArtwork({ service, snapshot, compact = false, showDescript
     setState(current => shown(current) ? current : { kind: "loading" });
     void service.readArtwork({ id: snapshot.id, block: snapshot.block }).then((metadata) => {
       if (version !== request.current) return;
-      lastRead.current = { nft, at };
+      // readArtwork reports a failed tokenURI or metadata read as no image, so only an image ends the re-reads; a token
+      // without one is read again at each new raffle read.
+      if (metadata.image !== null) lastRead.current = { nft, at };
       setState({ kind: "ready", metadata, broken: false, nft });
     }).catch(() => {
       if (version === request.current) setState(current => shown(current) ? current : { kind: "unavailable" });
