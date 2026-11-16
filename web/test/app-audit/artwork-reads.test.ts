@@ -36,9 +36,10 @@ const raffleAt = (number: bigint, tokenId = 7n) => ({ id: ID, block: blockAt(num
 /**
  * A node with the reviewed contract code, where raffle 7 is a draft for the token `tokenAt` gives at each block, and a metadata
  * host. `tokenUriReads` and `metadataFetches` count their reads; `tokenIds` lists the tokens whose URI was read. The node
- * answers a read of the `held` token's URI only once `release` is called.
+ * answers a read of the `held` token's URI only once `release` is called. `failFirst` makes the first token URI read or the
+ * first metadata fetch fail, as a node or a metadata host can for a moment.
  */
-function fakeNode(tokenAt: (block: bigint) => bigint = () => 7n, held?: bigint) {
+function fakeNode(tokenAt: (block: bigint) => bigint = () => 7n, held?: bigint, failFirst?: "token URI" | "metadata") {
   let release = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
   const node = { tokenUriReads: 0, metadataFetches: 0, tokenIds: [] as bigint[], release };
@@ -58,6 +59,7 @@ function fakeNode(tokenAt: (block: bigint) => bigint = () => 7n, held?: bigint) 
           if (functionName !== "tokenURI") throw new Error(`Unexpected NFT read ${functionName}`);
           node.tokenUriReads += 1;
           node.tokenIds.push(tokenId as bigint);
+          if (failFirst === "token URI" && node.tokenUriReads === 1) throw new Error("upstream request timed out");
           if (tokenId === held) await gate;
           return encodeFunctionResult({ abi: erc721Abi, functionName, result: `https://metadata.example.org/${tokenId}.json` });
         }
@@ -77,6 +79,7 @@ function fakeNode(tokenAt: (block: bigint) => bigint = () => 7n, held?: bigint) 
   const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, address: LABX, runtimeCodeHash: keccak256(CODE), version: 3, deploymentBlock: 1n, usdc: USDC };
   vi.stubGlobal("fetch", async (url: string) => {
     node.metadataFetches += 1;
+    if (failFirst === "metadata" && node.metadataFetches === 1) return new Response("", { status: 503 });
     const description = url.endsWith("/8.json") ? "A garden at dawn." : "A garden at night.";
     return new Response(JSON.stringify({ name: "Token", description, image: IMAGE }), { headers: { "content-type": "application/json" } });
   });
@@ -131,5 +134,17 @@ describe("CF-3 the raffle artwork across raffle re-reads", () => {
     const { node, service } = fakeNode();
     expect(await rereads(service, [raffleAt(100n), raffleAt(149n), raffleAt(150n), raffleAt(151n)])).toEqual({ shown: "ready", text: "A garden at night." });
     expect({ tokenUriReads: node.tokenUriReads, metadataFetches: node.metadataFetches }).toEqual({ tokenUriReads: 2, metadataFetches: 2 });
+  });
+});
+
+/** FU2-7: readArtwork answers a failed token URI or metadata read with no image, and that answer ended the re-reads. */
+describe("FU2-7 the raffle artwork after a failed read", () => {
+  it.each([
+    ["token URI", { tokenUriReads: 2, metadataFetches: 1 }],
+    ["metadata", { tokenUriReads: 2, metadataFetches: 2 }]
+  ] as const)("reads the artwork again at the next raffle re-read after a failed %s read, then not again", async (failed, reads) => {
+    const { node, service } = fakeNode(undefined, undefined, failed);
+    expect(await rereads(service, [raffleAt(100n), raffleAt(101n), raffleAt(102n)])).toEqual({ shown: "ready", text: "A garden at night." });
+    expect({ tokenUriReads: node.tokenUriReads, metadataFetches: node.metadataFetches }).toEqual(reads);
   });
 });
