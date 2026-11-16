@@ -102,8 +102,12 @@ function sameWorkspace(left: WorkspaceScope, right: WorkspaceScope) {
  */
 export async function readFromBlock<T extends { block: { number: bigint } }>(read: () => Promise<T>, minBlock: bigint, wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)), attempts = 5, active = () => true): Promise<T> {
   for (let attempt = 1; ; attempt++) {
-    const value = await read();
-    if (value.block.number >= minBlock) return value;
+    const value = await read().catch((error: unknown) => {
+      // The raffle exists at a confirmed minimum, so the reader's "Raffle not found." comes from a node behind it.
+      if (minBlock > 0n && error instanceof Error && error.message === "Raffle not found.") return null;
+      throw error;
+    });
+    if (value !== null && value.block.number >= minBlock) return value;
     if (attempt >= attempts) throw new Error("The network hasn’t caught up yet. Try again in a moment.");
     if (active()) await wait(2_000);
     if (!active()) throw new Error("A newer read replaced this one.");

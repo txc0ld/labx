@@ -9,6 +9,8 @@
  * after its approval was confirmed, started with no minimum block and offered Approve again.
  * FU2-2: a List the raffle page confirmed raised only that page's own minimum; the page mounted again and the studio
  * started with none.
+ * FU2-3: the raffle page Create opens took the reader's "Raffle not found." from a node behind the draft's creation as
+ * final, although Create had noted a block at which the raffle exists.
  *
  * The pages render in a React root over the fake DOM with the real raffle service, wallet session and outcome owner. The
  * RPC, the wallet and the clock are fakes. Create's sends are faked at the service's prepare, submit and confirm, as in
@@ -65,8 +67,9 @@ function chain(contract: Address, head: bigint, steps: Steps) {
       case "contractVersion": return 3n;
       case "usdc": return USDC;
       case "nextId": return reached(s.created, block) ? ID + 1n : ID;
+      // Before the draft is created, its id reads as the empty struct, which the reader reports as "Raffle not found.".
       case "getRaffle": return {
-        seller: SELLER, nft: NFT, tokenId: draft.tokenId, salesEnd: draft.salesEnd, createdAt: blockTime(s.created), drawnAt: 0n, vrfRequestedAt: 0n,
+        seller: reached(s.created, block) ? SELLER : zeroAddress, nft: NFT, tokenId: draft.tokenId, salesEnd: draft.salesEnd, createdAt: blockTime(s.created), drawnAt: 0n, vrfRequestedAt: 0n,
         phase: reached(s.opened, block) ? 1 : 0, escrowed: reached(s.locked, block), snapshotted: false, revealed: false, reserveNonce: draft.reserveNonce,
         reserveCommit: draft.reserveCommit, publicHash: zeroHash, lotCursor: 0n, snapshotTotal: 0n, principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n,
         randomWord: 0n, winner: zeroAddress, packCount: 1, title: draft.title
@@ -301,6 +304,30 @@ describe("FU-3 the raffle page Create opens when it finishes", () => {
     c.state.lag = { block: 103n, until: Date.now() + 1_000 };
     const page = await sellerPage(c, wallet);
     expect(page.text()).not.toContain("Finish creating your raffle");
+    expect(page.text()).toContain("Your NFT is locked in. Once LABx approves, you can list it here.");
+    expect(page.text()).toContain("State block105");
+  });
+});
+
+describe("FU2-3 the raffle page Create opens while the node answering latest is behind the draft's creation", () => {
+  it("control: with nothing confirmed in this page session, as after a full reload, shows the raffle as not found", async () => {
+    vi.useFakeTimers();
+    const c = chain("0x666666666666666666666666666666666666660a", 105n, { created: 100n, nftApproved: 102n, locked: 104n });
+    const wallet = await connectWallet();
+    c.state.lag = { block: 99n, until: Date.now() + 1_000 };
+    const page = await sellerPage(c, wallet);
+    expect(page.text()).toContain("This raffle was not found.");
+  });
+
+  it("waits for the block that showed the NFT locked instead of showing the raffle as not found", async () => {
+    vi.useFakeTimers();
+    const c = chain("0x666666666666666666666666666666666666660b", 101n, { created: 100n });
+    const wallet = await connectWallet();
+    await create(c, wallet);
+    // The studio opens /seller/1. For the next second, "latest" comes from a node at block 99, before the draft.
+    c.state.lag = { block: 99n, until: Date.now() + 1_000 };
+    const page = await sellerPage(c, wallet);
+    expect(page.text()).not.toContain("This raffle was not found.");
     expect(page.text()).toContain("Your NFT is locked in. Once LABx approves, you can list it here.");
     expect(page.text()).toContain("State block105");
   });
