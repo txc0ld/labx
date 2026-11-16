@@ -3,6 +3,7 @@
  * wallet. The approved manifests name a Safe as the owner, and LABx refuses every direct send from a contract wallet
  * (RaffleService.submit), so the page's Cancel draft dead-ended for it. The page now reads once per account and session
  * whether the owner it is connected as is a contract wallet, by the same rule submit applies, and points to the review page.
+ * FU2-5: a failed read of the owner's code failed the owner's whole account read and showed the RPC's raw error text.
  *
  * The public page (RaffleWorkspace, with the props LiveRaffle passes) renders in a React root over the fake DOM with the real
  * raffle service and wallet session. The RPC and the wallet are fakes. Raffle 1 is an escrowed draft, which the owner may cancel.
@@ -37,9 +38,12 @@ const blockTime = (number: bigint) => 1_800_000_000n + number * 12n;
 const blockHash = (number: bigint) => keccak256(toBytes(`block ${number}`));
 const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, version: 3, address: LABX, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
 
-/** The chain at block 100, where the owner's address holds `ownerCode`. `ownerCodeReads` counts the reads of that code. */
+/**
+ * The chain at block 100, where the owner's address holds `ownerCode`. `ownerCodeReads` counts the reads of that code, and
+ * the next `failingCodeReads` of them fail as an RPC that timed out.
+ */
 function chain(ownerCode: Hex) {
-  const state = { head: 100n, ownerCodeReads: 0 };
+  const state = { head: 100n, ownerCodeReads: 0, failingCodeReads: 0 };
   function raffleRead(functionName: string): unknown {
     switch (functionName) {
       case "contractVersion": return 3n;
@@ -105,6 +109,10 @@ function chain(ownerCode: Hex) {
       case "eth_getCode":
         if ((args[0] as string).toLowerCase() !== OWNER.toLowerCase()) return CODE;
         state.ownerCodeReads += 1;
+        if (state.failingCodeReads > 0) {
+          state.failingCodeReads -= 1;
+          throw new Error("upstream request timed out");
+        }
         return ownerCode;
       case "eth_getBlockByNumber": {
         const number = args[0] === "latest" ? state.head : BigInt(args[0] as Hex);
@@ -186,6 +194,27 @@ describe("CF-2 the public raffle page for the LABx owner", () => {
     expect(page.text()).toContain("State block102");
     expect(page.text()).toContain(POINTER);
     expect(state.ownerCodeReads).toBe(1);
+  });
+
+  it("offers Cancel draft as before CF-2, without the read's error, when the owner's code read fails", async () => {
+    const { client, state } = chain(SAFE_CODE);
+    state.failingCodeReads = 1;
+    const page = await ownerPage(client, state);
+    expect(state.ownerCodeReads).toBe(1);
+    expect(page.buttons("Cancel draft")).toBe(1);
+    expect(page.text()).not.toContain(POINTER);
+    expect(page.text()).not.toContain("An unknown RPC error occurred.");
+    expect(page.text()).not.toContain("upstream request timed out");
+  });
+
+  it("control: reads the owner's code again at the next account read after a failed one", async () => {
+    const { client, state } = chain(SAFE_CODE);
+    state.failingCodeReads = 1;
+    const page = await ownerPage(client, state);
+    await page.refresh();
+    expect(state.ownerCodeReads).toBe(2);
+    expect(page.buttons("Cancel draft")).toBe(0);
+    expect(page.text()).toContain(POINTER);
   });
 
   it.each([["an account without code", "0x"], ["an EIP-7702 account", DELEGATED]] as const)("control: offers Cancel draft to an owner that is %s", async (_name, code) => {

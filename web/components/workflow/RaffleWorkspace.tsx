@@ -274,7 +274,8 @@ export function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availab
     const owner = sameAddress(walletSnapshot.account, snapshot.owner);
     void Promise.all([
       browser.service.readAccount({ id: snapshot.id, account: walletSnapshot.account, block: snapshot.block }),
-      owner && browser.service.contractWallet({ account: walletSnapshot.account })
+      // A failed code read offers the owner's controls as before this check and shows no error; submit still refuses a contract wallet.
+      owner && browser.service.contractWallet({ account: walletSnapshot.account }).catch(() => false)
     ]).then(([next, contract]) => {
       if (version === accountRequest.current) { setAccount(next); setContractOwner(contract); setAccountState("ready"); }
     }).catch((error: unknown) => {
