@@ -216,6 +216,7 @@ async function setupActualSdk(
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.resetModules();
@@ -445,6 +446,7 @@ describe("independent installed AppKit restoration race", () => {
   });
 
   it("cleans an adopted SDK session without a prompt when readiness times out", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const methods = await setupActualSdk(0, "walletConnect", new Promise<void>(() => {}));
     const [{ createAppKitProvider }, { BrowserWalletSession }] = await Promise.all([
       import("../lib/chain/appkit-provider"),
@@ -457,6 +459,7 @@ describe("independent installed AppKit restoration race", () => {
     if (!appKit) throw new Error("The actual AppKit fixture did not initialize.");
     const open = vi.spyOn(appKit, "open");
 
+    await vi.advanceTimersByTimeAsync(20_000);
     await restoration;
 
     expect(wallet.getSnapshot()).toMatchObject({ kind: "disconnected" });
@@ -503,6 +506,7 @@ describe("independent installed AppKit restoration race", () => {
   });
 
   it("locally releases a pre-publication SDK restore after a new Connect is cancelled", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const publication = (() => {
       let resolve = () => {};
       return { promise: new Promise<void>(yes => { resolve = yes; }), resolve };
@@ -526,7 +530,7 @@ describe("independent installed AppKit restoration race", () => {
     wallet.cancelConnection(owner);
     wallet.dispose();
 
-    await new Promise(resolve => setTimeout(resolve, 20_250));
+    await vi.advanceTimersByTimeAsync(20_250);
     expect(open).not.toHaveBeenCalled();
     publication.resolve();
     await expect(restoration).resolves.toMatchObject({ kind: "disconnected" });
