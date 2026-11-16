@@ -1424,7 +1424,7 @@ position, or reverts when the count had already finished.
   that replacement's fees".
 
 #### Known limits of the runner's send path, not fixed
-> Update, 16 November 2026: limit 3 (a kill or store failure between broadcast and record write) is closed by recording before broadcasting; limits 1 and 2 remain. See `docs/audits/app-audit.md`, issue I-15.
+> Update, 16 November 2026: limit 3 (a kill or store failure between broadcast and record write) is closed by recording before broadcasting; limits 1 and 2 remain. See `docs/audits/app-audit.md`, issue I-15. The record is now append-only (one slot per send) and a new status `record-full` stops sends at a nonce after 16 recorded sends; see I-21.
 
 The second independent review would not fund the runner on mainnet because of the first two items. Both exist on
 `main` today and are not made worse by this branch. They are recorded here for the owner's decision, together with
