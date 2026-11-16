@@ -451,3 +451,12 @@ Left for the owner: consolidating the opt-in switches into four lanes (it revers
 - Repository settings (U05): `.gitignore` now covers every `.env*` file except `.env.example`, the `.next-*` build directories, `/artifacts/` and local Claude settings and worktrees (the owner's `artifacts/` files stay on disk, now ignored); `.editorconfig` records today's style and leaves contract source, vendored libraries, deployment records and Markdown line breaks alone; `.nvmrc` names Node 22.
 - Checks: the independent review (PASS at `433da91`) found no behavior change. It compared minified builds of every changed production file and the string literals of every bundle, and reran the default suite, the type check with the unused-code flags and the chain lane. Default suite after the merge: 1,700 passed, 2 expected failures, 446 skipped (1,591 before, plus 117, minus the 8 retired runs); type check clean.
 - Left from the review, low: two values are still exported but used only in their own file (the deferred unexport item); build chunk names depend on the checkout path, so build comparisons must use one directory. Outside the repository, `/home/tx/labx-e2e/mainnet-rehearsal/approved-deployments-rehearsal.patch` has the deleted `LEGACY_RUNTIME_HASH` line as context and needs a refresh before it is applied again.
+
+
+### Documentation index (U29, merged at `df73b90`)
+
+- `docs/README.md` indexes every tracked document: the root documents, the deployment records, the five audits and the build records by topic, with the historical ones labelled. `docs/build/README.md` now lists the five build records it was missing and the November audits.
+- `SECURITY-REVIEW.md`, which reviews the retired v1 contract, moved unchanged to `docs/audits/SECURITY-REVIEW.md`, and its one inbound reference follows it.
+- README's mainnet paragraph now states only what `deployments/mainnet.json` records: the deployment offered the raffle and its VRF subscription to the Safe, and the Safe's acceptance is not recorded in the repository. `SECURITY.md` now says the registry holds the Sepolia v3 and mainnet v3 entries. `LAUNCH.md` names both releases in its first sentence.
+- Checks: the independent review passed; links resolve, every command the root docs name exists, and the diff touches documentation only. Default suite unchanged.
+- For the owner: a dated record of the Safe's acceptance (its transaction hashes, or an `owner()` read) would let README cite ownership directly.
