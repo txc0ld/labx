@@ -96,34 +96,34 @@ describe("draw runner decision table", () => {
 
 describe("draw runner scan window", () => {
   it("covers every raffle when there are fewer than the limit", () => {
-    expect(scanWindow(1n, 1n, 1n, 50)).toEqual({ ids: [], nextCursor: 1n });
-    expect(scanWindow(1n, 1n, 4n, 50)).toEqual({ ids: [1n, 2n, 3n], nextCursor: 1n });
-    expect(scanWindow(2n, 1n, 4n, 50)).toEqual({ ids: [2n, 3n, 1n], nextCursor: 2n });
+    expect(scanWindow(1n, 1n, [], 1n, 50)).toEqual({ ids: [], nextCursor: 1n });
+    expect(scanWindow(1n, 1n, [], 4n, 50)).toEqual({ ids: [1n, 2n, 3n], nextCursor: 1n });
+    expect(scanWindow(2n, 1n, [], 4n, 50)).toEqual({ ids: [2n, 3n, 1n], nextCursor: 2n });
   });
   it("resumes from the cursor and wraps past the newest raffle", () => {
-    const first = scanWindow(1n, 1n, 121n, 50);
+    const first = scanWindow(1n, 1n, [], 121n, 50);
     expect(first.ids[0]).toBe(1n); expect(first.ids.at(-1)).toBe(50n); expect(first.nextCursor).toBe(51n);
-    const third = scanWindow(101n, 1n, 121n, 50);
+    const third = scanWindow(101n, 1n, [], 121n, 50);
     expect(third.ids.slice(0, 2)).toEqual([101n, 102n]); expect(third.ids.slice(19, 21)).toEqual([120n, 1n]);
     expect(third.ids).toHaveLength(50); expect(third.nextCursor).toBe(31n);
   });
   it("restarts at the first raffle when the saved cursor is out of range", () => {
-    expect(scanWindow(0n, 1n, 4n, 2)).toEqual({ ids: [1n, 2n], nextCursor: 3n });
-    expect(scanWindow(99n, 1n, 4n, 2)).toEqual({ ids: [1n, 2n], nextCursor: 3n });
+    expect(scanWindow(0n, 1n, [], 4n, 2)).toEqual({ ids: [1n, 2n], nextCursor: 3n });
+    expect(scanWindow(99n, 1n, [], 4n, 2)).toEqual({ ids: [1n, 2n], nextCursor: 3n });
   });
   it("starts at the low-water mark and wraps back to it instead of to the first raffle", () => {
-    expect(scanWindow(1n, 11n, 21n, 50)).toEqual({ ids: Array.from({ length: 10 }, (_, index) => BigInt(index + 11)), nextCursor: 11n });
-    expect(scanWindow(18n, 11n, 21n, 5)).toEqual({ ids: [18n, 19n, 20n, 11n, 12n], nextCursor: 13n });
-    expect(scanWindow(5n, 21n, 21n, 50)).toEqual({ ids: [], nextCursor: 21n });
+    expect(scanWindow(1n, 11n, [], 21n, 50)).toEqual({ ids: Array.from({ length: 10 }, (_, index) => BigInt(index + 11)), nextCursor: 11n });
+    expect(scanWindow(18n, 11n, [], 21n, 5)).toEqual({ ids: [18n, 19n, 20n, 11n, 12n], nextCursor: 13n });
+    expect(scanWindow(5n, 21n, [], 21n, 50)).toEqual({ ids: [], nextCursor: 21n });
   });
 });
 
 describe("draw runner low-water mark", () => {
   const raffles = (phases: readonly number[]) => phases.map(phase => snapshot({ phase }).raffle);
-  function scan(phases: readonly number[], options: { cursor?: bigint; lowWater?: bigint; limit?: number; timeoutMs?: number; read?: (id: bigint) => Promise<Raffle> | undefined } = {}) {
+  function scan(phases: readonly number[], options: { cursor?: bigint; lowWater?: bigint; open?: bigint[]; limit?: number; timeoutMs?: number; read?: (id: bigint) => Promise<Raffle> | undefined } = {}) {
     const all = raffles(phases);
     return scanRaffles({
-      cursor: options.cursor ?? 1n, lowWater: options.lowWater ?? 1n, nextId: BigInt(phases.length + 1), limit: options.limit ?? SCAN_LIMIT, timeoutMs: options.timeoutMs ?? 10_000,
+      cursor: options.cursor ?? 1n, lowWater: options.lowWater ?? 1n, open: options.open ?? [], nextId: BigInt(phases.length + 1), limit: options.limit ?? SCAN_LIMIT, timeoutMs: options.timeoutMs ?? 10_000,
       read: async id => options.read?.(id) ?? all[Number(id) - 1], keep: () => false, final: finalPhase
     });
   }
@@ -131,10 +131,23 @@ describe("draw runner low-water mark", () => {
   it("counts only settled and cancelled raffles as final", () => {
     expect([0, 1, 2, 3, 4, 5, 6].map(phase => finalPhase(snapshot({ phase }).raffle))).toEqual([false, false, false, false, false, true, true]);
   });
-  it("moves over settled and cancelled raffles from the mark and stops at the first that is not", async () => {
-    expect((await scan([5, 6, 5, 0, 5, 6])).lowWater).toBe(4n);
-    for (const phase of [0, 1, 2, 3, 4]) expect((await scan([5, phase, 5])).lowWater).toBe(2n);
-    expect((await scan([5, 6, 5])).lowWater).toBe(4n);
+  it("moves over settled and cancelled raffles from the mark, and lists the raffles it passes on the way that are not", async () => {
+    expect(await scan([5, 6, 5, 0, 5, 6])).toMatchObject({ lowWater: 7n, open: [4n] });
+    for (const phase of [0, 1, 2, 3, 4]) expect(await scan([5, phase, 5])).toMatchObject({ lowWater: 4n, open: [2n] });
+    expect(await scan([5, 6, 5])).toMatchObject({ lowWater: 4n, open: [] });
+    // Raffles that are not final with no final raffle above them stay above the mark.
+    expect(await scan([5, 0, 5, 0, 0])).toMatchObject({ lowWater: 4n, open: [2n] });
+  });
+  it("reads the listed raffles, drops those now settled or cancelled, and keeps those it did not read", async () => {
+    const read: bigint[] = [];
+    // Raffles 1 and 2 were listed below the mark at 3. Raffle 1 has since been cancelled.
+    expect(await scan([6, 0, 5, 5], { lowWater: 3n, open: [1n, 2n], read: id => { read.push(id); return undefined; } })).toMatchObject({ lowWater: 5n, open: [2n], nextCursor: 1n });
+    expect(read).toEqual([1n, 2n, 3n, 4n]);
+    expect(await scan([6, 0, 5, 5], { lowWater: 3n, open: [1n, 2n], cursor: 3n, limit: 2 })).toMatchObject({ lowWater: 5n, open: [1n, 2n], nextCursor: 1n });
+  });
+  it("lists no more raffles than one scan reads, and then waits at the first raffle it cannot list", async () => {
+    expect(await scan([0, 0, 0, 5], { lowWater: 3n, open: [1n, 2n], cursor: 3n, limit: 2 })).toMatchObject({ lowWater: 3n, open: [1n, 2n] });
+    expect(await scan([0, 0, 0, 5], { lowWater: 3n, open: [1n, 2n], cursor: 3n, limit: 3 })).toMatchObject({ lowWater: 5n, open: [1n, 2n, 3n] });
   });
   it("never moves past a raffle whose read failed or did not finish", async () => {
     expect(await scan([5, 5, 5, 5, 5], { read: id => id === 3n ? Promise.reject(new Error("rpc failed")) : undefined })).toMatchObject({ lowWater: 3n, stop: "interrupted" });
@@ -146,7 +159,7 @@ describe("draw runner low-water mark", () => {
   });
   it("starts from the first raffle when the mark is above the raffle count", async () => {
     const read: bigint[] = [];
-    expect(await scan([0, 5], { lowWater: 9n, read: id => { read.push(id); return undefined; } })).toMatchObject({ lowWater: 1n });
+    expect(await scan([0, 5], { lowWater: 9n, open: [3n], read: id => { read.push(id); return undefined; } })).toMatchObject({ lowWater: 3n, open: [1n] });
     expect(read).toEqual([1n, 2n]);
   });
 });
@@ -161,24 +174,24 @@ describe("draw runner scan reads", () => {
     expect(SCAN_CONCURRENCY).toBe(8);
     let active = 0, peak = 0;
     const read = async (id: bigint) => { active++; peak = Math.max(peak, active); await new Promise(done => setTimeout(done, 1)); active--; return id; };
-    const result = await scanRaffles({ cursor: 991n, lowWater: 1n, nextId: 1001n, limit: SCAN_LIMIT, timeoutMs: 10_000, read, keep: even, final: never });
+    const result = await scanRaffles({ cursor: 991n, lowWater: 1n, open: [], nextId: 1001n, limit: SCAN_LIMIT, timeoutMs: 10_000, read, keep: even, final: never });
     expect(peak).toBe(SCAN_CONCURRENCY);
-    expect(result).toEqual({ candidates: [...ids(1000).slice(990), ...ids(490)].filter(even), nextCursor: 491n, lowWater: 1n, stop: null, readCount: 500 });
+    expect(result).toEqual({ candidates: [...ids(1000).slice(990), ...ids(490)].filter(even), nextCursor: 491n, lowWater: 1n, open: [], stop: null, readCount: 500 });
   });
 
   it("keeps the raffles before a failed read and resumes after it", async () => {
     const read = async (id: bigint) => { if (id === 7n) throw new Error("rpc failed"); return id; };
-    expect(await scanRaffles({ cursor: 1n, lowWater: 1n, nextId: 21n, limit: 20, timeoutMs: 10_000, read, keep: () => true, final: never }))
-      .toEqual({ candidates: ids(6), nextCursor: 8n, lowWater: 1n, stop: "interrupted", readCount: 6 });
-    expect(await scanRaffles({ cursor: 1n, lowWater: 1n, nextId: 21n, limit: 7, timeoutMs: 10_000, read, keep: () => true, final: never }))
-      .toEqual({ candidates: ids(6), nextCursor: 8n, lowWater: 1n, stop: "interrupted", readCount: 6 });
+    expect(await scanRaffles({ cursor: 1n, lowWater: 1n, open: [], nextId: 21n, limit: 20, timeoutMs: 10_000, read, keep: () => true, final: never }))
+      .toEqual({ candidates: ids(6), nextCursor: 8n, lowWater: 1n, open: [], stop: "interrupted", readCount: 6 });
+    expect(await scanRaffles({ cursor: 1n, lowWater: 1n, open: [], nextId: 21n, limit: 7, timeoutMs: 10_000, read, keep: () => true, final: never }))
+      .toEqual({ candidates: ids(6), nextCursor: 8n, lowWater: 1n, open: [], stop: "interrupted", readCount: 6 });
   });
 
   it("keeps the raffles read before the time ran out, resumes at the first unread raffle and starts no read after that", async () => {
     const reads: bigint[] = [];
     const read = (id: bigint) => { reads.push(id); return id === 5n ? new Promise<bigint>(() => {}) : new Promise<bigint>(done => setTimeout(() => done(id), 2)); };
-    expect(await scanRaffles({ cursor: 1n, lowWater: 1n, nextId: 1001n, limit: SCAN_LIMIT, timeoutMs: 30, read, keep: () => true, final: never }))
-      .toEqual({ candidates: ids(4), nextCursor: 5n, lowWater: 1n, stop: "deadline", readCount: 4 });
+    expect(await scanRaffles({ cursor: 1n, lowWater: 1n, open: [], nextId: 1001n, limit: SCAN_LIMIT, timeoutMs: 30, read, keep: () => true, final: never }))
+      .toEqual({ candidates: ids(4), nextCursor: 5n, lowWater: 1n, open: [], stop: "deadline", readCount: 4 });
     const count = reads.length;
     expect(count).toBeGreaterThan(SCAN_CONCURRENCY);
     expect(count).toBeLessThan(SCAN_LIMIT);
@@ -431,9 +444,9 @@ function fakeChain(raffles: Record<string, FakeRaffle>, options: FakeOptions = {
   const chain: DrawChain = {
     runner, contract,
     async privilegedAddresses() { if (options.privileged instanceof Error) throw options.privileged; return options.privileged ?? [owner]; },
-    scan(cursor, lowWater, limit, timeoutMs) {
+    scan(cursor, lowWater, open, limit, timeoutMs) {
       return scanRaffles({
-        cursor, lowWater, nextId: BigInt(Object.keys(raffles).length + 1), limit, timeoutMs,
+        cursor, lowWater, open, nextId: BigInt(Object.keys(raffles).length + 1), limit, timeoutMs,
         async read(id) { scanned.push(id); return options.scanRead?.(id, current(id).raffle) ?? current(id).raffle; },
         keep: raffle => mayNeedRunner(raffle, { now: SALES_END + 1n, drawStartGrace: GRACE, revealGrace: GRACE }),
         final: finalPhase
@@ -914,6 +927,43 @@ describe("draw runner cron handler", () => {
     expect(sent.filter(item => item.action === "snapshot")).toHaveLength(3);
     expect(body).toMatchObject({ ok: true, status: "complete" });
   });
+  it("quotes each smaller count batch on its own, then reads, prepares and sends only the batch that fits", async () => {
+    const perLot = 230_000n * 6n / 5n;
+    const quoted: bigint[] = [], calls: string[] = [];
+    const { chain } = fakeChain({ 1: { ...closed(60n) } }, {
+      quote: action => {
+        if (action.kind !== "snapshot") return undefined;
+        quoted.push(action.maxSteps);
+        return { ...cheap, gasLimit: action.maxSteps * perLot };
+      }
+    });
+    const step = (action: RunnerAction) => action.kind === "snapshot" ? `snapshot ${action.maxSteps}` : action.kind;
+    const { read, prepare, sign } = chain;
+    chain.read = id => { calls.push("read"); return read(id); };
+    chain.prepare = action => { calls.push(`prepare ${step(action)}`); return prepare(action); };
+    chain.sign = (call, nonce, quote) => { calls.push(`sign ${step(call.action as RunnerAction)}`); return sign(call, nonce, quote); };
+    const { body } = await call(chain);
+    expect(outcomes(body)).toEqual(["1:snapshot:succeeded:null", "1:snapshot:succeeded:null", "1:snapshot:succeeded:null", "1:requestRandomness:succeeded:null"]);
+    expect(body).toMatchObject({ ok: true, status: "complete", sends: 4 });
+    expect(quoted).toEqual([100n, 50n, 25n, 25n, 25n, 25n]);
+    expect(calls).toEqual([
+      "read", "prepare snapshot 100", "read", "prepare snapshot 25", "sign snapshot 25", "read", "prepare snapshot 25", "sign snapshot 25",
+      "read", "prepare snapshot 25", "sign snapshot 25", "read", "prepare requestRandomness", "sign requestRandomness", "read"
+    ]);
+  });
+  it("runs the full checks on a smaller count batch whose own quote fails, and skips it as before", async () => {
+    const perLot = 230_000n * 6n / 5n;
+    const { chain, sent } = fakeChain({ 1: { ...closed(60n) } }, {
+      quote: action => action.kind !== "snapshot" ? undefined : action.maxSteps === 50n ? revert() : { ...cheap, gasLimit: action.maxSteps * perLot }
+    });
+    const prepare = chain.prepare, prepares: bigint[] = [];
+    chain.prepare = action => { if (action.kind === "snapshot") prepares.push(action.maxSteps); return prepare(action); };
+    const { body } = await call(chain);
+    expect(outcomes(body)).toEqual(["1:snapshot:skipped:EstimateGasRevert"]);
+    expect(body).toMatchObject({ ok: true, status: "complete", sends: 0, nextCursor: "1" });
+    expect(prepares).toEqual([100n, 50n]);
+    expect(sent).toEqual([]);
+  });
 
   it("reports gas-cap when even one lot is over the cap", async () => {
     const { chain, sent } = fakeChain({ 1: closed() }, { quote: action => action.kind === "snapshot" ? { ...cheap, gasLimit: GAS_CAP.snapshot + 1n } : undefined });
@@ -1116,21 +1166,24 @@ describe("draw runner low-water mark across runs", () => {
     expect((await call(chain, store, () => START)).body).toMatchObject({ ok: true, status: "complete", sends: 1 });
     expect(scanned).toEqual(range(1, 10));
     expect(sent.map(item => `${item.id}:${item.action}`)).toEqual(["6:settle"]);
-    expect(await store.get("draw-runner:low-water")).toBe(mark(6));
+    expect(await store.get("draw-runner:low-water")).toBe(`${mark(11)}:6,9`);
 
     scanned.length = 0;
     expect((await call(chain, store, () => START + 600_000)).body).toMatchObject({ ok: true, status: "complete", sends: 0 });
-    expect(scanned).toEqual(range(6, 10));
-    expect(await store.get("draw-runner:low-water")).toBe(mark(9));
+    expect(scanned).toEqual([6n, 9n]);
+    expect(await store.get("draw-runner:low-water")).toBe(`${mark(11)}:9`);
 
     scanned.length = 0;
     expect((await call(chain, store, () => START + 1_200_000)).body).toMatchObject({ ok: true, status: "complete", sends: 0 });
-    expect(scanned).toEqual(range(9, 10));
-    expect(await store.get("draw-runner:low-water")).toBe(mark(9));
+    expect(scanned).toEqual([9n]);
+    expect(await store.get("draw-runner:low-water")).toBe(`${mark(11)}:9`);
   });
 
   it("ignores a low-water mark saved for another contract or in another form", async () => {
-    for (const saved of ["0x9999999999999999999999999999999999999999:6", "6", `${contract.toLowerCase()}:0`, `${contract.toLowerCase()}:x`]) {
+    for (const saved of [
+      "0x9999999999999999999999999999999999999999:6", "6", `${contract.toLowerCase()}:0`, `${contract.toLowerCase()}:x`,
+      `${contract.toLowerCase()}:6:`, `${contract.toLowerCase()}:6:0`, `${contract.toLowerCase()}:6:6`, `${contract.toLowerCase()}:6:3,2`, `${contract.toLowerCase()}:6:2,2`
+    ]) {
       const store = new MemoryStore();
       await store.set("draw-runner:low-water", saved);
       const { chain, scanned } = fakeChain({ 1: at(5), 2: at(5), 3: at(5), 4: at(5), 5: at(5), 6: at(0) });
@@ -1138,6 +1191,30 @@ describe("draw runner low-water mark across runs", () => {
       expect(scanned).toEqual(range(1, 6));
       expect(await store.get("draw-runner:low-water")).toBe(mark(6));
     }
+  });
+
+  it("stops reading the cancelled raffles above an abandoned draft, and steps the same raffles in the same runs", async () => {
+    // Raffle 1 is a draft nobody opens or cancels, raffles 2 to 600 are cancelled and raffle 601 needs a settle.
+    const raffles: Record<string, FakeRaffle> = { 1: at(0), ...Object.fromEntries(range(2, 600).map(id => [String(id), at(6)])), 601: drawn() };
+    const store = new MemoryStore();
+    const { chain, sent, scanned } = fakeChain(raffles);
+    const reads: number[] = [], steps: string[][] = [];
+    async function run(index: number) {
+      const [read, stepped] = [scanned.length, sent.length];
+      expect((await call(chain, store, () => START + index * 600_000)).body).toMatchObject({ ok: true, status: "complete" });
+      reads.push(scanned.length - read);
+      steps.push(sent.slice(stepped).map(item => `${item.id}:${item.action}`));
+    }
+    for (let index = 0; index < 4; index++) await run(index);
+    expect(reads).toEqual([500, 102, 2, 1]);
+    expect(steps).toEqual([[], ["601:settle"], [], []]);
+    expect(await store.get("draw-runner:low-water")).toBe(`${mark(602)}:1`);
+
+    // The draft is still read every run, so it is closed and drawn as soon as it is open and its sales have ended.
+    raffles[1] = open();
+    await run(4);
+    expect(reads.at(-1)).toBe(1);
+    expect(steps.at(-1)).toEqual(["1:close", "1:snapshot", "1:requestRandomness"]);
   });
 });
 
@@ -1321,15 +1398,15 @@ describe("draw runner chain scan", () => {
     vi.useFakeTimers({ now: START });
     const chain = scanChain(Array.from({ length: 200 }, () => 4), { firstBlockMs: 6_000, readMs: 1_000 });
     let result: ScanResult | undefined;
-    void chain.scan(1n, 1n, SCAN_LIMIT, 10_500).then(value => { result = value; });
+    void chain.scan(1n, 1n, [], SCAN_LIMIT, 10_500).then(value => { result = value; });
     await vi.advanceTimersByTimeAsync(10_500);
     // Six seconds of block reads leave four and a half seconds: four rounds of raffle reads.
-    expect(result).toEqual({ candidates: Array.from({ length: 4 * SCAN_CONCURRENCY }, (_, index) => BigInt(index + 1)), nextCursor: BigInt(4 * SCAN_CONCURRENCY + 1), lowWater: 1n, stop: "deadline", readCount: 4 * SCAN_CONCURRENCY });
+    expect(result).toEqual({ candidates: Array.from({ length: 4 * SCAN_CONCURRENCY }, (_, index) => BigInt(index + 1)), nextCursor: BigInt(4 * SCAN_CONCURRENCY + 1), lowWater: 1n, open: [], stop: "deadline", readCount: 4 * SCAN_CONCURRENCY });
   });
 
-  it("moves the low-water mark over raffles settled or cancelled at the pinned block", async () => {
+  it("moves the low-water mark over raffles settled or cancelled at the pinned block, listing the one it passes that is not", async () => {
     const chain = scanChain([5, 6, 5, 4, 5], { firstBlockMs: 0, readMs: 0 });
-    expect(await chain.scan(2n, 1n, SCAN_LIMIT, 10_000)).toEqual({ candidates: [4n], nextCursor: 2n, lowWater: 4n, stop: null, readCount: 5 });
+    expect(await chain.scan(2n, 1n, [], SCAN_LIMIT, 10_000)).toEqual({ candidates: [4n], nextCursor: 2n, lowWater: 6n, open: [4n], stop: null, readCount: 5 });
   });
 });
 
@@ -1438,17 +1515,19 @@ describe("draw runner stuck transaction replacement", () => {
     expect(sends).toHaveLength(1);
   });
 
-  it("waits for the pending transaction, as before, when its record cannot be read", async () => {
+  it("sends no replacement for the pending transaction while its record cannot be read", async () => {
     const memory = new MemoryStore();
+    let failing = false;
     const store: Store = {
-      async get(key) { if (key === "draw-runner:last-send") throw new Error("store unavailable"); return memory.get(key); },
+      async get(key) { if (failing && key === "draw-runner:last-send") throw new Error("store unavailable"); return memory.get(key); },
       set: (key, value) => memory.set(key, value),
       setIfAbsent: entries => memory.setIfAbsent(entries)
     };
     const { state, sends, run } = stuckChain(store);
     await run(START);
+    failing = true;
     state.quote = fees("20");
-    expect(await run(LATER)).toMatchObject({ ok: false, status: "pending-transaction", sends: 0, nextCursor: "1" });
+    expect(await run(LATER)).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
     expect(sends).toHaveLength(1);
   });
 

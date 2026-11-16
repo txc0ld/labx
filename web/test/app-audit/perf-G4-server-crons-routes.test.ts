@@ -30,9 +30,9 @@ import { createDrawChain } from "@/lib/draw-runner/chain";
 import { createDrawCronHandler } from "@/lib/draw-runner/http";
 import { GAS_CAP, MAX_SENDS, SCAN_LIMIT, type DrawChain } from "@/lib/draw-runner/run";
 import { ADMIN_NOTIFICATION_RECIPIENT } from "@/lib/notifications/delivery";
-import { createNotificationCronHandler } from "@/lib/notifications/http";
+import { createNotificationCronHandler, createNotificationsHandler } from "@/lib/notifications/http";
 import { notificationProcessorSource } from "@/lib/notifications/processor";
-import { readRecentNotifications } from "@/lib/notifications/public-feed";
+import { readRecentNotifications, readRecentNotificationsCached } from "@/lib/notifications/public-feed";
 import type { Store } from "@/lib/points";
 import { MemoryStore } from "@/lib/store";
 import { PUBLISHED_TERMS_HASH } from "@/lib/published-terms";
@@ -44,7 +44,6 @@ import { POST as recordsRoute } from "@/app/api/records/route";
 import { POST as reserveRoute } from "@/app/api/reserve/route";
 import { POST as revealRoute } from "@/app/api/reserve/reveal/route";
 import { POST as preparationRoute } from "@/app/api/reserve/preparation/route";
-import { GET as notificationsRoute } from "@/app/api/notifications/route";
 import { GET as pointsRoute } from "@/app/api/points/route";
 
 const OUT = process.env.APP_AUDIT_PERF_OUT
@@ -470,7 +469,7 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
     }
 
     type QuoteRecord = { id: string; action: string; maxSteps: number | null; gasLimit: string; overCap: boolean };
-    type RunLog = { calls: Record<string, number>; ms: Record<string, number>; quotes: QuoteRecord[]; scan: { readCount: number; candidates: string[]; lowWater: string; nextCursor: string; stop: string | null } | null };
+    type RunLog = { calls: Record<string, number>; ms: Record<string, number>; quotes: QuoteRecord[]; scan: { readCount: number; candidates: string[]; lowWater: string; open: string[]; nextCursor: string; stop: string | null } | null };
     type RunRecord = {
       label: string; httpStatus: number; status: string; ok: boolean; sends: number; items: string[]; nextCursor: string | null; W: number;
       ms: number; scanMs: number; scanReads: number; scanIds: { first: number | null; last: number | null; count: number; wrapped: boolean };
@@ -492,7 +491,7 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
             const result = await fn(...args);
             if (key === "scan") {
               const scan = result as Awaited<ReturnType<DrawChain["scan"]>>;
-              log.scan = { readCount: scan.readCount, candidates: scan.candidates.map(String), lowWater: scan.lowWater.toString(), nextCursor: scan.nextCursor.toString(), stop: scan.stop };
+              log.scan = { readCount: scan.readCount, candidates: scan.candidates.map(String), lowWater: scan.lowWater.toString(), open: scan.open.map(String), nextCursor: scan.nextCursor.toString(), stop: scan.stop };
             }
             if (key === "quote") {
               const prepared = args[0] as Parameters<DrawChain["quote"]>[0];
@@ -720,6 +719,10 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
         };
         await revertChain(clean);
         writeResults();
+        // P16: smaller batches are quoted on their own, so a run reads and prepares once for each step it sends and once
+        // for the first batch, and reads once more where it stops.
+        expect(modeled.map(run => [run.sends, run.log.calls.read, run.log.calls.prepare]))
+          .toEqual(lots === 100 ? [[6, 8, 7], [3, 5, 4]] : [...Array.from({ length: 7 }, () => [6, 8, 7]), [3, 5, 4]]);
       }
     }, 1_200_000);
 
@@ -780,12 +783,12 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
       writeResults();
     }, 600_000);
 
-    it("pinning: the mark stays at an abandoned draft, and moves once the raffles below are final", async () => {
+    it("pinning: an abandoned draft below cancelled raffles, and the same raffles once the draft is cancelled too", async () => {
       const top = await nextId() - 1n;
       const drafts = Array.from({ length: Number(top) - 1 }, (_, index) => BigInt(index + 1));
       const pinning: Record<string, unknown> = {};
       drawRunner.pinning = pinning;
-      // Every draft but raffle 1 cancelled: the scan still reads 500 raffles every run.
+      // Every draft but raffle 1 cancelled: the mark passes the draft and lists it, so later scans read only the raffles that are not final.
       let saved = await snapshotChain();
       await cancel(drafts.slice(1));
       let store = countingStore();
@@ -800,9 +803,12 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
       for (let index = 0; index < 3; index++) released.push(await runOnce(`released #${index + 1}`, store));
       await revertChain(saved);
       pinning.description = `Raffles 1..${top - 1n} are drafts; raffle ${top} is drawing (not final). 'pinned' cancels drafts 2..${top - 1n}; 'released' cancels drafts 1..${top - 1n}.`;
-      pinning.pinned = pinned.map(run => ({ getRaffle: run.scanReads, lowWater: run.log.scan?.lowWater, requests: run.rpc.requests }));
-      pinning.released = released.map(run => ({ getRaffle: run.scanReads, lowWater: run.log.scan?.lowWater, requests: run.rpc.requests }));
-      expect(pinned.map(run => run.scanReads)).toEqual([500, 500, 500]);
+      pinning.pinned = pinned.map(run => ({ getRaffle: run.scanReads, lowWater: run.log.scan?.lowWater, open: run.log.scan?.open, requests: run.rpc.requests }));
+      pinning.released = released.map(run => ({ getRaffle: run.scanReads, lowWater: run.log.scan?.lowWater, open: run.log.scan?.open, requests: run.rpc.requests }));
+      // Run 1 reads raffles 1 to 500, run 2 the listed draft and raffles 501 to 601, and run 3 only the draft and the drawing raffle.
+      expect(pinned.map(run => run.scanReads)).toEqual([500, 102, 2]);
+      expect(pinned.at(-1)!.phases.scan?.byLabel["eth_call:getRaffle"]).toBe(2);
+      expect(pinned.at(-1)!.rpc.requests).toBeLessThanOrEqual(27 + 2);
       expect(released.at(-1)!.scanReads).toBe(1);
       writeResults();
     }, 600_000);
@@ -1040,17 +1046,23 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
     it("requests for 1, 10 and 100 distinct cursors through the GET route and its cache", async () => {
       const cursors: Record<string, unknown>[] = [];
       feed.cursors = cursors;
+      // The route as app/api/notifications/route.ts builds it on Vercel. Each request comes from its own client, because
+      // one client may make only 30 uncached reads a minute (off Vercel every request shares one bucket), and a 429
+      // costs no chain read, so it would measure nothing.
+      const route = createNotificationsHandler({ read: readRecentNotificationsCached, trustedVercel: true });
+      let clients = 0;
+      const get = (query: string) => route(new Request(`${SITE}/api/notifications?${query}`, { headers: { "x-vercel-forwarded-for": `2001:db8::${(++clients).toString(16)}` } }));
       for (const density of [0, 10]) {
         synth.chain.events = placeEvents(finalized - 99_999n, finalized, density, 25_000n);
         for (const count of [1, 10, 100]) {
           const base = finalized - BigInt(density * 1_000 + count * 200);
           synth.calls.length = 0;
           const statuses: number[] = [];
-          for (let index = 0; index < count; index++) statuses.push((await notificationsRoute(new Request(`${SITE}/api/notifications?cursor=before.${base - BigInt(index)}`))).status);
+          for (let index = 0; index < count; index++) statuses.push((await get(`cursor=before.${base - BigInt(index)}`)).status);
           await synth.idle();
           const distinct = summarize(synth.calls);
           synth.calls.length = 0;
-          for (let index = 0; index < count; index++) statuses.push((await notificationsRoute(new Request(`${SITE}/api/notifications?cursor=before.${base - 50_000n}&limit=7`))).status);
+          for (let index = 0; index < count; index++) statuses.push((await get(`cursor=before.${base - 50_000n}&limit=7`)).status);
           await synth.idle();
           const repeated = summarize(synth.calls);
           cursors.push({
@@ -1059,6 +1071,7 @@ describe.runIf(process.env.RUN_APP_AUDIT_PERF === "1")("app audit perf G4: serve
             sameCursorRepeated: { requests: repeated.requests, getCode: repeated.getCode, responseBytes: repeated.responseBytes }
           });
           writeResults();
+          expect([...new Set(statuses)]).toEqual([200]);
         }
       }
     }, 600_000);

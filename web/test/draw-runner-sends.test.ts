@@ -134,9 +134,9 @@ function poolChain({ nodes = 1, onAccept }: { nodes?: number; onAccept?: (versio
   const chain: DrawChain = {
     runner, contract,
     async privilegedAddresses() { return [owner]; },
-    scan(cursor, lowWater, limit, timeoutMs) {
+    scan(cursor, lowWater, open, limit, timeoutMs) {
       return scanRaffles({
-        cursor, lowWater, nextId: 2n, limit, timeoutMs,
+        cursor, lowWater, open, nextId: 2n, limit, timeoutMs,
         async read(id) { return snapshotOf(id, raffle).raffle; },
         keep: r => mayNeedRunner(r, { now: SALES_END + 1n, drawStartGrace: GRACE, revealGrace: GRACE }),
         final: finalPhase
@@ -408,6 +408,36 @@ describe("draw runner record written before the broadcast (state-machines.md kno
     expect(await run(chain, store, at(1))).toMatchObject({ ok: true, status: "complete", sends: 3 });
     expect(broadcasts).toEqual(["close:0:2:1", "snapshot:1:2:1", "requestRandomness:2:2:1"]);
   });
+
+  it("broadcasts nothing while it cannot read its record, and replaces the close another node holds once it can", async () => {
+    const memory = new MemoryStore();
+    let failing = false;
+    const store: Store = {
+      async get(key) { if (failing && key === RECORD_KEY) throw new Error("store unavailable"); return memory.get(key); },
+      set: (key, value) => memory.set(key, value),
+      setIfAbsent: entries => memory.setIfAbsent(entries)
+    };
+    const { chain, state, broadcasts, versions } = poolChain({ nodes: 2 });
+    // The close goes to the second node, which takes it without answering. Reads come from the first, which holds nothing.
+    state.sendTo = 1;
+    state.deliveries.push("answer lost");
+    expect(await run(chain, store, at(0))).toMatchObject({ ...waiting, sends: 1 });
+    const [close] = versions();
+    failing = true;
+    state.quote = fees("20", "1");
+    state.sendTo = 0;
+    const refused = await run(chain, store, at(1));
+    expect(refused).toMatchObject({ ok: false, status: "interrupted", sends: 0, nextCursor: "1" });
+    expect(outcomes(refused)).toEqual(["1:close:failed:Other"]);
+    expect(broadcasts).toEqual(["close:0:2:1"]);
+    expect(await record(memory)).toEqual({ runner, nonce: 0, sends: [listed(close)] });
+    // Once the record can be read, a run that reads the second node finds the close there and replaces it.
+    failing = false;
+    state.readFrom = state.sendTo = 1;
+    state.mine = true;
+    expect(await run(chain, store, at(2))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts).toEqual(["close:0:2:1", "close:0:20:1.1", "snapshot:1:20:1", "requestRandomness:2:20:1"]);
+  });
 });
 
 describe("draw runner stored record of its sends", () => {
@@ -461,6 +491,25 @@ describe("draw runner stored record of its sends", () => {
     state.mine = true;
     expect(await run(chain, store, at(17))).toMatchObject({ ok: true, status: "complete", sends: 3 });
     expect(broadcasts.slice(17)).toEqual(["close:0:18:1", "snapshot:1:18:1", "requestRandomness:2:18:1"]);
+  });
+
+  it("keeps the send the node holds in a full record, and replaces it after 16 replacements were lost", async () => {
+    const store = new MemoryStore(), { chain, state, broadcasts, versions, held } = poolChain();
+    expect(await run(chain, store, at(0))).toMatchObject({ ...waiting, sends: 1 });
+    // The node holds the 2 gwei close. Each replacement is lost in transit while the suggested fee falls from 40 gwei.
+    for (let k = 1; k <= 16; k++) {
+      state.quote = fees(String(41 - k), "1");
+      state.deliveries.push("lost in transit");
+      expect(await run(chain, store, at(k))).toMatchObject({ ...waiting, sends: 1 });
+    }
+    expect(held()).toEqual(["close:0:2:1"]);
+    // The oldest replacement makes room, not the close.
+    const [close, , ...newest] = versions();
+    expect(await record(store)).toEqual({ runner, nonce: 0, sends: [close, ...newest].map(listed) });
+    state.quote = fees("24", "1");
+    state.mine = true;
+    expect(await run(chain, store, at(17))).toMatchObject({ ok: true, status: "complete", sends: 3 });
+    expect(broadcasts).toEqual(["close:0:2:1", ...Array.from({ length: 17 }, (_, k) => `close:0:${40 - k}:1.1`), "snapshot:1:24:1", "requestRandomness:2:24:1"]);
   });
 });
 
