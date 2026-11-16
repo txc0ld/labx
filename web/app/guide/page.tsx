@@ -15,6 +15,7 @@ export default function GuidePage() {
       <header className="guide-header">
         <h1 className="page-title">How it works.</h1>
         <p className="guide-intro">Find a piece. Choose a pack. Follow the draw.</p>
+        {/* prettier-ignore */}
         <p className="guide-availability"><span>{configuredChainId() === 1 ? "Ethereum mainnet" : "Sepolia test network"}</span>Every listing and action requires an approved deployment.</p>
       </header>
 

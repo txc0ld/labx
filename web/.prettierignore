@@ -1,0 +1,21 @@
+node_modules/
+.next/
+.next-*/
+coverage/
+public/
+data/
+# Vendored skills keep their installed bytes.
+.agents/
+.claude/
+package-lock.json
+next-env.d.ts
+*.tsbuildinfo
+# Generated from the compiled contract artifact.
+lib/chain/abi.ts
+# Published terms text: hash-pinned by the contracts, and source-pinned by test/site.test.ts.
+lib/published-terms.ts
+lib/published-terms-v2.ts
+# Prettier formats TypeScript and JavaScript only. CSS, Markdown and JSON keep their current layout.
+*.css
+*.md
+*.json
