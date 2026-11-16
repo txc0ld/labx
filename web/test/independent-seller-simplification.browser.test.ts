@@ -165,8 +165,6 @@ run("independent seller simplification boundaries", () => {
       await route.continue();
     });
     try {
-      // A read at a block the page has read sends no policy call, so each refresh reads at a new block.
-      await chain.mine();
       await fixture.page.getByRole("button", { name: "Refresh policy review", exact: true }).click();
       await fixture.page.getByRole("alert").filter({ hasText: "independent opening policy failure" }).waitFor({ state: "visible", timeout: 15_000 });
       await fixture.page.waitForTimeout(750);
@@ -176,7 +174,6 @@ run("independent seller simplification boundaries", () => {
       await fixture.page.getByRole("button", { name: "List", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
       holdPolicy = true;
       await fixture.page.locator("details.workflow-details > summary").filter({ hasText: "Listing details" }).click();
-      await chain.mine();
       await fixture.page.getByRole("button", { name: "Refresh policy review", exact: true }).click();
       await expect.poll(() => held.length, { timeout: 5_000 }).toBeGreaterThan(0);
       await fixture.switchAccount(chain.stranger);

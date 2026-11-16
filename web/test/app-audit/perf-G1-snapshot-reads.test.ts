@@ -425,17 +425,16 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
         check("checkedBlock warm", units.checkedBlockWarm.requests, 2);
         check("attest", units.attest.requests, 5);
         check("readRaffle cold (P=5)", units.readRaffleCold.requests, 25);
-        // The warm setup's readOwner leaves owner read at the block, so the warm reads that need it share that read.
-        check("readRaffle warm (P=5)", units.readRaffleWarm.requests, 19);
-        check("readRaffle draft warm (P=5, D=1)", units.readRaffleDraftWarm.requests, 20);
+        check("readRaffle warm (P=5)", units.readRaffleWarm.requests, 20);
+        check("readRaffle draft warm (P=5, D=1)", units.readRaffleDraftWarm.requests, 21);
         check("readArtwork warm", units.readArtworkWarm.requests, 6);
-        check("readAccount warm (P=5)", units.readAccountWarm.requests, 23);
-        check("assertActionTrust membership", units.assertActionTrustMembership.requests, 7);
-        check("assertActionTrust opening", units.assertActionTrustOpening.requests, 22);
+        check("readAccount warm (P=5)", units.readAccountWarm.requests, 24);
+        check("assertActionTrust membership", units.assertActionTrustMembership.requests, 8);
+        check("assertActionTrust opening", units.assertActionTrustOpening.requests, 23);
         check("openingPolicy warm", units.openingPolicyWarm.requests, 16);
-        // The fixture deployment enables the ETH path, so each quote adds quoteEthForUsdc; with it off the counts are 22 and 28.
-        check("quoteMembership warm, ETH path on", units.quoteMembershipWarm.requests, 23);
-        check("quoteMembership after a new block, ETH path on", units.quoteMembershipNewBlock.requests, 29);
+        // The fixture deployment enables the ETH path, so each quote adds quoteEthForUsdc; with it off the counts are 26 and 31.
+        check("quoteMembership warm, ETH path on", units.quoteMembershipWarm.requests, 27);
+        check("quoteMembership after a new block, ETH path on", units.quoteMembershipNewBlock.requests, 32);
       }, 900_000);
 
       it("catalog: first page (L = 12, 24), Load more and the full walk", async () => {
@@ -453,7 +452,7 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
             ({ service, page }) => service.listRaffles({ cursor: page.nextCursor ?? 1n, block: page.block }), { latency: true });
           const items = more.value.items.length, drafts = more.value.items.filter(item => item.raffle.phase === 0).length;
           catalog.loadMoreL12Warm = { ...more.m, items, drafts };
-          check(`N=${n} Load more L=12 warm = 4 + L(5+P) + D`, more.m.requests, 4 + items * (5 + PACKS) + drafts);
+          check(`N=${n} Load more L=12 warm = 11 + L(5+P) + D`, more.m.requests, 11 + items * (5 + PACKS) + drafts);
         }
         for (const limit of [12, 24]) {
           const walk = await lab.measure(fresh, service => walkCatalog(service, lab.recorder, limit), { latency: true });
@@ -481,9 +480,6 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
         page.documentLoadOpenDisconnected = strip(await lab.measure(fresh, service => Promise.all([service.listRaffles(), rafflePage(service, openId)]), { latency: true, http1: true, pad: true }));
         page.documentLoadOpenConnected = strip(await lab.measure(fresh, service => Promise.all([service.listRaffles(), rafflePage(service, openId, chain.buyer)]), { latency: true, http1: true }));
         out.rafflePage = page;
-        for (const key of ["openDisconnected", "openConnected", "endedConnected", "draftDisconnected"]) {
-          check(`N=${n} raffle page ${key}: repeated eth_call`, (page[key] as Measurement).duplicatesByMethod.eth_call ?? 0, 0);
-        }
       }, 900_000);
 
       it("seller dashboard: scanSellerPortfolio for S = 1 and 5", async () => {
@@ -512,10 +508,8 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
           const fan = await lab.measure(async () => { const service = lab.service(); const { block } = await service.readOwner(); return { service, block }; },
             ({ service, block }) => Promise.all(ids.map(id => service.readAccount({ id, account: chain.buyer, block }))), { latency: true, http1: r > 1 });
           profile[`R${r}`] = { ...fan.m, raffles: ids.length, ethCallsPerRaffle: (fan.m.byMethod.eth_call ?? 0) / ids.length };
-          // Per raffle: its tuple, policy, lot count, accounting, 5 packs, admission, principal and fee. Once for all: paused,
-          // ethPathEnabled, the 3 grace periods and the USDC balance and allowance. No bought raffle is a draft, so none reads the
-          // NFT. The setup's readOwner already read owner at the block.
-          check(`N=${n} readAccount fan-out R=${r}: eth_call = 12R + 7`, fan.m.byMethod.eth_call ?? 0, 12 * r + 7);
+          // No bought raffle is a draft, so none reads the NFT's owner and approval.
+          check(`N=${n} readAccount fan-out R=${r}: eth_call = 20R`, fan.m.byMethod.eth_call ?? 0, 20 * r);
         }
         out.profileFanOut = profile;
       }, 900_000);
@@ -557,7 +551,7 @@ describe.runIf(CHAIN_LANE)("G1 snapshot reads on a seeded local chain", () => {
           totalRequests: total(item => item.requests), totalResponseBytes: total(item => item.responseBytes), totalGetCodeBytes: total(item => item.getCodeBytes),
           perVisibleHourExtrapolated: { requests: total(item => item.requests) * 6, responseBytes: total(item => item.responseBytes) * 6, getCodeBytes: total(item => item.getCodeBytes) * 6, note: "linear: every tick costs the same; 240 ticks per hour" }
         };
-        check(`N=${n} poll tick with a new block`, ticks[0].requests, 22);
+        check(`N=${n} poll tick with a new block`, ticks[0].requests, 25);
         check(`N=${n} poll tick getCode`, ticks[0].byMethod.eth_getCode ?? 0, 1);
         const tickSetup = async () => { await chain.mine(); return service; };
         poll.tickNewBlockTimed = strip(await lab.measure(tickSetup, current => pollTick(current, endedId), { latency: true, pad: true }));

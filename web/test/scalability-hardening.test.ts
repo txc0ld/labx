@@ -143,7 +143,7 @@ function count(calls: readonly string[], name: string) {
 }
 
 describe("bounded raffle reads", () => {
-  it("cuts a three-raffle page from the observed 53-RPC baseline to 37 with admission records and draft hashes, shares reads only at one block and reads the grace periods once", async () => {
+  it("cuts a three-raffle page from the observed 53-RPC baseline to 37 with admission records and draft hashes and never shares globals across calls", async () => {
     const fixture = readerFixture();
     const { listRaffles } = createReader(fixture.client, manifest);
 
@@ -160,19 +160,16 @@ describe("bounded raffle reads", () => {
     expect(count(fixture.calls, "getPack")).toBe(3);
 
     await listRaffles({ limit: 3, block: first.block });
-    expect(fixture.rpcCount()).toBe(41);
+    expect(fixture.rpcCount()).toBe(69);
     for (const name of ["paused", "owner", "ethPathEnabled", "DRAW_START_GRACE", "VRF_ABORT_AFTER", "REVEAL_GRACE"]) {
-      expect(count(fixture.calls, name), name).toBe(1);
+      expect(count(fixture.calls, name), name).toBe(2);
     }
 
     fixture.advanceBlock();
     await listRaffles({ limit: 3 });
-    expect(fixture.rpcCount()).toBe(75);
-    for (const name of ["paused", "owner", "ethPathEnabled"]) {
-      expect(count(fixture.calls, name), name).toBe(2);
-    }
-    for (const name of ["DRAW_START_GRACE", "VRF_ABORT_AFTER", "REVEAL_GRACE"]) {
-      expect(count(fixture.calls, name), name).toBe(1);
+    expect(fixture.rpcCount()).toBe(106);
+    for (const name of ["paused", "owner", "ethPathEnabled", "DRAW_START_GRACE", "VRF_ABORT_AFTER", "REVEAL_GRACE"]) {
+      expect(count(fixture.calls, name), name).toBe(3);
     }
   });
 

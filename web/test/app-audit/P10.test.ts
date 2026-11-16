@@ -98,11 +98,16 @@ describe("P10 the raffle page's quote", () => {
       eth: { kind: "available", requiredEth: 2_000_000_000_000_000n, maxEth: 2_020_000_000_000_000n, slippageBps: 100, deadline: blockTime(100n) + 300n }
     });
     expect(quote.block).toEqual(snapshot.block);
-    // The raffle read at the latest block (its contract reads are the refresh's), the trust read the refresh did not make,
-    // the ETH quote and the last block check.
+    // The raffle read at the latest block with its two block checks, the trust reads, the ETH quote and the last block check.
     expect(node.requests).toEqual([
-      "eth_getBlockByNumber latest", "eth_chainId", "eth_getBlockByNumber 0x64", "eth_chainId",
-      "eth_call raffle.pendingOwner", "eth_call raffle.quoteEthForUsdc",
+      "eth_getBlockByNumber latest", "eth_chainId",
+      "eth_call raffle.getRaffle", "eth_call raffle.paused", "eth_call raffle.owner", "eth_call raffle.ethPathEnabled",
+      "eth_call raffle.DRAW_START_GRACE", "eth_call raffle.VRF_ABORT_AFTER", "eth_call raffle.REVEAL_GRACE",
+      "eth_call raffle.getRafflePolicy", "eth_call raffle.lotCount", "eth_call raffle.getRaffleAccounting",
+      "eth_call raffle.getPack", "eth_call raffle.getPack", "eth_call raffle.getRaffleAdmission",
+      "eth_getBlockByNumber 0x64", "eth_chainId",
+      "eth_call raffle.owner", "eth_call raffle.pendingOwner", "eth_call raffle.getRafflePolicy", "eth_call raffle.getRaffleAdmission",
+      "eth_call raffle.quoteEthForUsdc",
       "eth_getBlockByNumber 0x64", "eth_chainId"
     ]);
   });

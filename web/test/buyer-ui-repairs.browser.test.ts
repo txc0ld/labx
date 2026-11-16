@@ -450,8 +450,6 @@ run("buyer UI repair invariants in a rendered browser", () => {
         }
         await route.continue();
       });
-      // A re-read at a block the page has read sends no raffle call, so each count starts at a new block.
-      await chain.mine();
       // More than 15 minutes before the deadline the page stays still.
       await fixture.page.waitForTimeout(20_000);
       expect(reads).toBe(0);
@@ -461,7 +459,6 @@ run("buyer UI repair invariants in a rendered browser", () => {
       await fixture.page.getByRole("button", { name: "Refresh", exact: true }).click();
       await expect.poll(() => fixture.page.getByRole("button", { name: "Updating…", exact: true }).count(), { timeout: 15_000 }).toBe(0);
       reads = 0;
-      await chain.mine();
       await expect.poll(() => reads, { timeout: 25_000 }).toBeGreaterThan(0);
     } finally {
       await fixture.page.unroute(`${chain.url}/`);

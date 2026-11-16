@@ -414,9 +414,6 @@ run("frontend consistency sequences", () => {
       await route.continue();
     });
     try {
-      // The page has read the raffle at the head, and the reader answers a repeated read at a block it has read without a
-      // request, so the next background read sends its raffle call only at a new block.
-      await chain.mine();
       await expect.poll(() => held.length, { timeout: 30_000 }).toBe(1);
       // Every later read pins a newer block, so only the held read waits.
       await chain.mine();

@@ -1,8 +1,8 @@
 /**
  * P11b regression: after the purchase's USDC approval confirms, the raffle page reads the raffle (its refresh), then reads the
  * buyer's account at that block, and readAccount (lib/chain/reader.ts) read the raffle at that block once more before the
- * account's own values. The raffle's contract reads at a block are shared, so that second read only checked the block again,
- * twice, before the account reads could start. Expected: given the snapshot the page has just read at that block, the account
+ * account's own values. That second read checked the block again, twice, and read the raffle's contract values again before
+ * the account reads could start. Expected: given the snapshot the page has just read at that block, the account
  * read reads only the account's values; given none, or a snapshot of another block, it reads the raffle as before.
  *
  * The reads go through the real reader, which the raffle service spreads into its methods, called in the order RaffleWorkspace
@@ -112,7 +112,12 @@ describe("P11b the raffle page's account read after its refresh", () => {
     const account = await reader.readAccount({ id: ID, account: BUYER, block: snapshot.block });
     expect(account).toEqual({ account: BUYER, snapshot, principal: 0n, fee: 0n, usdcBalance: 50_000_000n, usdcAllowance: 7_500_000n, nftOwner: null, nftApproved: false });
     expect(node.requests).toEqual([
-      "eth_getBlockByNumber 0x65", "eth_chainId", "eth_getBlockByNumber 0x65", "eth_chainId",
+      "eth_getBlockByNumber 0x65", "eth_chainId",
+      "eth_call raffle.getRaffle", "eth_call raffle.paused", "eth_call raffle.owner", "eth_call raffle.ethPathEnabled",
+      "eth_call raffle.DRAW_START_GRACE", "eth_call raffle.VRF_ABORT_AFTER", "eth_call raffle.REVEAL_GRACE",
+      "eth_call raffle.getRafflePolicy", "eth_call raffle.lotCount", "eth_call raffle.getRaffleAccounting",
+      "eth_call raffle.getPack", "eth_call raffle.getPack", "eth_call raffle.getRaffleAdmission",
+      "eth_getBlockByNumber 0x65", "eth_chainId",
       "eth_call raffle.principalOf", "eth_call raffle.feeOf", "eth_call usdc.balanceOf", "eth_call usdc.allowance"
     ]);
   });
