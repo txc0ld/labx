@@ -92,14 +92,7 @@ describe("required marketing routes", () => {
   it("gives Privacy a full policy, not a stub", () => {
     const text = read("app/privacy/page.tsx");
     expect(text.length).toBeGreaterThan(2500);
-    for (const heading of [
-      "Who we are",
-      "What we collect",
-      "Why we collect it",
-      "How we store it",
-      "Your rights",
-      "Children"
-    ]) {
+    for (const heading of ["Who we are", "What we collect", "Why we collect it", "How we store it", "Your rights", "Children"]) {
       expect(text).toContain(heading);
     }
     expect(text).toMatch(/Privacy Act 1988/);
@@ -155,8 +148,8 @@ describe("chrome links", () => {
   });
 
   it("resolves every in-app href to a real route, hash, or documented external", () => {
-    const roots = ["app", "components", "lib"].map((dir) => path.join(webRoot, dir));
-    const files = roots.flatMap((dir) => walk(dir));
+    const roots = ["app", "components", "lib"].map(dir => path.join(webRoot, dir));
+    const files = roots.flatMap(dir => walk(dir));
     const hrefs = new Set<string>();
     const hrefRe = /href(?:=|:)\s*(?:\{`([^`]+)`\}|\{["']([^"']+)["']\}|["']([^"']+)["'])/g;
 
@@ -235,7 +228,7 @@ describe("on-chain soft disable", () => {
 
   it.each([undefined, "0x0000000000000000000000000000000000000001"])(
     "keeps unavailable workflow disclosures visible with raffle address %s",
-    (address) => {
+    address => {
       if (address === undefined) delete process.env.NEXT_PUBLIC_RAFFLE_ADDRESS;
       else process.env.NEXT_PUBLIC_RAFFLE_ADDRESS = address;
       for (const surface of ["studio", "profile", "rules", "piece"] as const) {
@@ -312,13 +305,15 @@ describe("responsive chrome and legal surfaces", () => {
   });
 
   it("renders each squishy pack choice as a native radio with real purchase data", () => {
-    const markup = renderToStaticMarkup(createElement(SquishyPackCard, {
-      pack: { name: "Entry", priceUsdc: 25, bonusEntries: 1, remaining: 80 },
-      feeUsdc: 0.5,
-      selected: true,
-      disabled: false,
-      onSelect: () => undefined
-    }));
+    const markup = renderToStaticMarkup(
+      createElement(SquishyPackCard, {
+        pack: { name: "Entry", priceUsdc: 25, bonusEntries: 1, remaining: 80 },
+        feeUsdc: 0.5,
+        selected: true,
+        disabled: false,
+        onSelect: () => undefined
+      })
+    );
 
     expect(markup).toContain('type="radio"');
     expect(markup).toContain('name="membership-pack"');
@@ -333,13 +328,15 @@ describe("responsive chrome and legal surfaces", () => {
   });
 
   it("marks unavailable squishy packs as disabled and sold out", () => {
-    const markup = renderToStaticMarkup(createElement(SquishyPackCard, {
-      pack: { name: "Gold", priceUsdc: 250, bonusEntries: 40, remaining: 0 },
-      feeUsdc: 5,
-      selected: false,
-      disabled: true,
-      onSelect: () => undefined
-    }));
+    const markup = renderToStaticMarkup(
+      createElement(SquishyPackCard, {
+        pack: { name: "Gold", priceUsdc: 250, bonusEntries: 40, remaining: 0 },
+        feeUsdc: 5,
+        selected: false,
+        disabled: true,
+        onSelect: () => undefined
+      })
+    );
 
     expect(markup).toContain('value="Gold"');
     expect(markup).toContain('disabled=""');
@@ -364,7 +361,7 @@ describe("responsive chrome and legal surfaces", () => {
     }
     expect(read("app/page.tsx")).toMatch(/LiveExplore/);
     expect(read("components/workflow/RaffleCatalog.tsx")).toMatch(/No raffles listed/);
-    expect(read("app\/piece\/[id]\/page.tsx")).toMatch(/LiveRaffle/);
+    expect(read("app/piece/[id]/page.tsx")).toMatch(/LiveRaffle/);
     expect(read("app/sitemap.ts")).toContain('"/guide"');
   });
 

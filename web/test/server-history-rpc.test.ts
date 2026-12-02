@@ -3,7 +3,14 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPublicClient, http, keccak256, toHex, type Address } from "viem";
 import { historyClient, type serverWorkflow } from "../lib/chain/server";
-import { adaptNotificationWorkflow, createNotificationReadBudget, NotificationRangeTooDenseError, NotificationRpcTimeoutError, readFinalizedEvents, type NotificationWorkflow } from "../lib/notifications/events";
+import {
+  adaptNotificationWorkflow,
+  createNotificationReadBudget,
+  NotificationRangeTooDenseError,
+  NotificationRpcTimeoutError,
+  readFinalizedEvents,
+  type NotificationWorkflow
+} from "../lib/notifications/events";
 import type { DeploymentManifest } from "../lib/chain/types";
 import { fixtureTrust } from "./fixtures/deployment";
 
@@ -19,18 +26,35 @@ const calls: string[] = [];
 function node(name: string, answer: (from: bigint) => { error: string; delayMs?: number } | []) {
   return createServer((request, response) => {
     let raw = "";
-    request.on("data", chunk => { raw += chunk; });
+    request.on("data", chunk => {
+      raw += chunk;
+    });
     request.on("end", () => {
       const { id, params } = JSON.parse(raw) as { id: number; params: [{ fromBlock: string }] };
       calls.push(name);
       const result = answer(BigInt(params[0].fromBlock));
-      const body = JSON.stringify("error" in result ? { jsonrpc: "2.0", id, error: { code: -32000, message: result.error } } : { jsonrpc: "2.0", id, result });
-      setTimeout(() => { response.setHeader("content-type", "application/json"); response.end(body); }, "delayMs" in result ? result.delayMs : 0);
+      const body = JSON.stringify(
+        "error" in result ? { jsonrpc: "2.0", id, error: { code: -32000, message: result.error } } : { jsonrpc: "2.0", id, result }
+      );
+      setTimeout(
+        () => {
+          response.setHeader("content-type", "application/json");
+          response.end(body);
+        },
+        "delayMs" in result ? result.delayMs : 0
+      );
     });
   });
 }
-const pruned = node("pruned", from => from === SLOW_FROM ? { error: "pruned history unavailable", delayMs: 300 }
-  : from < PRUNED_BELOW ? { error: "pruned history unavailable" } : from === DENSE_FROM ? { error: "query returned more than 10000 results" } : []);
+const pruned = node("pruned", from =>
+  from === SLOW_FROM
+    ? { error: "pruned history unavailable", delayMs: 300 }
+    : from < PRUNED_BELOW
+      ? { error: "pruned history unavailable" }
+      : from === DENSE_FROM
+        ? { error: "query returned more than 10000 results" }
+        : []
+);
 const archive = node("archive", () => []);
 const down = node("down", () => ({ error: "backend unavailable" }));
 let urls: Record<"pruned" | "archive" | "down", string>;
@@ -38,17 +62,31 @@ let urls: Record<"pruned" | "archive" | "down", string>;
 beforeAll(async () => {
   const servers = { pruned, archive, down };
   for (const server of Object.values(servers)) await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  urls = Object.fromEntries(Object.entries(servers).map(([name, server]) => [name, `http://127.0.0.1:${(server.address() as AddressInfo).port}`])) as typeof urls;
+  urls = Object.fromEntries(
+    Object.entries(servers).map(([name, server]) => [name, `http://127.0.0.1:${(server.address() as AddressInfo).port}`])
+  ) as typeof urls;
 });
-afterAll(async () => { for (const server of [pruned, archive, down] as Server[]) await new Promise(resolve => server.close(resolve)); });
+afterAll(async () => {
+  for (const server of [pruned, archive, down] as Server[]) await new Promise(resolve => server.close(resolve));
+});
 
-const manifest = { ...fixtureTrust, chainId: 11155111, address: LABX, runtimeCodeHash: keccak256("0x00"), version: 3, deploymentBlock: DEPLOYMENT, usdc: LABX } as DeploymentManifest;
+const manifest = {
+  ...fixtureTrust,
+  chainId: 11155111,
+  address: LABX,
+  runtimeCodeHash: keccak256("0x00"),
+  version: 3,
+  deploymentBlock: DEPLOYMENT,
+  usdc: LABX
+} as DeploymentManifest;
 const blockAt = (number: bigint) => ({ number, hash: keccak256(toHex(number)), timestamp: 1_800_000_000n + number, gasLimit: 30_000_000n });
 
 /** The production adapter over real viem clients for logs, with blocks from a fixed chain. */
 function workflow(history: string | null): NotificationWorkflow {
   return adaptNotificationWorkflow({
-    context: { chainId: 11155111, contract: LABX, origin: "https://labx.art" }, manifest, block: blockAt(HEAD),
+    context: { chainId: 11155111, contract: LABX, origin: "https://labx.art" },
+    manifest,
+    block: blockAt(HEAD),
     client: Object.assign(createPublicClient({ transport: http(urls.pruned, { retryCount: 0 }) }), {
       getChainId: async () => 11155111,
       getBlock: async (args: { blockTag: "finalized" } | { blockNumber: bigint }) => blockAt("blockTag" in args ? HEAD : args.blockNumber)
@@ -93,7 +131,8 @@ describe("notification log reads", () => {
   });
 
   it("counts the full-history read against the read budget", async () => {
-    const recent = createNotificationReadBudget(64, 8_000), old = createNotificationReadBudget(64, 8_000);
+    const recent = createNotificationReadBudget(64, 8_000),
+      old = createNotificationReadBudget(64, 8_000);
     await read(11_918_000n, urls.archive, recent);
     await read(11_870_000n, urls.archive, old);
     expect(recent.remaining - old.remaining).toBe(1);

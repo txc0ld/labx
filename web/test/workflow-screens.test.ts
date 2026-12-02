@@ -10,9 +10,7 @@ const read = (file: string) => readFileSync(path.join(root, file), "utf8");
 
 describe("workflow navigation", () => {
   it("includes the main membership and discount destinations", () => {
-    expect(PRIMARY_LINKS.map((link) => link.href)).toEqual([
-      "/", "/membership", "/discounts", "/fairness", "/seller", "/profile"
-    ]);
+    expect(PRIMARY_LINKS.map(link => link.href)).toEqual(["/", "/membership", "/discounts", "/fairness", "/seller", "/profile"]);
     expect(isCurrentPath("/discounts/seatmap", "/discounts")).toBe(true);
     expect(isCurrentPath("/profile/history", "/profile")).toBe(true);
   });
@@ -46,7 +44,13 @@ describe("partner offers", () => {
     await expect(copyPlaceholder({ writeText })).resolves.toBe(true);
     expect(writeText).toHaveBeenCalledWith("XXXX");
     await expect(copyPlaceholder(undefined)).resolves.toBe(false);
-    await expect(copyPlaceholder({ writeText: async () => { throw new Error("denied"); } })).resolves.toBe(false);
+    await expect(
+      copyPlaceholder({
+        writeText: async () => {
+          throw new Error("denied");
+        }
+      })
+    ).resolves.toBe(false);
   });
 });
 

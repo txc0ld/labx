@@ -8,9 +8,16 @@ import { MemoryStore } from "../lib/store";
 import { createReserve } from "../lib/reserve";
 import type { Store } from "../lib/points";
 
-const context: WorkflowContext = { origin: "https://labx.example", chainId: 11155111, contract: "0x1111111111111111111111111111111111111111", termsHash: PUBLISHED_TERMS_HASH, termsVersion: TERMS_VERSION };
+const context: WorkflowContext = {
+  origin: "https://labx.example",
+  chainId: 11155111,
+  contract: "0x1111111111111111111111111111111111111111",
+  termsHash: PUBLISHED_TERMS_HASH,
+  termsVersion: TERMS_VERSION
+};
 const nft: Address = "0x2222222222222222222222222222222222222222";
-const seller = privateKeyToAccount(generatePrivateKey()), other = privateKeyToAccount(generatePrivateKey());
+const seller = privateKeyToAccount(generatePrivateKey()),
+  other = privateKeyToAccount(generatePrivateKey());
 const PRIVATE_NOTE = "Private draw note 7f3a";
 /** Raw infrastructure error text, which must never reach the response or the log. */
 const RAW_ERROR = "connect ECONNREFUSED 10.0.0.7:5432 password=hunter2";
@@ -24,38 +31,72 @@ const routes = {
 type RouteName = keyof typeof routes;
 
 const brokenStore: Store = {
-  get: async () => { throw new Error(RAW_ERROR); },
-  set: async () => { throw new Error(RAW_ERROR); },
-  setIfAbsent: async () => { throw new Error(RAW_ERROR); }
+  get: async () => {
+    throw new Error(RAW_ERROR);
+  },
+  set: async () => {
+    throw new Error(RAW_ERROR);
+  },
+  setIfAbsent: async () => {
+    throw new Error(RAW_ERROR);
+  }
 };
 
 let log: MockInstance;
-beforeEach(() => { log = vi.spyOn(console, "error").mockImplementation(() => {}); });
-afterEach(() => { vi.restoreAllMocks(); vi.doUnmock("@/lib/chain/server"); vi.doUnmock("@/lib/store"); vi.resetModules(); });
+beforeEach(() => {
+  log = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.doUnmock("@/lib/chain/server");
+  vi.doUnmock("@/lib/store");
+  vi.resetModules();
+});
 
 /**
  * A node that reads `owner` as the NFT's owner and, asked to check a signature on chain, finds it is not the claimed wallet's.
  * "reverts" is a token ID the NFT contract does not know; "no-code" is an address with no contract.
  */
 function node(owner: Address | "unavailable" | "reverts" | "no-code" | "internal" | "no-header") {
-  return createPublicClient({ ccipRead: false, transport: custom({
-    async request({ method, params }: { method: string; params: [{ to?: Address }] }) {
-      if (method !== "eth_call") throw new Error(`Unexpected ${method}`);
-      if (!params[0].to) return "0x00";
-      if (owner === "unavailable") throw new Error(RAW_ERROR);
-      if (owner === "reverts") throw Object.assign(new Error("execution reverted: ERC721: invalid token ID"), { code: 3, data: "0x" });
-      if (owner === "no-code") return "0x";
-      if (owner === "internal") throw Object.assign(new Error("Internal error"), { code: -32603 });
-      if (owner === "no-header") throw Object.assign(new Error("header not found"), { code: -32000 });
-      return encodeAbiParameters([{ type: "address" }], [owner]);
-    }
-  }, { retryCount: 0 }) });
+  return createPublicClient({
+    ccipRead: false,
+    transport: custom(
+      {
+        async request({ method, params }: { method: string; params: [{ to?: Address }] }) {
+          if (method !== "eth_call") throw new Error(`Unexpected ${method}`);
+          if (!params[0].to) return "0x00";
+          if (owner === "unavailable") throw new Error(RAW_ERROR);
+          if (owner === "reverts") throw Object.assign(new Error("execution reverted: ERC721: invalid token ID"), { code: 3, data: "0x" });
+          if (owner === "no-code") return "0x";
+          if (owner === "internal") throw Object.assign(new Error("Internal error"), { code: -32603 });
+          if (owner === "no-header") throw Object.assign(new Error("header not found"), { code: -32000 });
+          return encodeAbiParameters([{ type: "address" }], [owner]);
+        }
+      },
+      { retryCount: 0 }
+    )
+  });
 }
 
-async function post(route: RouteName, input: unknown, options: { signer?: PrivateKeyAccount; deadline?: string; deployment?: "fails"; store?: Store; owner?: Address | "unavailable" | "reverts" | "no-code" | "internal" | "no-header" } = {}) {
-  const { signer = seller, deadline = String(Math.floor(Date.now() / 1000) + 120), store = new MemoryStore(), owner = seller.address } = options;
+async function post(
+  route: RouteName,
+  input: unknown,
+  options: {
+    signer?: PrivateKeyAccount;
+    deadline?: string;
+    deployment?: "fails";
+    store?: Store;
+    owner?: Address | "unavailable" | "reverts" | "no-code" | "internal" | "no-header";
+  } = {}
+) {
+  const {
+    signer = seller,
+    deadline = String(Math.floor(Date.now() / 1000) + 120),
+    store = new MemoryStore(),
+    owner = seller.address
+  } = options;
   vi.doMock("@/lib/chain/server", async original => ({
-    ...await original<typeof import("../lib/chain/server")>(),
+    ...(await original<typeof import("../lib/chain/server")>()),
     serverWorkflow: async () => {
       if (options.deployment === "fails") throw new Error(RAW_ERROR);
       return { context, block: { number: 1n }, client: node(owner) };
@@ -63,17 +104,35 @@ async function post(route: RouteName, input: unknown, options: { signer?: Privat
   }));
   vi.doMock("@/lib/store", () => ({ activeStore: () => store }));
   const { POST } = await routes[route].load();
-  const signature = await signer.signMessage({ message: workflowMessage(routes[route].operation, context, seller.address, input, deadline) });
+  const signature = await signer.signMessage({
+    message: workflowMessage(routes[route].operation, context, seller.address, input, deadline)
+  });
   const body = JSON.stringify({ address: seller.address, input, deadline, signature });
-  const response = await POST(new Request(`https://labx.example/api/${route}`, { method: "POST", body, headers: { "content-length": String(body.length) } }));
+  const response = await POST(
+    new Request(`https://labx.example/api/${route}`, { method: "POST", body, headers: { "content-length": String(body.length) } })
+  );
   const text = await response.text();
-  return { status: response.status, text, body: JSON.parse(text) as { ok: boolean; error?: string; salt?: Hex }, signature, logs: log.mock.calls };
+  return {
+    status: response.status,
+    text,
+    body: JSON.parse(text) as { ok: boolean; error?: string; salt?: Hex },
+    signature,
+    logs: log.mock.calls
+  };
 }
 
 /** A draw setup saved for `owner`, as the seller's Create step stores it. */
 async function savedSetup(owner: Address) {
   const store = new MemoryStore();
-  const { commit } = await createReserve(store, { seller: owner, nft, tokenId: "1", publicSummary: "Escrowed NFT prize.", privateCommitment: PRIVATE_NOTE, chainId: 11155111n, labx: context.contract });
+  const { commit } = await createReserve(store, {
+    seller: owner,
+    nft,
+    tokenId: "1",
+    publicSummary: "Escrowed NFT prize.",
+    privateCommitment: PRIVATE_NOTE,
+    chainId: 11155111n,
+    labx: context.contract
+  });
   return { store, commit };
 }
 
@@ -141,14 +200,17 @@ describe("POST /api/reserve/reveal (Confirm the draw)", () => {
 });
 
 describe("sibling signed workflow routes", () => {
-  it.each(Object.keys(routes) as RouteName[])("%s answers 503 with a retry message, logging only a fixed label, when the deployment check fails", async route => {
-    const result = await post(route, inputs[route], { deployment: "fails" });
-    expect(result.status).toBe(503);
-    expect(result.body.error).toMatch(/Try again in a minute\.$/);
-    expect(result.logs).toEqual([[`workflow-request ${route} 503 deployment-unavailable`]]);
-    expect(JSON.stringify(result.logs)).not.toContain(result.signature);
-    expect(JSON.stringify(result.logs)).not.toContain(PRIVATE_NOTE);
-  });
+  it.each(Object.keys(routes) as RouteName[])(
+    "%s answers 503 with a retry message, logging only a fixed label, when the deployment check fails",
+    async route => {
+      const result = await post(route, inputs[route], { deployment: "fails" });
+      expect(result.status).toBe(503);
+      expect(result.body.error).toMatch(/Try again in a minute\.$/);
+      expect(result.logs).toEqual([[`workflow-request ${route} 503 deployment-unavailable`]]);
+      expect(JSON.stringify(result.logs)).not.toContain(result.signature);
+      expect(JSON.stringify(result.logs)).not.toContain(PRIVATE_NOTE);
+    }
+  );
 
   it.each(Object.keys(routes) as RouteName[])("%s answers 401 for a signature from another wallet", async route => {
     const result = await post(route, inputs[route], { signer: other });
@@ -176,21 +238,29 @@ describe("sibling signed workflow routes", () => {
     expect(failed.status).toBe(503);
   });
 
-  it.each(["internal", "no-header"] as const)("reserve answers 503, not a missing NFT, when the node fails the ownership read (%s)", async owner => {
-    const result = await post("reserve", inputs.reserve, { owner });
-    expect(result.status).toBe(503);
-    expect(result.body).toEqual({ ok: false, error: "The raffle setup couldn't be saved right now. Try again in a minute." });
-  });
+  it.each(["internal", "no-header"] as const)(
+    "reserve answers 503, not a missing NFT, when the node fails the ownership read (%s)",
+    async owner => {
+      const result = await post("reserve", inputs.reserve, { owner });
+      expect(result.status).toBe(503);
+      expect(result.body).toEqual({ ok: false, error: "The raffle setup couldn't be saved right now. Try again in a minute." });
+    }
+  );
 
-  it.each(["reverts", "no-code"] as const)("reserve answers 404 with a plain message, and saves nothing, when the NFT read %s", async owner => {
-    const store = new MemoryStore();
-    const result = await post("reserve", inputs.reserve, { owner, store });
-    expect(result.status).toBe(404);
-    expect(result.body).toEqual({ ok: false, error: "That NFT couldn't be found. Check the contract and token ID." });
-    expect(result.logs).toEqual([["workflow-request reserve 404 missing"]]);
-    vi.resetModules();
-    expect((await post("reserve/preparation", { requestIdentity: requestIdentity(inputs.reserve), nft, tokenId: "1" }, { store })).status).toBe(404);
-  });
+  it.each(["reverts", "no-code"] as const)(
+    "reserve answers 404 with a plain message, and saves nothing, when the NFT read %s",
+    async owner => {
+      const store = new MemoryStore();
+      const result = await post("reserve", inputs.reserve, { owner, store });
+      expect(result.status).toBe(404);
+      expect(result.body).toEqual({ ok: false, error: "That NFT couldn't be found. Check the contract and token ID." });
+      expect(result.logs).toEqual([["workflow-request reserve 404 missing"]]);
+      vi.resetModules();
+      expect(
+        (await post("reserve/preparation", { requestIdentity: requestIdentity(inputs.reserve), nft, tokenId: "1" }, { store })).status
+      ).toBe(404);
+    }
+  );
 
   it("reserve/preparation answers 404, so the seller starts over, when the server never saved that setup", async () => {
     const result = await post("reserve/preparation", inputs["reserve/preparation"]);

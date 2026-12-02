@@ -82,16 +82,25 @@ export default function ProfilePage() {
     };
   }, [bench.wallet, pointsRetry]);
 
-  if (!bench.ready) return <section className="section state-section"><div className="pearl pad state-panel" role="status"><span className="state-orb" aria-hidden="true" /><div><strong>Loading your profile…</strong></div></div></section>;
+  if (!bench.ready)
+    return (
+      <section className="section state-section">
+        <div className="pearl pad state-panel" role="status">
+          <span className="state-orb" aria-hidden="true" />
+          <div>
+            <strong>Loading your profile…</strong>
+          </div>
+        </div>
+      </section>
+    );
 
   function savePreference(event: FormEvent) {
     event.preventDefault();
     setNote(bench.saveEmail(email));
   }
 
-  const currentPoints: PointsState = points.kind !== "idle" && points.wallet === bench.wallet
-    ? points
-    : { kind: "loading", wallet: bench.wallet };
+  const currentPoints: PointsState =
+    points.kind !== "idle" && points.wallet === bench.wallet ? points : { kind: "loading", wallet: bench.wallet };
 
   return (
     <section className="section workflow-page stack">
@@ -100,31 +109,57 @@ export default function ProfilePage() {
         <AccountNav />
       </header>
       <div className="split profile-grid">
-      <div className="pearl pad stack profile-primary">
-        <div className="terminal pad">
-          <div>Wallet {bench.wallet ? shortAddress(bench.wallet) : "not connected"}</div>
-          {bench.wallet ? <div>Points {currentPoints.kind === "ready" ? currentPoints.balance : currentPoints.kind === "error" ? "unavailable" : "…"}</div> : null}
+        <div className="pearl pad stack profile-primary">
+          <div className="terminal pad">
+            <div>Wallet {bench.wallet ? shortAddress(bench.wallet) : "not connected"}</div>
+            {bench.wallet ? (
+              <div>
+                Points {currentPoints.kind === "ready" ? currentPoints.balance : currentPoints.kind === "error" ? "unavailable" : "…"}
+              </div>
+            ) : null}
+          </div>
+          {bench.browser.kind !== "configured" ? <OnChainStatus surface="profile" /> : null}
+          <WalletConnectionControls wallet={bench.browser.wallet} />
+          <div className="btn-row">
+            {currentPoints.kind === "error" ? (
+              <button className="btn btn-dark" type="button" onClick={() => setPointsRetry(value => value + 1)}>
+                Retry points
+              </button>
+            ) : null}
+          </div>
+          {currentPoints.kind === "error" ? (
+            <p className="notice error" role="alert">
+              {currentPoints.message}
+            </p>
+          ) : null}
+          {bench.banner ? (
+            <p className={`notice ${bench.banner.tone}`} role="status">
+              {bench.banner.text}
+            </p>
+          ) : null}
+          <form className="stack" id="email-preferences" onSubmit={savePreference}>
+            <label htmlFor="email">
+              Email for receipts
+              <input id="email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} required />
+            </label>
+            <p className="muted">
+              Saved in this browser only. We use it to email your <Link href="/profile/receipts">receipts</Link>. See the{" "}
+              <Link href="/privacy">privacy policy</Link>.
+            </p>
+            <button className="btn btn-lime" type="submit">
+              Save email
+            </button>
+            {note ? (
+              <p className="notice warning" role="status">
+                {note}
+              </p>
+            ) : null}
+          </form>
         </div>
-        {bench.browser.kind !== "configured" ? <OnChainStatus surface="profile" /> : null}
-        <WalletConnectionControls wallet={bench.browser.wallet} />
-        <div className="btn-row">
-          {currentPoints.kind === "error" ? <button className="btn btn-dark" type="button" onClick={() => setPointsRetry((value) => value + 1)}>Retry points</button> : null}
+        <div className="stack profile-secondary">
+          <BuyerRaffles browser={bench.browser} />
+          <ResumeTransaction browser={bench.browser} />
         </div>
-        {currentPoints.kind === "error" ? <p className="notice error" role="alert">{currentPoints.message}</p> : null}
-        {bench.banner ? <p className={`notice ${bench.banner.tone}`} role="status">{bench.banner.text}</p> : null}
-        <form className="stack" id="email-preferences" onSubmit={savePreference}>
-          <label htmlFor="email">Email for receipts
-            <input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-          </label>
-          <p className="muted">Saved in this browser only. We use it to email your <Link href="/profile/receipts">receipts</Link>. See the <Link href="/privacy">privacy policy</Link>.</p>
-          <button className="btn btn-lime" type="submit">Save email</button>
-          {note ? <p className="notice warning" role="status">{note}</p> : null}
-        </form>
-      </div>
-      <div className="stack profile-secondary">
-        <BuyerRaffles browser={bench.browser} />
-        <ResumeTransaction browser={bench.browser} />
-      </div>
       </div>
     </section>
   );

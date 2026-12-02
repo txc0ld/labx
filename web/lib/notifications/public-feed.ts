@@ -1,5 +1,15 @@
 import type { Hex } from "viem";
-import { createNotificationReadBudget, notificationWorkflow, NotificationRangeTooDenseError, NotificationReadBudgetError, NotificationRpcTimeoutError, readFinalizedEvents, verifyFinalizedHead, type NotificationEvent, type NotificationWorkflow } from "./events";
+import {
+  createNotificationReadBudget,
+  notificationWorkflow,
+  NotificationRangeTooDenseError,
+  NotificationReadBudgetError,
+  NotificationRpcTimeoutError,
+  readFinalizedEvents,
+  verifyFinalizedHead,
+  type NotificationEvent,
+  type NotificationWorkflow
+} from "./events";
 
 /** An empty range costs one log read at any size, so one request's four ranges reach 100,000 blocks, about two weeks on Sepolia. */
 const RANGE_SIZE = 25_000n;
@@ -27,28 +37,36 @@ const cache = new Map<string, { expiresAt: number; value: Promise<PublicNotifica
 const scans = new Map<string, { window: number; count: number }>();
 
 export class NotificationRateLimitError extends Error {
-  constructor() { super("Notification reads are temporarily limited."); }
+  constructor() {
+    super("Notification reads are temporarily limited.");
+  }
 }
 
-export async function readRecentNotifications(args: {
-  cursor?: string;
-  limit?: number;
-  workflow?: () => Promise<NotificationWorkflow>;
-  now?: number;
-} = {}): Promise<PublicNotificationPage> {
+export async function readRecentNotifications(
+  args: {
+    cursor?: string;
+    limit?: number;
+    workflow?: () => Promise<NotificationWorkflow>;
+    now?: number;
+  } = {}
+): Promise<PublicNotificationPage> {
   const limit = args.limit ?? 20;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new Error("Notification page size is invalid.");
   const cursor = args.cursor === undefined ? null : parsePublicCursor(args.cursor);
   const workflow = await within((args.workflow ?? notificationWorkflow)(), 8_000);
   // Every range is read against this one head, which is verified again after the last range.
-  const [chainId, finalizedRaw] = await within(Promise.all([workflow.client.getChainId(), workflow.client.getBlock({ blockTag: "finalized" })]), 8_000);
+  const [chainId, finalizedRaw] = await within(
+    Promise.all([workflow.client.getChainId(), workflow.client.getBlock({ blockTag: "finalized" })]),
+    8_000
+  );
   if (chainId !== workflow.manifest.chainId) throw new Error("Notification RPC network is invalid.");
   if (finalizedRaw.number === null || finalizedRaw.hash === null || finalizedRaw.timestamp < 0n) {
     throw new Error("Finalized notification history is unavailable.");
   }
   const finalized = { number: finalizedRaw.number, hash: finalizedRaw.hash, timestamp: finalizedRaw.timestamp };
-  let end = cursor?.kind === "event" ? cursor.blockNumber : cursor?.beforeBlock ?? finalized.number;
-  if (end > finalized.number || end < workflow.manifest.deploymentBlock) throw new Error("Notification cursor is outside the reviewed deployment.");
+  let end = cursor?.kind === "event" ? cursor.blockNumber : (cursor?.beforeBlock ?? finalized.number);
+  if (end > finalized.number || end < workflow.manifest.deploymentBlock)
+    throw new Error("Notification cursor is outside the reviewed deployment.");
 
   const collected: NotificationEvent[] = [];
   let lowest = end;
@@ -56,20 +74,32 @@ export async function readRecentNotifications(args: {
   let completedRanges = 0;
   let attempts = 0;
   const readBudget = createNotificationReadBudget(64, 8_000);
-  scan: while (completedRanges < MAX_RANGES && attempts < MAX_RANGES * 4 && end >= workflow.manifest.deploymentBlock && collected.length <= limit) {
+  scan: while (
+    completedRanges < MAX_RANGES &&
+    attempts < MAX_RANGES * 4 &&
+    end >= workflow.manifest.deploymentBlock &&
+    collected.length <= limit
+  ) {
     const possibleStart = end - RANGE_SIZE + 1n;
     let start = possibleStart > workflow.manifest.deploymentBlock ? possibleStart : workflow.manifest.deploymentBlock;
     let page: Awaited<ReturnType<typeof readFinalizedEvents>> | null = null;
     while (page === null && attempts < MAX_RANGES * 4) {
       attempts += 1;
       try {
-        page = await readFinalizedEvents({ fromBlock: start, toBlock: end, workflow: async () => workflow, budget: readBudget, head: finalized });
+        page = await readFinalizedEvents({
+          fromBlock: start,
+          toBlock: end,
+          workflow: async () => workflow,
+          budget: readBudget,
+          head: finalized
+        });
       } catch (error) {
         if (
-          completedRanges > 0
-          && cursorFound
-          && (error instanceof NotificationReadBudgetError || error instanceof NotificationRpcTimeoutError)
-        ) break scan;
+          completedRanges > 0 &&
+          cursorFound &&
+          (error instanceof NotificationReadBudgetError || error instanceof NotificationRpcTimeoutError)
+        )
+          break scan;
         if (!(error instanceof NotificationRangeTooDenseError) || start === end) throw error;
         start = start + (end - start + 1n) / 2n;
       }
@@ -102,13 +132,18 @@ export async function readRecentNotifications(args: {
     items,
     // Only a page that overflowed its limit leaves events in the blocks it scanned; any other page continues below those blocks.
     nextCursor: collected.length > limit && last ? formatPublicCursor(last) : hasPotentiallyMore ? formatRangeCursor(lowest - 1n) : null,
-    range: { fromBlock: lowest.toString(), toBlock: (cursor?.kind === "event" ? cursor.blockNumber : cursor?.beforeBlock ?? finalized.number).toString() },
+    range: {
+      fromBlock: lowest.toString(),
+      toBlock: (cursor?.kind === "event" ? cursor.blockNumber : (cursor?.beforeBlock ?? finalized.number)).toString()
+    },
     finalized: { blockNumber: finalized.number.toString(), blockHash: finalized.hash, occurredAt: new Date(milliseconds).toISOString() },
     fresh: Number.isSafeInteger(now) && now >= milliseconds && now - milliseconds <= FRESH_AFTER_SECONDS * 1_000
   };
 }
 
-export function readRecentNotificationsCached(args: { cursor?: string; limit?: number; client?: string } = {}): Promise<PublicNotificationPage> {
+export function readRecentNotificationsCached(
+  args: { cursor?: string; limit?: number; client?: string } = {}
+): Promise<PublicNotificationPage> {
   const key = `${args.cursor ?? "latest"}:${args.limit ?? 20}`;
   const now = Date.now();
   const current = cache.get(key);
@@ -163,11 +198,13 @@ function formatPublicCursor(event: NotificationEvent): string {
 
 function matchesCursor(event: NotificationEvent, cursor: PublicCursor): boolean {
   if (cursor.kind !== "event") return false;
-  return BigInt(event.blockNumber) === cursor.blockNumber
-    && event.blockHash.toLowerCase() === cursor.blockHash.toLowerCase()
-    && event.transactionHash.toLowerCase() === cursor.transactionHash.toLowerCase()
-    && event.transactionIndex === cursor.transactionIndex
-    && event.logIndex === cursor.logIndex;
+  return (
+    BigInt(event.blockNumber) === cursor.blockNumber &&
+    event.blockHash.toLowerCase() === cursor.blockHash.toLowerCase() &&
+    event.transactionHash.toLowerCase() === cursor.transactionHash.toLowerCase() &&
+    event.transactionIndex === cursor.transactionIndex &&
+    event.logIndex === cursor.logIndex
+  );
 }
 
 function compareToCursor(event: NotificationEvent, cursor: PublicCursor): number {
@@ -183,7 +220,9 @@ async function within<T>(operation: Promise<T>, milliseconds: number): Promise<T
   try {
     return await Promise.race([
       operation,
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Notification public read timed out.")), milliseconds); })
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Notification public read timed out.")), milliseconds);
+      })
     ]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);

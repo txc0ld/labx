@@ -5,10 +5,7 @@ import type { WalletProvider, WalletSnapshot } from "./types";
 
 export type WalletConnector = "appkit";
 export type WalletConnectOptions = { connector?: WalletConnector; owner?: object };
-export type ConnectionStatus =
-  | { kind: "idle" }
-  | { kind: "pending"; connector: WalletConnector }
-  | { kind: "error"; message: string };
+export type ConnectionStatus = { kind: "idle" } | { kind: "pending"; connector: WalletConnector } | { kind: "error"; message: string };
 export type ConnectionOption = { connector: WalletConnector; label: string; unavailable: string | null };
 
 export interface WalletChooser {
@@ -42,9 +39,12 @@ export type WalletChooserFactory = (projectId: string, scope?: string) => Promis
 export async function bounded<T>(operation: Promise<T>, milliseconds: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([operation, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("Wallet connection timed out. Please retry.")), milliseconds);
-    })]);
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Wallet connection timed out. Please retry.")), milliseconds);
+      })
+    ]);
   } finally {
     clearTimeout(timer);
   }
@@ -93,13 +93,20 @@ export class BrowserWalletSession extends WalletSession {
       window.addEventListener("storage", onStorage);
       this.retireStorageListener = () => window.removeEventListener("storage", onStorage);
     }
-    this.connectionOptions = [{
-      connector: "appkit",
-      label: "Connect wallet",
-      unavailable: chainId === 31337
-        ? localInjected ? null : "No local test wallet found."
-        : !projectId || !/^[a-f0-9]{32}$/i.test(projectId) ? "Wallet connection is not configured." : null
-    }];
+    this.connectionOptions = [
+      {
+        connector: "appkit",
+        label: "Connect wallet",
+        unavailable:
+          chainId === 31337
+            ? localInjected
+              ? null
+              : "No local test wallet found."
+            : !projectId || !/^[a-f0-9]{32}$/i.test(projectId)
+              ? "Wallet connection is not configured."
+              : null
+      }
+    ];
   }
 
   getConnectionStatus = () => this.connection;
@@ -121,34 +128,42 @@ export class BrowserWalletSession extends WalletSession {
 
   private queueCleanup(resource: WalletChooser | Promise<WalletChooser>, mode: "disconnect" | "release", attempt: number) {
     let cleanup: Promise<void> | undefined;
-    this.cleanup = this.cleanup.catch(() => {}).then(async () => {
-      // Own a pending SDK load immediately so a new chooser cannot overtake its retirement.
-      const chooser = await resource;
-      cleanup = mode === "disconnect"
-        ? chooser.disconnect()
-        : chooser.release
-          ? chooser.release()
-          : Promise.reject(new WalletChooserReloadError());
-      await bounded(cleanup, 8_000);
-    }).catch(error => {
-      this.cleanupFailures += 1;
-      let failure: ConnectionStatus | undefined;
-      if (attempt === this.attempt && this.connection.kind === "idle") {
-        failure = {
-          kind: "error",
-          message: error instanceof WalletChooserReloadError
-            ? error.message
-            : "Wallet cleanup could not be confirmed. Reload this page before connecting again."
-        };
-        this.status(failure);
-        this.cleanupNotice = failure;
-      }
-      // A cleanup that outlasted its bound and then finishes cleanly is confirmed after all.
-      cleanup?.then(() => {
-        this.cleanupFailures -= 1;
-        if (this.cleanupFailures === 0 && this.connection === this.cleanupNotice) this.status({ kind: "idle" });
-      }, () => {});
-    });
+    this.cleanup = this.cleanup
+      .catch(() => {})
+      .then(async () => {
+        // Own a pending SDK load immediately so a new chooser cannot overtake its retirement.
+        const chooser = await resource;
+        cleanup =
+          mode === "disconnect"
+            ? chooser.disconnect()
+            : chooser.release
+              ? chooser.release()
+              : Promise.reject(new WalletChooserReloadError());
+        await bounded(cleanup, 8_000);
+      })
+      .catch(error => {
+        this.cleanupFailures += 1;
+        let failure: ConnectionStatus | undefined;
+        if (attempt === this.attempt && this.connection.kind === "idle") {
+          failure = {
+            kind: "error",
+            message:
+              error instanceof WalletChooserReloadError
+                ? error.message
+                : "Wallet cleanup could not be confirmed. Reload this page before connecting again."
+          };
+          this.status(failure);
+          this.cleanupNotice = failure;
+        }
+        // A cleanup that outlasted its bound and then finishes cleanly is confirmed after all.
+        cleanup?.then(
+          () => {
+            this.cleanupFailures -= 1;
+            if (this.cleanupFailures === 0 && this.connection === this.cleanupNotice) this.status({ kind: "idle" });
+          },
+          () => {}
+        );
+      });
   }
 
   private async waitForCleanup() {
@@ -160,8 +175,11 @@ export class BrowserWalletSession extends WalletSession {
     this.restorationDisposed = true;
     this.retireStorageListener();
     this.disposing = true;
-    try { super.dispose(); }
-    finally { this.disposing = false; }
+    try {
+      super.dispose();
+    } finally {
+      this.disposing = false;
+    }
   }
 
   restore(): Promise<WalletSnapshot> {
@@ -170,7 +188,11 @@ export class BrowserWalletSession extends WalletSession {
     if (!this.restoreScope || typeof window === "undefined") return Promise.resolve(this.getSnapshot());
     const key = consentKey(this.projectId, this.restoreScope);
     let consent;
-    try { consent = readWalletConsent(key); } catch { return Promise.resolve(this.getSnapshot()); }
+    try {
+      consent = readWalletConsent(key);
+    } catch {
+      return Promise.resolve(this.getSnapshot());
+    }
     if (!consent || consent.chainId !== this.chainId || this.connectionOptions[0]?.unavailable) return Promise.resolve(this.getSnapshot());
     const expectedConsent = consent;
     const attempt = ++this.attempt;
@@ -192,13 +214,30 @@ export class BrowserWalletSession extends WalletSession {
         const provider = this.chainId === 31337 ? this.localInjected : await chooser?.restore?.(abort.signal);
         this.active(attempt, abort);
         if (!provider || !sameConsent(readWalletConsent(key), expectedConsent)) return this.getSnapshot();
-        const [accounts, chain] = await Promise.all([provider.request({ method: "eth_accounts" }), provider.request({ method: "eth_chainId" })]);
+        const [accounts, chain] = await Promise.all([
+          provider.request({ method: "eth_accounts" }),
+          provider.request({ method: "eth_chainId" })
+        ]);
         this.active(attempt, abort);
-        if (!Array.isArray(accounts) || typeof accounts[0] !== "string" || accounts[0].toLowerCase() !== expectedConsent.account.toLowerCase() || typeof chain !== "string" || !/^0x[0-9a-f]+$/i.test(chain) || Number(BigInt(chain)) !== expectedConsent.chainId || !sameConsent(readWalletConsent(key), expectedConsent)) return this.getSnapshot();
+        if (
+          !Array.isArray(accounts) ||
+          typeof accounts[0] !== "string" ||
+          accounts[0].toLowerCase() !== expectedConsent.account.toLowerCase() ||
+          typeof chain !== "string" ||
+          !/^0x[0-9a-f]+$/i.test(chain) ||
+          Number(BigInt(chain)) !== expectedConsent.chainId ||
+          !sameConsent(readWalletConsent(key), expectedConsent)
+        )
+          return this.getSnapshot();
         this.replaceProvider(provider);
         const snapshot = await this.refresh();
         this.active(attempt, abort);
-        if (!sameConsent(readWalletConsent(key), expectedConsent) || snapshot.kind !== "connected" || snapshot.account.toLowerCase() !== expectedConsent.account.toLowerCase() || snapshot.chainId !== expectedConsent.chainId) {
+        if (
+          !sameConsent(readWalletConsent(key), expectedConsent) ||
+          snapshot.kind !== "connected" ||
+          snapshot.account.toLowerCase() !== expectedConsent.account.toLowerCase() ||
+          snapshot.chainId !== expectedConsent.chainId
+        ) {
           this.replaceProvider(undefined);
           return this.getSnapshot();
         }
@@ -233,10 +272,14 @@ export class BrowserWalletSession extends WalletSession {
     if (this.restoreScope && typeof window !== "undefined") {
       try {
         if (revokeWalletConsent(consentKey(this.projectId, this.restoreScope)) === "tab-only") {
-          persistenceError = "Disconnected in this tab. Other tabs may still reconnect this wallet. Disconnect LABx in your wallet or clear site data to prevent that.";
+          persistenceError =
+            "Disconnected in this tab. Other tabs may still reconnect this wallet. Disconnect LABx in your wallet or clear site data to prevent that.";
         }
       } catch (error) {
-        persistenceError = error instanceof Error ? error.message : "Disconnected, but LABx may reconnect on your next visit. Disconnect LABx in your wallet or clear site data.";
+        persistenceError =
+          error instanceof Error
+            ? error.message
+            : "Disconnected, but LABx may reconnect on your next visit. Disconnect LABx in your wallet or clear site data.";
       }
     }
     this.restoring = false;
@@ -269,8 +312,11 @@ export class BrowserWalletSession extends WalletSession {
       return Promise.reject(new Error(unavailable));
     }
     if (this.restoreScope && typeof window !== "undefined") {
-      try { revokeWalletConsent(consentKey(this.projectId, this.restoreScope)); }
-      catch { /* A storage failure must not block an explicit wallet connection. */ }
+      try {
+        revokeWalletConsent(consentKey(this.projectId, this.restoreScope));
+      } catch {
+        /* A storage failure must not block an explicit wallet connection. */
+      }
     }
     const attempt = ++this.attempt;
     if (!retiringRestore) this.retire("disconnect");
@@ -314,12 +360,25 @@ export class BrowserWalletSession extends WalletSession {
         this.active(attempt, abort);
         let persistenceFailed = false;
         if (this.restoreScope && snapshot.kind === "connected") {
-          try { saveWalletConsent(consentKey(this.projectId, this.restoreScope), { connectorId: "local-injected", account: snapshot.account, chainId: snapshot.chainId }); }
-          catch { persistenceFailed = true; }
+          try {
+            saveWalletConsent(consentKey(this.projectId, this.restoreScope), {
+              connectorId: "local-injected",
+              account: snapshot.account,
+              chainId: snapshot.chainId
+            });
+          } catch {
+            persistenceFailed = true;
+          }
         }
-        this.status(persistenceFailed
-          ? { kind: "error", message: "Connected for this tab, but this wallet will not be remembered after reload because browser storage is unavailable." }
-          : { kind: "idle" });
+        this.status(
+          persistenceFailed
+            ? {
+                kind: "error",
+                message:
+                  "Connected for this tab, but this wallet will not be remembered after reload because browser storage is unavailable."
+              }
+            : { kind: "idle" }
+        );
         return snapshot;
       }
       if (!this.projectId) throw new Error("Wallet connection is not configured.");
@@ -338,27 +397,36 @@ export class BrowserWalletSession extends WalletSession {
         throw new Error(`Connect ${chainName(this.chainId)} to continue.`);
       }
       let persistenceFailed = false;
-      try { chooser.remember?.(snapshot); }
-      catch (error) {
+      try {
+        chooser.remember?.(snapshot);
+      } catch (error) {
         if (error instanceof WalletSelectionChangedError) throw error;
         persistenceFailed = true;
       }
-      this.status(persistenceFailed
-        ? { kind: "error", message: "Connected for this tab, but this wallet will not be remembered after reload because browser storage is unavailable." }
-        : { kind: "idle" });
+      this.status(
+        persistenceFailed
+          ? {
+              kind: "error",
+              message: "Connected for this tab, but this wallet will not be remembered after reload because browser storage is unavailable."
+            }
+          : { kind: "idle" }
+      );
       return snapshot;
     } catch (error) {
       if (attempt === this.attempt) {
         if (this.restoreScope && typeof window !== "undefined") {
-          try { window.localStorage.removeItem(consentKey(this.projectId, this.restoreScope)); } catch {}
+          try {
+            window.localStorage.removeItem(consentKey(this.projectId, this.restoreScope));
+          } catch {}
         }
         super.disconnect();
         this.retire("disconnect");
-        const message = error instanceof WalletChooserBusyError || error instanceof WalletChooserReloadError
-          ? error.message
-          : error instanceof Error && /still pending|finish or reject/i.test(error.message)
+        const message =
+          error instanceof WalletChooserBusyError || error instanceof WalletChooserReloadError
             ? error.message
-            : `Wallet connection was cancelled or could not connect to ${chainName(this.chainId)}. Please retry.`;
+            : error instanceof Error && /still pending|finish or reject/i.test(error.message)
+              ? error.message
+              : `Wallet connection was cancelled or could not connect to ${chainName(this.chainId)}. Please retry.`;
         const status: ConnectionStatus = { kind: "error", message };
         this.status(status);
         if (error instanceof WalletChooserReloadError && this.cleanupFailures > 0) this.cleanupNotice = status;

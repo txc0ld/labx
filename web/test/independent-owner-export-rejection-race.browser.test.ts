@@ -14,15 +14,20 @@ run("manual Safe export versus deferred provider rejection", () => {
     const block = await chain.client.getBlock();
     const commitment = keccak256(toBytes("independent-owner-export-rejection"));
     await chain.write(chain.nft, "mint", [chain.seller, 9_901n]);
-    await chain.write(chain.raffle, "createRaffle", [
-      chain.nft.address,
-      9_901n,
-      block.timestamp + 86_400n,
-      commitment,
-      commitment,
-      "Owner export rejection race",
-      [{ name: "Membership", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 10 }]
-    ], chain.seller);
+    await chain.write(
+      chain.raffle,
+      "createRaffle",
+      [
+        chain.nft.address,
+        9_901n,
+        block.timestamp + 86_400n,
+        commitment,
+        commitment,
+        "Owner export rejection race",
+        [{ name: "Membership", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 10 }]
+      ],
+      chain.seller
+    );
     await chain.write(chain.nft, "approve", [chain.raffle.address, 9_901n], chain.seller);
     await chain.write(chain.raffle, "escrow", [1n], chain.seller);
     fixture = await browserChain(chain, chain.operator);
@@ -37,7 +42,11 @@ run("manual Safe export versus deferred provider rejection", () => {
     await fixture.page.goto(`${fixture.baseUrl}/review/1`);
     const connect = fixture.page.getByRole("button", { name: "Connect wallet", exact: true });
     const approvalHeading = fixture.page.getByRole("heading", { name: "Approve this raffle", exact: true });
-    await expect.poll(async () => await connect.isVisible().catch(() => false) || await approvalHeading.isVisible().catch(() => false), { timeout: 15_000 }).toBe(true);
+    await expect
+      .poll(async () => (await connect.isVisible().catch(() => false)) || (await approvalHeading.isVisible().catch(() => false)), {
+        timeout: 15_000
+      })
+      .toBe(true);
     if (await connect.isVisible().catch(() => false)) await connect.click();
     await approvalHeading.waitFor({ timeout: 15_000 });
     await fixture.page.evaluate(() => {
@@ -55,13 +64,17 @@ run("manual Safe export versus deferred provider rejection", () => {
       scope.ethereum.request = input => {
         if (input.method !== "eth_sendTransaction") return original(input);
         scope.__independentOwnerSends++;
-        return new Promise((_resolve, reject) => { rejectSend = reject; });
+        return new Promise((_resolve, reject) => {
+          rejectSend = reject;
+        });
       };
     });
 
     await fixture.page.getByRole("button", { name: "Approve", exact: true }).click();
     await fixture.page.getByRole("heading", { name: "Finish the approval in Safe", exact: true }).waitFor({ timeout: 15_000 });
-    await expect.poll(() => fixture.page.evaluate(() => (window as unknown as Window & { __independentOwnerSends: number }).__independentOwnerSends)).toBe(1);
+    await expect
+      .poll(() => fixture.page.evaluate(() => (window as unknown as Window & { __independentOwnerSends: number }).__independentOwnerSends))
+      .toBe(1);
     const storageKey = `labx:owner-review:v1:31337:${chain.raffle.address.toLowerCase()}:${chain.manifest.runtimeCodeHash}:${chain.operator.toLowerCase()}:1`;
     const beforeExport = await fixture.page.evaluate(key => localStorage.getItem(key), storageKey);
     expect(beforeExport).not.toBeNull();
@@ -73,7 +86,9 @@ run("manual Safe export versus deferred provider rejection", () => {
     await downloaded;
     expect(await fixture.page.evaluate(key => localStorage.getItem(key), storageKey)).toBe(beforeExport);
 
-    await fixture.page.evaluate(() => (window as unknown as Window & { __independentRejectOwnerSend(): void }).__independentRejectOwnerSend());
+    await fixture.page.evaluate(() =>
+      (window as unknown as Window & { __independentRejectOwnerSend(): void }).__independentRejectOwnerSend()
+    );
     await fixture.page.waitForTimeout(250);
 
     expect(await fixture.page.evaluate(key => localStorage.getItem(key), storageKey)).toBe(beforeExport);
@@ -90,41 +105,60 @@ run("manual Safe export versus deferred provider rejection", () => {
     await fixture.page.reload({ waitUntil: "domcontentloaded" });
     const connect = fixture.page.getByRole("button", { name: "Connect wallet", exact: true });
     const approvalHeading = fixture.page.getByRole("heading", { name: "Approve this raffle", exact: true });
-    await expect.poll(async () => await connect.isVisible().catch(() => false) || await approvalHeading.isVisible().catch(() => false), { timeout: 15_000 }).toBe(true);
+    await expect
+      .poll(async () => (await connect.isVisible().catch(() => false)) || (await approvalHeading.isVisible().catch(() => false)), {
+        timeout: 15_000
+      })
+      .toBe(true);
     if (await connect.isVisible().catch(() => false)) await connect.click();
     await approvalHeading.waitFor({ timeout: 15_000 });
     const storageKey = `labx:owner-review:v1:31337:${chain.raffle.address.toLowerCase()}:${chain.manifest.runtimeCodeHash}:${chain.operator.toLowerCase()}:1`;
-    await fixture.page.evaluate(({ buyer, storageKey }) => {
-      type Request = (input: { method: string; params?: readonly unknown[] }) => Promise<unknown>;
-      type Scope = Window & {
-        ethereum: { request: Request };
-        __labxSetAccount(next: string): Promise<void>;
-        __independentOwnerPredispatchSends: number;
-      };
-      const scope = window as unknown as Scope;
-      const original = scope.ethereum.request.bind(scope.ethereum);
-      let invalidated = false;
-      scope.__independentOwnerPredispatchSends = 0;
-      scope.ethereum.request = async input => {
-        if (input.method === "eth_sendTransaction") {
-          scope.__independentOwnerPredispatchSends += 1;
+    await fixture.page.evaluate(
+      ({ buyer, storageKey }) => {
+        type Request = (input: { method: string; params?: readonly unknown[] }) => Promise<unknown>;
+        type Scope = Window & {
+          ethereum: { request: Request };
+          __labxSetAccount(next: string): Promise<void>;
+          __independentOwnerPredispatchSends: number;
+        };
+        const scope = window as unknown as Scope;
+        const original = scope.ethereum.request.bind(scope.ethereum);
+        let invalidated = false;
+        scope.__independentOwnerPredispatchSends = 0;
+        scope.ethereum.request = async input => {
+          if (input.method === "eth_sendTransaction") {
+            scope.__independentOwnerPredispatchSends += 1;
+            return original(input);
+          }
+          if (input.method === "eth_accounts" && !invalidated && localStorage.getItem(storageKey) !== null) {
+            invalidated = true;
+            await scope.__labxSetAccount(buyer);
+            return [buyer];
+          }
           return original(input);
-        }
-        if (input.method === "eth_accounts" && !invalidated && localStorage.getItem(storageKey) !== null) {
-          invalidated = true;
-          await scope.__labxSetAccount(buyer);
-          return [buyer];
-        }
-        return original(input);
-      };
-    }, { buyer: chain.buyer, storageKey });
+        };
+      },
+      { buyer: chain.buyer, storageKey }
+    );
 
     await fixture.page.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect.poll(() => fixture.page.evaluate(() => (window as unknown as Window & { __independentOwnerPredispatchSends: number }).__independentOwnerPredispatchSends), { timeout: 10_000 }).toBe(0);
+    await expect
+      .poll(
+        () =>
+          fixture.page.evaluate(
+            () => (window as unknown as Window & { __independentOwnerPredispatchSends: number }).__independentOwnerPredispatchSends
+          ),
+        { timeout: 10_000 }
+      )
+      .toBe(0);
     await fixture.page.waitForTimeout(500);
 
     expect(await fixture.page.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
-    expect(await fixture.page.evaluate(() => (window as unknown as Window & { __independentOwnerPredispatchSends: number }).__independentOwnerPredispatchSends)).toBe(0);
+    expect(
+      await fixture.page.evaluate(
+        () => (window as unknown as Window & { __independentOwnerPredispatchSends: number }).__independentOwnerPredispatchSends
+      )
+    ).toBe(0);
   }, 45_000);
 
   it("recovers its controls when the handoff marker succeeds but primary intent storage fails before dispatch", async () => {
@@ -136,7 +170,11 @@ run("manual Safe export versus deferred provider rejection", () => {
     await fixture.page.reload({ waitUntil: "domcontentloaded" });
     const connect = fixture.page.getByRole("button", { name: "Connect wallet", exact: true });
     const approvalHeading = fixture.page.getByRole("heading", { name: "Approve this raffle", exact: true });
-    await expect.poll(async () => await connect.isVisible().catch(() => false) || await approvalHeading.isVisible().catch(() => false), { timeout: 15_000 }).toBe(true);
+    await expect
+      .poll(async () => (await connect.isVisible().catch(() => false)) || (await approvalHeading.isVisible().catch(() => false)), {
+        timeout: 15_000
+      })
+      .toBe(true);
     if (await connect.isVisible().catch(() => false)) await connect.click();
     await approvalHeading.waitFor({ timeout: 15_000 });
     const storageKey = `labx:owner-review:v1:31337:${chain.raffle.address.toLowerCase()}:${chain.manifest.runtimeCodeHash}:${chain.operator.toLowerCase()}:1`;
@@ -159,18 +197,28 @@ run("manual Safe export versus deferred provider rejection", () => {
         if (key === storageKey) throw new DOMException("primary owner intent storage unavailable", "QuotaExceededError");
         return setItem.call(this, key, value);
       };
-      scope.__restoreOwnerStorage = () => { Storage.prototype.setItem = setItem; };
+      scope.__restoreOwnerStorage = () => {
+        Storage.prototype.setItem = setItem;
+      };
     }, storageKey);
 
     await fixture.page.getByRole("button", { name: "Approve", exact: true }).click();
     await fixture.page.waitForTimeout(750);
     await fixture.page.evaluate(() => (window as unknown as Window & { __restoreOwnerStorage(): void }).__restoreOwnerStorage());
 
-    expect(await fixture.page.evaluate(() => (window as unknown as Window & { __independentOwnerStorageFailureSends: number }).__independentOwnerStorageFailureSends)).toBe(0);
+    expect(
+      await fixture.page.evaluate(
+        () => (window as unknown as Window & { __independentOwnerStorageFailureSends: number }).__independentOwnerStorageFailureSends
+      )
+    ).toBe(0);
     expect(await fixture.page.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
     const directRetry = fixture.page.getByRole("button", { name: "Approve", exact: true });
     const returnToActions = fixture.page.getByRole("button", { name: "Return to owner actions", exact: true });
-    await expect.poll(async () => await directRetry.isEnabled().catch(() => false) || await returnToActions.isEnabled().catch(() => false), { timeout: 5_000 }).toBe(true);
+    await expect
+      .poll(async () => (await directRetry.isEnabled().catch(() => false)) || (await returnToActions.isEnabled().catch(() => false)), {
+        timeout: 5_000
+      })
+      .toBe(true);
   }, 45_000);
 
   it("labels a downloaded revocation as a file handoff and never as a connected Safe request", async () => {
@@ -185,7 +233,11 @@ run("manual Safe export versus deferred provider rejection", () => {
     await fixture.page.reload({ waitUntil: "domcontentloaded" });
     const connect = fixture.page.getByRole("button", { name: "Connect wallet", exact: true });
     const prepareRevocation = fixture.page.getByRole("button", { name: "Prepare revocation", exact: true });
-    await expect.poll(async () => await connect.isVisible().catch(() => false) || await prepareRevocation.isVisible().catch(() => false), { timeout: 15_000 }).toBe(true);
+    await expect
+      .poll(async () => (await connect.isVisible().catch(() => false)) || (await prepareRevocation.isVisible().catch(() => false)), {
+        timeout: 15_000
+      })
+      .toBe(true);
     if (await connect.isVisible().catch(() => false)) await connect.click();
     await prepareRevocation.waitFor({ timeout: 15_000 });
     await fixture.page.evaluate(() => {
@@ -209,6 +261,10 @@ run("manual Safe export versus deferred provider rejection", () => {
     expect(await fixture.page.getByText(/saved call has no recorded wallet request/i).isVisible()).toBe(true);
     expect(await fixture.page.getByText(/Downloading alone does not change the raffle/i).isVisible()).toBe(true);
     expect(await fixture.page.getByText(/import the downloaded JSON file with Transaction Builder/i).isVisible()).toBe(true);
-    expect(await fixture.page.evaluate(() => (window as unknown as Window & { __independentRevocationSends: number }).__independentRevocationSends)).toBe(0);
+    expect(
+      await fixture.page.evaluate(
+        () => (window as unknown as Window & { __independentRevocationSends: number }).__independentRevocationSends
+      )
+    ).toBe(0);
   }, 45_000);
 });

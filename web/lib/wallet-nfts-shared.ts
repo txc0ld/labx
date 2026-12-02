@@ -33,8 +33,12 @@ export function nftTitle(item: Pick<WalletNft, "name" | "collection" | "tokenId"
 
 export function normalizeTokenId(value: unknown): string | null {
   if (typeof value !== "string" || value.length < 1 || value.length > 78 || !/^(?:0|[1-9]\d*|0x[0-9a-fA-F]+)$/.test(value)) return null;
-  try { const parsed = BigInt(value); return parsed >= 0n && parsed < MAX_UINT256 ? parsed.toString() : null; }
-  catch { return null; }
+  try {
+    const parsed = BigInt(value);
+    return parsed >= 0n && parsed < MAX_UINT256 ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 export function isValidWalletNftCursor(value: unknown): value is string {
@@ -49,17 +53,29 @@ export function canApplyWalletNftSelection(input: {
   sameService: boolean;
   identityLocked: boolean;
 }): boolean {
-  return input.capturedSelectionGeneration === input.currentSelectionGeneration
-    && input.capturedNftEditGeneration === input.currentNftEditGeneration
-    && input.sameService
-    && !input.identityLocked;
+  return (
+    input.capturedSelectionGeneration === input.currentSelectionGeneration &&
+    input.capturedNftEditGeneration === input.currentNftEditGeneration &&
+    input.sameService &&
+    !input.identityLocked
+  );
 }
 
-export function shouldAutofillWalletNftTitle(input: { currentTitle: string; trackedAutomaticTitle: string | null; titleUnchanged: boolean }): boolean {
-  return input.titleUnchanged && (!input.currentTitle.trim() || input.trackedAutomaticTitle !== null && input.currentTitle === input.trackedAutomaticTitle);
+export function shouldAutofillWalletNftTitle(input: {
+  currentTitle: string;
+  trackedAutomaticTitle: string | null;
+  titleUnchanged: boolean;
+}): boolean {
+  return (
+    input.titleUnchanged &&
+    (!input.currentTitle.trim() || (input.trackedAutomaticTitle !== null && input.currentTitle === input.trackedAutomaticTitle))
+  );
 }
 
-export function mergeWalletNftItems(input: { current: readonly WalletNft[]; incoming: readonly WalletNft[]; append: boolean }): { items: readonly WalletNft[]; capped: boolean } {
+export function mergeWalletNftItems(input: { current: readonly WalletNft[]; incoming: readonly WalletNft[]; append: boolean }): {
+  items: readonly WalletNft[];
+  capped: boolean;
+} {
   const candidates = input.append ? [...input.current, ...input.incoming] : input.incoming;
   const seen = new Set<string>();
   const items: WalletNft[] = [];

@@ -41,6 +41,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
       - run: npm test
       - run: npm run build
 
@@ -73,7 +76,7 @@ jobs:
   # Two parallel halves of one browser lane. Each runs its share of the same files with the same flags.
   browser-acceptance:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -125,6 +128,8 @@ jobs:
             test/independent-owner-export-rejection-race.browser.test.ts \
             test/independent-empty-raffle-recovery.browser.test.ts \
             test/seller-draw-runner.browser.test.ts \
+            test/frontend-consistency.browser.test.ts \
+            test/client-state-machines.browser.test.ts \
             --shard=${{ matrix.shard }}/2 \
             --maxWorkers=1
         env:
@@ -151,5 +156,10 @@ jobs:
           RUN_INDEPENDENT_OWNER_EXPORT_REJECTION_RACE: "1"
           RUN_INDEPENDENT_EMPTY_RECOVERY_BROWSER: "1"
           RUN_SELLER_DRAW_RUNNER_BROWSER: "1"
+          RUN_FRONTEND_CONSISTENCY_BROWSER: "1"
+          RUN_CLIENT_STATE_MACHINES_BROWSER: "1"
           LABX_WALLET_NFT_EVIDENCE_DIR: "../artifacts/wallet-nft-picker"
           LABX_SELLER_SIMPLIFICATION_EVIDENCE_DIR: "../artifacts/seller-simplification"
+      # The unit tests mock lib/chain/walletconnect-accessibility.ts. This script checks it in Chromium, on one shard only.
+      - if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: node test/walletconnect-accessibility.browser.cjs

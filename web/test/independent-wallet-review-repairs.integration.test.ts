@@ -15,7 +15,8 @@ vi.mock("../lib/chain/browser", () => ({ configuredBrowserService: vi.fn() }));
 const run = process.env.RUN_INDEPENDENT_WALLET_REVIEW_REPAIRS === "1" ? describe : describe.skip;
 const accountA: Address = "0x1111111111111111111111111111111111111111";
 const accountB: Address = "0x2222222222222222222222222222222222222222";
-const apiManifest: DeploymentManifest = { ...fixtureTrust,
+const apiManifest: DeploymentManifest = {
+  ...fixtureTrust,
   address: "0x3333333333333333333333333333333333333333",
   usdc: "0x4444444444444444444444444444444444444444",
   runtimeCodeHash: PUBLISHED_TERMS_HASH,
@@ -54,12 +55,18 @@ run("independent wallet review repairs", () => {
     vi.mocked(configuredBrowserService).mockReturnValue({ kind: "configured", service, wallet });
     vi.stubGlobal("window", { location: { origin: workflowContext.origin } });
     let contextHeld = false;
-    let releaseContext: (response: Response) => void = () => { throw new Error("Workflow context request was not held."); };
-    const fetcher = vi.fn()
-      .mockImplementationOnce(() => new Promise<Response>(resolve => {
-        contextHeld = true;
-        releaseContext = resolve;
-      }))
+    let releaseContext: (response: Response) => void = () => {
+      throw new Error("Workflow context request was not held.");
+    };
+    const fetcher = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>(resolve => {
+            contextHeld = true;
+            releaseContext = resolve;
+          })
+      )
       .mockRejectedValue(new Error("A signed private endpoint was reached."));
     vi.stubGlobal("fetch", fetcher);
 
@@ -86,18 +93,25 @@ run("independent wallet review repairs", () => {
       const block = await chain.client.getBlock();
       const digest = keccak256("0x1234");
       await chain.write(chain.nft, "mint", [chain.seller, 1n]);
-      await chain.write(chain.raffle, "createRaffle", [
-        chain.nft.address,
-        1n,
-        block.timestamp + 86_400n,
-        digest,
-        digest,
-        "Independent wallet repair",
-        [{ name: "Member", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 20 }]
-      ], chain.seller);
+      await chain.write(
+        chain.raffle,
+        "createRaffle",
+        [
+          chain.nft.address,
+          1n,
+          block.timestamp + 86_400n,
+          digest,
+          digest,
+          "Independent wallet repair",
+          [{ name: "Member", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 20 }]
+        ],
+        chain.seller
+      );
     }, 30_000);
 
-    beforeEach(async () => { checkpoint = await chain.rpc("evm_snapshot"); });
+    beforeEach(async () => {
+      checkpoint = await chain.rpc("evm_snapshot");
+    });
     afterEach(async () => {
       await chain.rpc("evm_revert", [checkpoint]);
     });
@@ -131,9 +145,19 @@ run("independent wallet review repairs", () => {
 
     it("retains a known hash after numeric rejection and retains nested ambiguous failures while a send is at their nonce", async () => {
       const cases = [
-        { name: "known hash plus direct 4001", failure: Object.assign(new Error("late refusal"), { code: 4001 }), knownHash: keccak256("0x2222"), sendAtNonce: false },
+        {
+          name: "known hash plus direct 4001",
+          failure: Object.assign(new Error("late refusal"), { code: 4001 }),
+          knownHash: keccak256("0x2222"),
+          sendAtNonce: false
+        },
         // The wallet's -32603 class counts as pre-broadcast only while nothing is pending at the nonce; here a send is.
-        { name: "nested ambiguous 5000", failure: { code: -32603, data: { originalError: { code: 5000 } } }, knownHash: null, sendAtNonce: true }
+        {
+          name: "nested ambiguous 5000",
+          failure: { code: -32603, data: { originalError: { code: 5000 } } },
+          knownHash: null,
+          sendAtNonce: true
+        }
       ];
       for (const scenario of cases) {
         const journal = memoryPendingJournal();
@@ -148,7 +172,10 @@ run("independent wallet review repairs", () => {
             if (current === null) throw new Error("Current recovery intent was not recorded.");
             journal.write(chain.seller, { ...current, hash: scenario.knownHash });
           }
-          if (scenario.sendAtNonce) await chain.rpc("eth_sendTransaction", [{ from: chain.seller, to: chain.seller, value: "0x0", nonce: `0x${(transaction.nonce ?? 0).toString(16)}`, gas: "0x5208" }]);
+          if (scenario.sendAtNonce)
+            await chain.rpc("eth_sendTransaction", [
+              { from: chain.seller, to: chain.seller, value: "0x0", nonce: `0x${(transaction.nonce ?? 0).toString(16)}`, gas: "0x5208" }
+            ]);
           throw scenario.failure;
         });
         const prepared = await service.prepare({ action: { kind: "approvePrize", id: 1n }, wallet });
@@ -186,7 +213,9 @@ run("independent wallet review repairs", () => {
       expect(inspected.kind === "confirmed" && inspected.receipt.account.toLowerCase()).toBe(chain.seller.toLowerCase());
       expect(journal.read(chain.seller)).toBeNull();
       expect(calls.mock.calls.filter(([call]) => call.functionName === "getRaffle")).toHaveLength(0);
-      expect(calls.mock.calls.some(([call]) => ["getPack", "getRaffleAdmission", "getRafflePolicy"].includes(call.functionName))).toBe(false);
+      expect(calls.mock.calls.some(([call]) => ["getPack", "getRaffleAdmission", "getRafflePolicy"].includes(call.functionName))).toBe(
+        false
+      );
 
       calls.mockClear();
       journal.write(chain.seller, {

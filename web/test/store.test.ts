@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 describe("atomic multi-key persistence", () => {
-  it.each(["memory", "file", "redis"])("commits all keys or none under contention with %s", async (adapter) => {
+  it.each(["memory", "file", "redis"])("commits all keys or none under contention with %s", async adapter => {
     let directory: string | undefined;
     let cwd: ReturnType<typeof vi.spyOn> | undefined;
     let store: Store;
@@ -60,7 +60,7 @@ describe("atomic multi-key persistence", () => {
     }
   });
 
-  it.each([null, "OK", {}, 2])("refuses malformed atomic write acknowledgement %s", async (result) => {
+  it.each([null, "OK", {}, 2])("refuses malformed atomic write acknowledgement %s", async result => {
     vi.stubGlobal("fetch", async () => Response.json({ result }));
     await expect(upstashStore("https://redis.example", "fixture-token").setIfAbsent({ claim: "result" })).rejects.toThrow(/atomic/i);
   });
@@ -87,7 +87,7 @@ describe("hosted persistence configuration", () => {
     vi.stubEnv("DATABASE_URL", "postgresql://fixture:private@db.example/labx?sslmode=require");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "test-token");
-    const fetcher = vi.fn<typeof fetch>(async (input) => {
+    const fetcher = vi.fn<typeof fetch>(async input => {
       if (String(input).includes("redis.example")) return Response.json({ result: "redis value" });
       return Response.json({
         fields: [{ name: "value", dataTypeID: 25 }],
@@ -132,17 +132,16 @@ describe("hosted persistence configuration", () => {
     expect(() => activeStore()).toThrow(/configuration.*ambiguous/i);
   });
 
-  it.each([
-    "not-a-database-url",
-    "https://db.example/labx",
-    "postgresql://fixture:private@db.example/labx?sslmode=disable"
-  ])("rejects invalid Neon configuration without exposing it: %s", (url) => {
-    vi.stubEnv("LABX_STORE", "neon");
-    vi.stubEnv("NEON_DATABASE", url);
-    expect(() => activeStore()).toThrow(/^Neon storage is not configured\.$/);
-  });
+  it.each(["not-a-database-url", "https://db.example/labx", "postgresql://fixture:private@db.example/labx?sslmode=disable"])(
+    "rejects invalid Neon configuration without exposing it: %s",
+    url => {
+      vi.stubEnv("LABX_STORE", "neon");
+      vi.stubEnv("NEON_DATABASE", url);
+      expect(() => activeStore()).toThrow(/^Neon storage is not configured\.$/);
+    }
+  );
 
-  it.each([undefined, "file", "memory", "unknown"])("fails closed for hosted provider selection %s", (mode) => {
+  it.each([undefined, "file", "memory", "unknown"])("fails closed for hosted provider selection %s", mode => {
     vi.stubEnv("VERCEL", "1");
     vi.stubEnv("LABX_STORE", mode);
     vi.stubEnv("DATABASE_URL", "postgresql://fixture:private@db.example/labx?sslmode=require");
@@ -175,28 +174,38 @@ describe("Redis persistence", () => {
     [200, {}]
   ])("does not publish a commitment when Redis refuses its write (%s)", async (status, body) => {
     vi.stubGlobal("fetch", async () => Response.json(body, { status }));
-    await expect(createReserve(upstashStore("https://redis.example", "test-token"), {
-      seller: "0x2222222222222222222222222222222222222222",
-      nft: "0x3333333333333333333333333333333333333333",
-      tokenId: "1",
-      publicSummary: "An escrowed piece",
-      privateCommitment: "Private reveal data",
-      chainId: 11155111n,
-      labx: "0x1111111111111111111111111111111111111111"
-    })).rejects.toThrow(/store/i);
+    await expect(
+      createReserve(upstashStore("https://redis.example", "test-token"), {
+        seller: "0x2222222222222222222222222222222222222222",
+        nft: "0x3333333333333333333333333333333333333333",
+        tokenId: "1",
+        publicSummary: "An escrowed piece",
+        privateCommitment: "Private reveal data",
+        chainId: 11155111n,
+        labx: "0x1111111111111111111111111111111111111111"
+      })
+    ).rejects.toThrow(/store/i);
   });
 
   it("bounds delayed headers and delayed bodies without aborting a later operation", async () => {
     vi.useFakeTimers();
     try {
       let headerSignal: AbortSignal | undefined;
-      vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
-        headerSignal = init?.signal ?? undefined;
-        headerSignal?.addEventListener("abort", () => reject(headerSignal?.reason));
-        setTimeout(() => resolve(Response.json({ result: "late" })), 6_000);
-      }));
-      const delayedHeaders = upstashStore("https://redis.example", "test-token").get("reserve:slow-headers")
-        .then(() => "resolved", () => "failed");
+      vi.stubGlobal(
+        "fetch",
+        async (_url: string, init?: RequestInit) =>
+          new Promise<Response>((resolve, reject) => {
+            headerSignal = init?.signal ?? undefined;
+            headerSignal?.addEventListener("abort", () => reject(headerSignal?.reason));
+            setTimeout(() => resolve(Response.json({ result: "late" })), 6_000);
+          })
+      );
+      const delayedHeaders = upstashStore("https://redis.example", "test-token")
+        .get("reserve:slow-headers")
+        .then(
+          () => "resolved",
+          () => "failed"
+        );
       const headerDeadline = new Promise<string>(resolve => setTimeout(() => resolve("missed deadline"), 5_001));
       await vi.advanceTimersByTimeAsync(5_001);
       expect(await Promise.race([delayedHeaders, headerDeadline])).toBe("failed");
@@ -219,8 +228,12 @@ describe("Redis persistence", () => {
         });
         return new Response(body, { headers: { "content-type": "application/json" } });
       });
-      const delayedBody = upstashStore("https://redis.example", "test-token").get("reserve:slow-body")
-        .then(() => "resolved", () => "failed");
+      const delayedBody = upstashStore("https://redis.example", "test-token")
+        .get("reserve:slow-body")
+        .then(
+          () => "resolved",
+          () => "failed"
+        );
       const bodyDeadline = new Promise<string>(resolve => setTimeout(() => resolve("missed deadline"), 5_001));
       await vi.advanceTimersByTimeAsync(5_001);
       expect(await Promise.race([delayedBody, bodyDeadline])).toBe("failed");
@@ -283,7 +296,10 @@ describe("Redis persistence", () => {
         labx: "0x1111111111111111111111111111111111111111" as const,
         requestIdentity: `0x${"ab".repeat(32)}` as const
       };
-      const first = createReserve(store, input).then(() => "resolved", () => "failed");
+      const first = createReserve(store, input).then(
+        () => "resolved",
+        () => "failed"
+      );
       const deadline = new Promise<string>(resolve => setTimeout(() => resolve("missed deadline"), 5_001));
       await vi.advanceTimersByTimeAsync(5_001);
       expect(await Promise.race([first, deadline])).toBe("failed");
@@ -298,7 +314,7 @@ describe("Redis persistence", () => {
 });
 
 describe("local file persistence", () => {
-  it.each(['{"reserve:old":', "null", "[]", '{"reserve:old":42}'])("refuses to overwrite a damaged store: %s", async (damaged) => {
+  it.each(['{"reserve:old":', "null", "[]", '{"reserve:old":42}'])("refuses to overwrite a damaged store: %s", async damaged => {
     const directory = await mkdtemp(path.join(tmpdir(), "labx-store-test-"));
     const file = path.join(directory, "data", "store.json");
     const cwd = vi.spyOn(process, "cwd").mockReturnValue(directory);

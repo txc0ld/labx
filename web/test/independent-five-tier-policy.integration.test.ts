@@ -57,15 +57,12 @@ run("independent five-tier action boundary", () => {
       title: `Legacy ${names.length} pack draft`,
       packs: packs(names)
     };
-    await chain.write(chain.raffle, "createRaffle", [
-      draft.nft,
-      draft.tokenId,
-      draft.salesEnd,
-      draft.reserveNonce,
-      draft.reserveCommit,
-      draft.title,
-      draft.packs
-    ], chain.seller);
+    await chain.write(
+      chain.raffle,
+      "createRaffle",
+      [draft.nft, draft.tokenId, draft.salesEnd, draft.reserveNonce, draft.reserveCommit, draft.title, draft.packs],
+      chain.seller
+    );
     return { id, draft };
   }
 
@@ -102,29 +99,42 @@ run("independent five-tier action boundary", () => {
     }
     expect(accepted).toEqual([]);
     expect(await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" })).toBe(nextIdBefore);
-    await expect(chain.service.prepare({ action: { kind: "createDraft", draft: base }, wallet: seller })).resolves.toMatchObject({ action: { kind: "createDraft" } });
+    await expect(chain.service.prepare({ action: { kind: "createDraft", draft: base }, wallet: seller })).resolves.toMatchObject({
+      action: { kind: "createDraft" }
+    });
   }, 30_000);
 
   it("classifies canonical updates from a fresh saved snapshot and preserves seller authorization", async () => {
     const start = await chain.client.getBlock();
     const canonical = await mintAndDraft(7_002n, CANONICAL_NAMES, start.timestamp + 7_200n);
     const renamed = { ...canonical.draft, packs: packs(["Entry", "Bronze", "Silver", "Gold", "VIP"]) };
-    await expect(chain.service.prepare({ action: { kind: "updateDraft", id: canonical.id, draft: renamed }, wallet: seller })).rejects.toThrow(/Entry|Bronze|Silver|Gold|Platinum|tier|membership/i);
-    await expect(chain.service.prepare({ action: { kind: "updateDraft", id: canonical.id, draft: canonical.draft }, wallet: stranger })).rejects.toThrow(/Only the seller/);
+    await expect(
+      chain.service.prepare({ action: { kind: "updateDraft", id: canonical.id, draft: renamed }, wallet: seller })
+    ).rejects.toThrow(/Entry|Bronze|Silver|Gold|Platinum|tier|membership/i);
+    await expect(
+      chain.service.prepare({ action: { kind: "updateDraft", id: canonical.id, draft: canonical.draft }, wallet: stranger })
+    ).rejects.toThrow(/Only the seller/);
 
     const legacy = await mintAndDraft(7_003n, ["eNTRY", "BASIC"], start.timestamp + 7_200n);
     const reviewed = await chain.service.prepare({ action: { kind: "updateDraft", id: legacy.id, draft: legacy.draft }, wallet: seller });
-    await chain.write(chain.raffle, "updateDraft", [
-      legacy.id,
-      legacy.draft.nft,
-      legacy.draft.tokenId,
-      legacy.draft.salesEnd,
-      legacy.draft.reserveNonce,
-      legacy.draft.reserveCommit,
-      legacy.draft.title,
-      packs(CANONICAL_NAMES)
-    ], chain.seller);
-    await expect(chain.service.submit({ prepared: reviewed, wallet: seller })).rejects.toThrow(/Entry|Bronze|Silver|Gold|Platinum|tier|membership/i);
+    await chain.write(
+      chain.raffle,
+      "updateDraft",
+      [
+        legacy.id,
+        legacy.draft.nft,
+        legacy.draft.tokenId,
+        legacy.draft.salesEnd,
+        legacy.draft.reserveNonce,
+        legacy.draft.reserveCommit,
+        legacy.draft.title,
+        packs(CANONICAL_NAMES)
+      ],
+      chain.seller
+    );
+    await expect(chain.service.submit({ prepared: reviewed, wallet: seller })).rejects.toThrow(
+      /Entry|Bronze|Silver|Gold|Platinum|tier|membership/i
+    );
     expect((await chain.service.readRaffle({ id: legacy.id })).packs.map(pack => pack.name)).toEqual(CANONICAL_NAMES);
   }, 30_000);
 
@@ -151,19 +161,23 @@ run("independent five-tier action boundary", () => {
         salesEnd
       });
       expect(after.packs).toEqual(before.packs);
-      expect(after.packs.map((pack, packIndex) => ({
-        index: packIndex,
-        name: pack.name,
-        priceUsdc: pack.priceUsdc,
-        bonusEntries: pack.bonusEntries,
-        maxSupply: pack.maxSupply
-      }))).toEqual(before.packs.map((pack, packIndex) => ({
-        index: packIndex,
-        name: pack.name,
-        priceUsdc: pack.priceUsdc,
-        bonusEntries: pack.bonusEntries,
-        maxSupply: pack.maxSupply
-      })));
+      expect(
+        after.packs.map((pack, packIndex) => ({
+          index: packIndex,
+          name: pack.name,
+          priceUsdc: pack.priceUsdc,
+          bonusEntries: pack.bonusEntries,
+          maxSupply: pack.maxSupply
+        }))
+      ).toEqual(
+        before.packs.map((pack, packIndex) => ({
+          index: packIndex,
+          name: pack.name,
+          priceUsdc: pack.priceUsdc,
+          bonusEntries: pack.bonusEntries,
+          maxSupply: pack.maxSupply
+        }))
+      );
     }
   }, 60_000);
 

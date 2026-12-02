@@ -57,7 +57,12 @@ run("seller discovery and financial activity", () => {
     const first = await chain.service.listSellerRaffles({ seller: chain.seller, limit: 1 });
     expect(first.items).toEqual([]);
     expect(first.nextCursor).toBe(2n);
-    const second = await chain.service.listSellerRaffles({ seller: chain.seller, cursor: first.nextCursor ?? undefined, limit: 1, block: first.block });
+    const second = await chain.service.listSellerRaffles({
+      seller: chain.seller,
+      cursor: first.nextCursor ?? undefined,
+      limit: 1,
+      block: first.block
+    });
     expect(second.items.map(item => item.id)).toEqual([2n]);
     expect(second.block).toEqual(first.block);
   }, 30_000);
@@ -68,32 +73,41 @@ run("seller discovery and financial activity", () => {
     await chain.admit(2n);
     await act({ kind: "open", id: 2n, expectedPolicyHash: (await chain.service.openingPolicy()).hash });
     await act({ kind: "approveUsdc", id: 2n, packId: 0, quantity: 1 }, chain.buyer);
-    await act({
-      kind: "buyMembership",
-      id: 2n,
-      packId: 0,
-      quantity: 1,
-      acceptedTerms: (await chain.service.readRaffle({ id: 2n })).policy.termsHash,
-      agreements: { terms: true, rules: true, age: true },
-      payment: { kind: "usdc" }
-    }, chain.buyer);
+    await act(
+      {
+        kind: "buyMembership",
+        id: 2n,
+        packId: 0,
+        quantity: 1,
+        acceptedTerms: (await chain.service.readRaffle({ id: 2n })).policy.termsHash,
+        agreements: { terms: true, rules: true, age: true },
+        payment: { kind: "usdc" }
+      },
+      chain.buyer
+    );
     await draft(703n, chain.seller);
 
     const activity = await chain.service.listRaffleActivity({ id: 2n });
-    expect(activity.items).toEqual(expect.arrayContaining([
-      expect.objectContaining({ eventName: "PackPurchased", args: expect.objectContaining({ id: 2n, buyer: chain.buyer }) })
-    ]));
+    expect(activity.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ eventName: "PackPurchased", args: expect.objectContaining({ id: 2n, buyer: chain.buyer }) })
+      ])
+    );
     expect(activity.items.every(item => item.args.id === 2n)).toBe(true);
   }, 30_000);
 
   it("rejects invalid cursors and a replaced pinned block", async () => {
     const first = await chain.service.listRaffleActivity({ id: 2n });
     await expect(chain.service.listRaffleActivity({ id: 2n, cursor: chain.manifest.deploymentBlock - 1n })).rejects.toThrow(/range/);
-    await expect(chain.service.listRaffleActivity({ id: 2n, cursor: first.block.number + 1n, block: first.block })).rejects.toThrow(/range/);
-    await expect(chain.service.listRaffleActivity({
-      id: 2n,
-      block: { ...first.block, hash: keccak256(toBytes("replaced seller activity block")) }
-    })).rejects.toThrow(/Chain state changed/);
+    await expect(chain.service.listRaffleActivity({ id: 2n, cursor: first.block.number + 1n, block: first.block })).rejects.toThrow(
+      /range/
+    );
+    await expect(
+      chain.service.listRaffleActivity({
+        id: 2n,
+        block: { ...first.block, hash: keccak256(toBytes("replaced seller activity block")) }
+      })
+    ).rejects.toThrow(/Chain state changed/);
 
     const unavailable = createRaffleService(chain.client, chain.manifest);
     await expect(unavailable.listSellerRaffles({ seller: chain.seller, limit: 0 })).rejects.toThrow(/range/);
@@ -116,7 +130,7 @@ run("seller discovery and financial activity", () => {
     await service.readRaffle({ id: 2n });
     const getBlock = chain.client.getBlock.bind(chain.client);
     let calls = 0;
-    const blockSpy = vi.spyOn(chain.client, "getBlock").mockImplementation(async (input) => {
+    const blockSpy = vi.spyOn(chain.client, "getBlock").mockImplementation(async input => {
       const block = await getBlock(input);
       calls += 1;
       return calls === 2 ? { ...block, hash: keccak256(toBytes("snapshot replaced during reads")) } : block;
@@ -133,7 +147,7 @@ run("seller discovery and financial activity", () => {
     await service.readRaffle({ id: 2n });
     const getBlock = chain.client.getBlock.bind(chain.client);
     let calls = 0;
-    const blockSpy = vi.spyOn(chain.client, "getBlock").mockImplementation(async (input) => {
+    const blockSpy = vi.spyOn(chain.client, "getBlock").mockImplementation(async input => {
       const block = await getBlock(input);
       calls += 1;
       return calls === 4 ? { ...block, hash: keccak256(toBytes("activity replaced after logs")) } : block;

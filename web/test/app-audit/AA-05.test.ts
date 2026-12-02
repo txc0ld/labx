@@ -21,7 +21,15 @@ import { fixtureTrust } from "../fixtures/deployment";
 
 const ACCOUNT = "0x0dae6E01A88826b4E77d717d9639B64F749C0152";
 const DIGEST = `0x${"ab".repeat(32)}` as const;
-const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 11155111, version: 3, address: "0x8b0332D0ca48908e174F42eA1b3123e63f3F4327", usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", runtimeCodeHash: DIGEST, deploymentBlock: 1n };
+const manifest: DeploymentManifest = {
+  ...fixtureTrust,
+  chainId: 11155111,
+  version: 3,
+  address: "0x8b0332D0ca48908e174F42eA1b3123e63f3F4327",
+  usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+  runtimeCodeHash: DIGEST,
+  deploymentBlock: 1n
+};
 const STARTED = 9_000_000n;
 /** Every RPC read answers this long after it is sent. */
 const READ_MS = 500;
@@ -35,11 +43,15 @@ function chainRpc() {
   function reply<T>(read: () => T): Promise<T> {
     const answer: { ok: true; value: T } | { ok: false } = chain.down ? { ok: false } : { ok: true, value: read() };
     return new Promise((resolve, reject) => {
-      setTimeout(() => { if (answer.ok) resolve(answer.value); else reject(new Error("The RPC did not answer.")); }, READ_MS);
+      setTimeout(() => {
+        if (answer.ok) resolve(answer.value);
+        else reject(new Error("The RPC did not answer."));
+      }, READ_MS);
     });
   }
   const client = {
-    getTransactionCount: ({ blockTag }: { blockTag?: "latest" | "pending" }) => reply(() => blockTag === "pending" ? chain.pending : chain.latest),
+    getTransactionCount: ({ blockTag }: { blockTag?: "latest" | "pending" }) =>
+      reply(() => (blockTag === "pending" ? chain.pending : chain.latest)),
     getBlockNumber: () => reply(() => chain.block)
   } as unknown as PublicClient;
   return { client, chain };
@@ -48,9 +60,18 @@ function chainRpc() {
 function connectedWallet(): WalletSessionPort {
   const snapshot: WalletSnapshot = { kind: "connected", account: ACCOUNT, chainId: manifest.chainId, revision: 1 };
   return {
-    getSnapshot: () => snapshot, subscribe: () => () => {}, connect: async () => snapshot, refresh: async () => snapshot, disconnect: () => {},
-    assertCurrent: async () => {}, signMessage: async () => { throw new Error("No signatures in this test."); },
-    requestTransaction: async () => { throw new Error("No transactions in this test."); }
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    connect: async () => snapshot,
+    refresh: async () => snapshot,
+    disconnect: () => {},
+    assertCurrent: async () => {},
+    signMessage: async () => {
+      throw new Error("No signatures in this test.");
+    },
+    requestTransaction: async () => {
+      throw new Error("No transactions in this test.");
+    }
   };
 }
 
@@ -62,10 +83,18 @@ function stuckPurchase() {
   const service = createRaffleService(client, manifest, journal);
   const reads: { at: number; continueUnsent: boolean }[] = [];
   const recorded: Pick<RaffleService, "settlePending"> = {
-    settlePending(input) { reads.push({ at: Date.now(), continueUnsent: input.continueUnsent === true }); return service.settlePending(input); }
+    settlePending(input) {
+      reads.push({ at: Date.now(), continueUnsent: input.continueUnsent === true });
+      return service.settlePending(input);
+    }
   };
   const statuses: PendingSendStatus[] = [];
-  const check = startPendingSendCheck({ service: recorded, wallet: connectedWallet(), expected: { id: "stuck-purchase", hash: null, nonce: 18 }, onStatus: status => statuses.push(status) });
+  const check = startPendingSendCheck({
+    service: recorded,
+    wallet: connectedWallet(),
+    expected: { id: "stuck-purchase", hash: null, nonce: 18 },
+    onStatus: status => statuses.push(status)
+  });
   return { chain, reads, statuses, check, record: () => journal.read(ACCOUNT)?.id ?? null };
 }
 
@@ -91,7 +120,10 @@ describe("AA-05: the pending-send chain check after a Continue whose read spans 
     await vi.advanceTimersByTimeAsync(TICK_AT - beforeTick - READ_MS);
     page.chain.pending = 19;
     void page.check.continueUnsent();
-    expect(page.reads).toEqual([{ at: 0, continueUnsent: false }, { at: TICK_AT - beforeTick, continueUnsent: true }]);
+    expect(page.reads).toEqual([
+      { at: 0, continueUnsent: false },
+      { at: TICK_AT - beforeTick, continueUnsent: true }
+    ]);
     await vi.advanceTimersByTimeAsync(READ_MS);
     expect(page.statuses).toEqual(["unsent", "waiting"]);
     expect(page.record()).toBe("stuck-purchase");
@@ -109,8 +141,10 @@ describe("AA-05: the pending-send chain check after a Continue whose read spans 
   it("keeps reading after a Continue whose read was still running when the tick fired, so the mined send clears the record", async () => {
     // Continue is pressed 250 ms before the tick and its read answers 250 ms after it.
     const page = await continueThenMine(250);
-    expect({ statuses: page.statuses, record: page.record() }, `settlePending calls: ${JSON.stringify(page.reads)}`)
-      .toEqual({ statuses: ["unsent", "waiting", "spent"], record: null });
+    expect({ statuses: page.statuses, record: page.record() }, `settlePending calls: ${JSON.stringify(page.reads)}`).toEqual({
+      statuses: ["unsent", "waiting", "spent"],
+      record: null
+    });
   });
 
   it("keeps trying after two failed Continue reads, the first spanning the tick, so the panel offers Continue again", async () => {
@@ -131,7 +165,9 @@ describe("AA-05: the pending-send chain check after a Continue whose read spans 
     page.chain.down = false;
     await vi.advanceTimersByTimeAsync(TEN_MINUTES);
     page.check.stop();
-    expect({ statuses: page.statuses, record: page.record() }, `settlePending calls: ${JSON.stringify(page.reads)}`)
-      .toEqual({ statuses: ["unsent", "unknown", "unsent"], record: "stuck-purchase" });
+    expect({ statuses: page.statuses, record: page.record() }, `settlePending calls: ${JSON.stringify(page.reads)}`).toEqual({
+      statuses: ["unsent", "unknown", "unsent"],
+      record: "stuck-purchase"
+    });
   });
 });

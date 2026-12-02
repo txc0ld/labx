@@ -34,9 +34,13 @@ export function DiscountCode() {
       <label htmlFor="discount-code">Discount code placeholder</label>
       <div className="discount-code-row">
         <input ref={field} id="discount-code" value="XXXX" readOnly aria-describedby="discount-code-note" />
-        <button className="btn btn-dark" type="button" onClick={copy}>Copy placeholder</button>
+        <button className="btn btn-dark" type="button" onClick={copy}>
+          Copy placeholder
+        </button>
       </div>
-      <p id="discount-code-note" className="muted" role="status">{message}</p>
+      <p id="discount-code-note" className="muted" role="status">
+        {message}
+      </p>
     </div>
   );
 }

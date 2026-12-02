@@ -82,8 +82,8 @@ export function phaseLabel(phase: number) {
 }
 
 export function minimumActivePrice(snapshot: RaffleSnapshot) {
-  const active = snapshot.packs.filter((pack) => pack.active && pack.sold < pack.maxSupply);
-  return active.reduce<bigint | null>((minimum, pack) => minimum === null || pack.priceUsdc < minimum ? pack.priceUsdc : minimum, null);
+  const active = snapshot.packs.filter(pack => pack.active && pack.sold < pack.maxSupply);
+  return active.reduce<bigint | null>((minimum, pack) => (minimum === null || pack.priceUsdc < minimum ? pack.priceUsdc : minimum), null);
 }
 
 /** The cheapest single-membership purchase including its processing fee, as the catalog and raffle page both show it. */
@@ -99,12 +99,23 @@ export function shortAddress(value: string) {
 
 export function catalogAvailability(snapshot: RaffleSnapshot) {
   const remaining = snapshot.packs.reduce((sum, pack) => sum + (pack.active ? Math.max(0, pack.maxSupply - pack.sold) : 0), 0);
-  const ended = snapshot.raffle.phase >= 2 || snapshot.raffle.phase === 1 && (snapshot.block.timestamp >= snapshot.raffle.salesEnd || remaining === 0);
-  const label = snapshot.raffle.phase === 0 && snapshot.admission.status === "approved" ? "Approved"
-    : snapshot.raffle.phase !== 1 ? phaseLabel(snapshot.raffle.phase)
-    : snapshot.block.timestamp >= snapshot.raffle.salesEnd ? "Sales ended"
-      : remaining === 0 ? "Sold out" : snapshot.paused ? "Paused"
-        : snapshot.policy.termsHash.toLowerCase() !== PUBLISHED_TERMS_HASH.toLowerCase() ? "Terms unavailable" : "Open";
+  const ended =
+    snapshot.raffle.phase >= 2 ||
+    (snapshot.raffle.phase === 1 && (snapshot.block.timestamp >= snapshot.raffle.salesEnd || remaining === 0));
+  const label =
+    snapshot.raffle.phase === 0 && snapshot.admission.status === "approved"
+      ? "Approved"
+      : snapshot.raffle.phase !== 1
+        ? phaseLabel(snapshot.raffle.phase)
+        : snapshot.block.timestamp >= snapshot.raffle.salesEnd
+          ? "Sales ended"
+          : remaining === 0
+            ? "Sold out"
+            : snapshot.paused
+              ? "Paused"
+              : snapshot.policy.termsHash.toLowerCase() !== PUBLISHED_TERMS_HASH.toLowerCase()
+                ? "Terms unavailable"
+                : "Open";
   return { label, purchasable: label === "Open", ended, remaining };
 }
 
@@ -116,6 +127,9 @@ export function prizeStatus(snapshot: RaffleSnapshot) {
   const r = snapshot.raffle;
   if (r.escrowed) return { status: "Prize locked", detail: "Locked in the raffle contract" };
   if (r.phase === 5) return { status: "Prize claimed", detail: "Claimed by the winner" };
-  if (r.phase === 6 && snapshot.admission.record.approvedAtOpening) return { status: "Prize returned to the seller", detail: "Returned to the seller" };
-  return r.phase === 6 ? { status: "Prize not locked", detail: "Not locked" } : { status: "Prize not locked yet", detail: "Not locked yet" };
+  if (r.phase === 6 && snapshot.admission.record.approvedAtOpening)
+    return { status: "Prize returned to the seller", detail: "Returned to the seller" };
+  return r.phase === 6
+    ? { status: "Prize not locked", detail: "Not locked" }
+    : { status: "Prize not locked yet", detail: "Not locked yet" };
 }

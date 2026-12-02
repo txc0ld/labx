@@ -10,7 +10,20 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
-import { createPublicClient, custom, decodeFunctionData, encodeFunctionResult, erc721Abi, keccak256, numberToHex, toBytes, zeroAddress, zeroHash, type Address, type Hex } from "viem";
+import {
+  createPublicClient,
+  custom,
+  decodeFunctionData,
+  encodeFunctionResult,
+  erc721Abi,
+  keccak256,
+  numberToHex,
+  toBytes,
+  zeroAddress,
+  zeroHash,
+  type Address,
+  type Hex
+} from "viem";
 import { raffleAbi } from "../../lib/chain/abi";
 import type { RaffleService } from "../../lib/chain/ports";
 import { createRaffleService } from "../../lib/chain/service";
@@ -31,7 +44,8 @@ const blockTime = (number: bigint) => 1_800_000_000n + number * 12n;
 const blockHash = (number: bigint) => keccak256(toBytes(`block-${number}`));
 const blockAt = (number: bigint): BlockRef => ({ number, hash: blockHash(number), timestamp: blockTime(number) });
 /** Raffle 7 as a raffle page read it at `number`. RaffleArtwork reads only these fields. */
-const raffleAt = (number: bigint, tokenId = 7n) => ({ id: ID, block: blockAt(number), raffle: { nft: NFT, tokenId, title: "Night garden" } }) as unknown as RaffleSnapshot;
+const raffleAt = (number: bigint, tokenId = 7n) =>
+  ({ id: ID, block: blockAt(number), raffle: { nft: NFT, tokenId, title: "Night garden" } }) as unknown as RaffleSnapshot;
 
 /**
  * A node with the reviewed contract code, where raffle 7 is a draft for the token `tokenAt` gives at each block, and a metadata
@@ -41,42 +55,90 @@ const raffleAt = (number: bigint, tokenId = 7n) => ({ id: ID, block: blockAt(num
  */
 function fakeNode(tokenAt: (block: bigint) => bigint = () => 7n, held?: bigint, failFirst?: "token URI" | "metadata") {
   let release = () => {};
-  const gate = new Promise<void>(resolve => { release = resolve; });
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
   const node = { tokenUriReads: 0, metadataFetches: 0, tokenIds: [] as bigint[], release };
-  const client = createPublicClient({ transport: custom({ async request({ method, params }: { method: string; params?: unknown }) {
-    const args = (params ?? []) as readonly unknown[];
-    switch (method) {
-      case "eth_chainId": return numberToHex(31337);
-      case "eth_getBlockByNumber": {
-        const number = BigInt(args[0] as Hex);
-        return { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
-      }
-      case "eth_getCode": return CODE;
-      case "eth_call": {
-        const { to, data } = args[0] as { to: Address; data: Hex };
-        if (to === NFT) {
-          const { functionName, args: [tokenId] } = decodeFunctionData({ abi: erc721Abi, data });
-          if (functionName !== "tokenURI") throw new Error(`Unexpected NFT read ${functionName}`);
-          node.tokenUriReads += 1;
-          node.tokenIds.push(tokenId as bigint);
-          if (failFirst === "token URI" && node.tokenUriReads === 1) throw new Error("upstream request timed out");
-          if (tokenId === held) await gate;
-          return encodeFunctionResult({ abi: erc721Abi, functionName, result: `https://metadata.example.org/${tokenId}.json` });
+  const client = createPublicClient({
+    transport: custom(
+      {
+        async request({ method, params }: { method: string; params?: unknown }) {
+          const args = (params ?? []) as readonly unknown[];
+          switch (method) {
+            case "eth_chainId":
+              return numberToHex(31337);
+            case "eth_getBlockByNumber": {
+              const number = BigInt(args[0] as Hex);
+              return { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
+            }
+            case "eth_getCode":
+              return CODE;
+            case "eth_call": {
+              const { to, data } = args[0] as { to: Address; data: Hex };
+              if (to === NFT) {
+                const {
+                  functionName,
+                  args: [tokenId]
+                } = decodeFunctionData({ abi: erc721Abi, data });
+                if (functionName !== "tokenURI") throw new Error(`Unexpected NFT read ${functionName}`);
+                node.tokenUriReads += 1;
+                node.tokenIds.push(tokenId as bigint);
+                if (failFirst === "token URI" && node.tokenUriReads === 1) throw new Error("upstream request timed out");
+                if (tokenId === held) await gate;
+                return encodeFunctionResult({ abi: erc721Abi, functionName, result: `https://metadata.example.org/${tokenId}.json` });
+              }
+              const { functionName } = decodeFunctionData({ abi: raffleAbi, data });
+              if (functionName === "contractVersion") return encodeFunctionResult({ abi: raffleAbi, functionName, result: 3n });
+              if (functionName === "usdc") return encodeFunctionResult({ abi: raffleAbi, functionName, result: USDC });
+              if (functionName === "getRaffle")
+                return encodeFunctionResult({
+                  abi: raffleAbi,
+                  functionName,
+                  result: {
+                    seller: SELLER,
+                    nft: NFT,
+                    tokenId: tokenAt(BigInt(args[1] as Hex)),
+                    salesEnd: blockTime(5_000n),
+                    createdAt: blockTime(1n),
+                    drawnAt: 0n,
+                    vrfRequestedAt: 0n,
+                    phase: 0,
+                    escrowed: false,
+                    snapshotted: false,
+                    revealed: false,
+                    reserveNonce: zeroHash,
+                    reserveCommit: zeroHash,
+                    publicHash: zeroHash,
+                    lotCursor: 0n,
+                    snapshotTotal: 0n,
+                    principalEscrow: 0n,
+                    feeEscrow: 0n,
+                    vrfRequestId: 0n,
+                    randomWord: 0n,
+                    winner: zeroAddress,
+                    packCount: 1,
+                    title: "Night garden"
+                  }
+                });
+              throw new Error(`Unexpected call ${functionName}`);
+            }
+            default:
+              throw new Error(`Unexpected RPC ${method}`);
+          }
         }
-        const { functionName } = decodeFunctionData({ abi: raffleAbi, data });
-        if (functionName === "contractVersion") return encodeFunctionResult({ abi: raffleAbi, functionName, result: 3n });
-        if (functionName === "usdc") return encodeFunctionResult({ abi: raffleAbi, functionName, result: USDC });
-        if (functionName === "getRaffle") return encodeFunctionResult({ abi: raffleAbi, functionName, result: {
-          seller: SELLER, nft: NFT, tokenId: tokenAt(BigInt(args[1] as Hex)), salesEnd: blockTime(5_000n), createdAt: blockTime(1n), drawnAt: 0n, vrfRequestedAt: 0n,
-          phase: 0, escrowed: false, snapshotted: false, revealed: false, reserveNonce: zeroHash, reserveCommit: zeroHash, publicHash: zeroHash, lotCursor: 0n, snapshotTotal: 0n,
-          principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n, randomWord: 0n, winner: zeroAddress, packCount: 1, title: "Night garden"
-        } });
-        throw new Error(`Unexpected call ${functionName}`);
-      }
-      default: throw new Error(`Unexpected RPC ${method}`);
-    }
-  } }, { retryCount: 0 }) });
-  const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, address: LABX, runtimeCodeHash: keccak256(CODE), version: 3, deploymentBlock: 1n, usdc: USDC };
+      },
+      { retryCount: 0 }
+    )
+  });
+  const manifest: DeploymentManifest = {
+    ...fixtureTrust,
+    chainId: 31337,
+    address: LABX,
+    runtimeCodeHash: keccak256(CODE),
+    version: 3,
+    deploymentBlock: 1n,
+    usdc: USDC
+  };
   vi.stubGlobal("fetch", async (url: string) => {
     node.metadataFetches += 1;
     if (failFirst === "metadata" && node.metadataFetches === 1) return new Response("", { status: 503 });
@@ -101,10 +163,20 @@ async function rereads(service: RaffleService, snapshots: readonly RaffleSnapsho
   const { createRoot } = await import("react-dom/client");
   const { RaffleArtwork } = await import("../../components/workflow/RaffleArtwork");
   const root = createRoot(container as unknown as Element);
-  unmount.push(() => act(async () => { root.unmount(); }));
+  unmount.push(() =>
+    act(async () => {
+      root.unmount();
+    })
+  );
   for (const [index, snapshot] of snapshots.entries()) {
-    await act(async () => { root.render(createElement(RaffleArtwork, { service, snapshot, showDescription: true })); });
-    if (!unfinished.includes(index)) for (let tick = 0; tick < 20; tick++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    await act(async () => {
+      root.render(createElement(RaffleArtwork, { service, snapshot, showDescription: true }));
+    });
+    if (!unfinished.includes(index))
+      for (let tick = 0; tick < 20; tick++)
+        await act(async () => {
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
   }
   const artwork = container.childNodes[0] as FakeElement;
   return { shown: artwork.attributes.get("data-artwork"), text: artwork.textContent };
@@ -113,26 +185,35 @@ async function rereads(service: RaffleService, snapshots: readonly RaffleSnapsho
 describe("CF-3 the raffle artwork across raffle re-reads", () => {
   it("reads the token URI and metadata once while the raffle is read again at new blocks", async () => {
     const { node, service } = fakeNode();
-    expect(await rereads(service, [raffleAt(100n), raffleAt(101n), raffleAt(102n), raffleAt(103n)])).toEqual({ shown: "ready", text: "A garden at night." });
+    expect(await rereads(service, [raffleAt(100n), raffleAt(101n), raffleAt(102n), raffleAt(103n)])).toEqual({
+      shown: "ready",
+      text: "A garden at night."
+    });
     expect({ tokenUriReads: node.tokenUriReads, metadataFetches: node.metadataFetches }).toEqual({ tokenUriReads: 1, metadataFetches: 1 });
   });
 
   it("control: reads the artwork again once a draft edit names another token", async () => {
-    const { node, service } = fakeNode(block => block >= 101n ? 8n : 7n);
+    const { node, service } = fakeNode(block => (block >= 101n ? 8n : 7n));
     await rereads(service, [raffleAt(100n), raffleAt(101n, 8n)]);
     expect(node.tokenIds).toEqual([7n, 8n]);
     expect(node.metadataFetches).toBe(2);
   });
 
   it("shows the first token's artwork again after a draft edit back to it, while the other token's read is unfinished", async () => {
-    const { node, service } = fakeNode(block => block === 101n ? 8n : 7n, 8n);
-    expect(await rereads(service, [raffleAt(100n), raffleAt(101n, 8n), raffleAt(102n)], [1])).toEqual({ shown: "ready", text: "A garden at night." });
+    const { node, service } = fakeNode(block => (block === 101n ? 8n : 7n), 8n);
+    expect(await rereads(service, [raffleAt(100n), raffleAt(101n, 8n), raffleAt(102n)], [1])).toEqual({
+      shown: "ready",
+      text: "A garden at night."
+    });
     node.release();
   });
 
   it("reads a shown artwork again once ten minutes of chain time have passed, since a token's URI can change", async () => {
     const { node, service } = fakeNode();
-    expect(await rereads(service, [raffleAt(100n), raffleAt(149n), raffleAt(150n), raffleAt(151n)])).toEqual({ shown: "ready", text: "A garden at night." });
+    expect(await rereads(service, [raffleAt(100n), raffleAt(149n), raffleAt(150n), raffleAt(151n)])).toEqual({
+      shown: "ready",
+      text: "A garden at night."
+    });
     expect({ tokenUriReads: node.tokenUriReads, metadataFetches: node.metadataFetches }).toEqual({ tokenUriReads: 2, metadataFetches: 2 });
   });
 });
@@ -144,7 +225,10 @@ describe("FU2-7 the raffle artwork after a failed read", () => {
     ["metadata", { tokenUriReads: 2, metadataFetches: 2 }]
   ] as const)("reads the artwork again at the next raffle re-read after a failed %s read, then not again", async (failed, reads) => {
     const { node, service } = fakeNode(undefined, undefined, failed);
-    expect(await rereads(service, [raffleAt(100n), raffleAt(101n), raffleAt(102n)])).toEqual({ shown: "ready", text: "A garden at night." });
+    expect(await rereads(service, [raffleAt(100n), raffleAt(101n), raffleAt(102n)])).toEqual({
+      shown: "ready",
+      text: "A garden at night."
+    });
     expect({ tokenUriReads: node.tokenUriReads, metadataFetches: node.metadataFetches }).toEqual(reads);
   });
 });

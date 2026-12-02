@@ -5,26 +5,43 @@ import { memoryPendingJournal } from "../lib/chain/pending-journal";
 import type { RaffleService, WalletSessionPort } from "../lib/chain/ports";
 import { createRaffleService } from "../lib/chain/service";
 import { createTransactionOutcomes, type OutcomeStorage } from "../lib/chain/transaction-outcomes";
-import type { CanonicalReceipt, OutcomeInspection, OutcomeLineage, PreparedAction, SubmittedAction, WorkflowAction } from "../lib/chain/types";
+import type {
+  CanonicalReceipt,
+  OutcomeInspection,
+  OutcomeLineage,
+  PreparedAction,
+  SubmittedAction,
+  WorkflowAction
+} from "../lib/chain/types";
 import { localChain, type LocalChain } from "./fixtures/local-chain";
 import { standardMembershipPacks } from "./fixtures/membership-tiers";
 
 const run = process.env.RUN_INDEPENDENT_TRANSACTION_LINEAGE === "1" ? describe : describe.skip;
 
 function deferred() {
-  let resolve: () => void = () => { throw new Error("Deferred promise was not initialized."); };
-  const promise = new Promise<void>(done => { resolve = done; });
+  let resolve: () => void = () => {
+    throw new Error("Deferred promise was not initialized.");
+  };
+  const promise = new Promise<void>(done => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
 function memoryStorage() {
   const map = new Map<string, string>();
   const storage: OutcomeStorage = {
-    get length() { return map.size; },
+    get length() {
+      return map.size;
+    },
     key: index => [...map.keys()][index] ?? null,
     getItem: key => map.get(key) ?? null,
-    setItem: (key, value) => { map.set(key, value); },
-    removeItem: key => { map.delete(key); }
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: key => {
+      map.delete(key);
+    }
   };
   return { map, storage };
 }
@@ -88,7 +105,7 @@ run("independent final transaction outcome repairs", () => {
       const volatile = duringLag[0];
       if (!volatile) throw new Error("The freshly submitted transaction was dropped during the RPC visibility lag.");
       expect(["checking", "pending"]).toContain(volatile.kind);
-      expect("submitted" in volatile ? volatile.submitted?.hash ?? null : null).toBe(pendingDuringLag?.hash);
+      expect("submitted" in volatile ? (volatile.submitted?.hash ?? null) : null).toBe(pendingDuringLag?.hash);
       expect(persistedDuringLag).toBe(0);
       expect(pendingDuringLag?.hash).toMatch(/^0x[0-9a-f]{64}$/i);
       expect(result).toMatchObject({ kind: "terminal", confirmation: { kind: "confirmed" } });
@@ -109,7 +126,9 @@ run("independent final transaction outcome repairs", () => {
     const beforeJournalWatch = vi.fn();
     const getTransaction = vi.spyOn(chain.client, "getTransaction").mockResolvedValue({ ...actual, from: chain.buyer });
     try {
-      await expect(service.confirm({ transaction: submitted, timeoutMs: 1_000, beforeJournalWatch })).rejects.toThrow(/sender|wallet request/i);
+      await expect(service.confirm({ transaction: submitted, timeoutMs: 1_000, beforeJournalWatch })).rejects.toThrow(
+        /sender|wallet request/i
+      );
       expect(getTransaction).toHaveBeenCalledTimes(1);
       expect(beforeJournalWatch).not.toHaveBeenCalled();
       expect(journal.read(chain.seller)?.hash).toBe(submitted.hash);
@@ -142,7 +161,15 @@ run("independent final transaction outcome repairs", () => {
       status: "success"
     };
     const service = {
-      manifest: { ...fixtureTrust, chainId: 31337 as const, address: contract, usdc: account, runtimeCodeHash: runtime, deploymentBlock: 1n, version: 3 as const },
+      manifest: {
+        ...fixtureTrust,
+        chainId: 31337 as const,
+        address: contract,
+        usdc: account,
+        runtimeCodeHash: runtime,
+        deploymentBlock: 1n,
+        version: 3 as const
+      },
       submit: vi.fn<(_: { prepared: PreparedAction; wallet: WalletSessionPort }) => Promise<SubmittedAction>>(),
       resume: vi.fn<(_: Parameters<RaffleService["resume"]>[0]) => Promise<SubmittedAction | null>>(),
       confirm: vi.fn<(_: Parameters<RaffleService["confirm"]>[0]) => ReturnType<RaffleService["confirm"]>>(),
@@ -150,9 +177,12 @@ run("independent final transaction outcome repairs", () => {
       settlePending: vi.fn<(_: Parameters<RaffleService["settlePending"]>[0]) => ReturnType<RaffleService["settlePending"]>>(),
       hashReplaced: vi.fn<(_: Parameters<RaffleService["hashReplaced"]>[0]) => ReturnType<RaffleService["hashReplaced"]>>(),
       acknowledgeOutcome: vi.fn(async (input: Parameters<RaffleService["acknowledgeOutcome"]>[0]) => input.acknowledge()),
-      captureOutcomeLineage: vi.fn(({ hash }: { account: Address; hash: Hex }) => journalHash?.toLowerCase() === hash.toLowerCase() ? lineage : null),
+      captureOutcomeLineage: vi.fn(({ hash }: { account: Address; hash: Hex }) =>
+        journalHash?.toLowerCase() === hash.toLowerCase() ? lineage : null
+      ),
       inspectOutcome: vi.fn(async ({ hash }: { hash: Hex; account: Address; timeoutMs?: number }): Promise<OutcomeInspection> => {
-        if (hash.toLowerCase() === h2.toLowerCase()) return { kind: "confirmed", hash: h2, blockNumber: h2Receipt.blockNumber, replacedHash: null, receipt: h2Receipt };
+        if (hash.toLowerCase() === h2.toLowerCase())
+          return { kind: "confirmed", hash: h2, blockNumber: h2Receipt.blockNumber, replacedHash: null, receipt: h2Receipt };
         h1Inspections += 1;
         if (h1Inspections === 3) {
           map.set(checkpoint, h1);
@@ -164,7 +194,20 @@ run("independent final transaction outcome repairs", () => {
         expect(receipt.hash).toBe(h2);
         retain({ priorHash: supplied === lineage ? h1 : null });
       })
-    } satisfies Pick<RaffleService, "manifest" | "submit" | "resume" | "confirm" | "pending" | "settlePending" | "hashReplaced" | "acknowledgeOutcome" | "captureOutcomeLineage" | "inspectOutcome" | "retainOutcome">;
+    } satisfies Pick<
+      RaffleService,
+      | "manifest"
+      | "submit"
+      | "resume"
+      | "confirm"
+      | "pending"
+      | "settlePending"
+      | "hashReplaced"
+      | "acknowledgeOutcome"
+      | "captureOutcomeLineage"
+      | "inspectOutcome"
+      | "retainOutcome"
+    >;
 
     map.set(checkpoint, h1);
     const owner = createTransactionOutcomes(service, () => storage);
@@ -179,7 +222,11 @@ run("independent final transaction outcome repairs", () => {
       capturesBeforePointerChange,
       h1Inspections,
       inspectedH2: service.inspectOutcome.mock.calls.some(([input]) => input.hash.toLowerCase() === h2.toLowerCase()),
-      snapshot: snapshot.map(item => ({ kind: item.kind, id: item.id, hash: "submitted" in item ? item.submitted?.hash ?? null : "hash" in item ? item.hash : null })),
+      snapshot: snapshot.map(item => ({
+        kind: item.kind,
+        id: item.id,
+        hash: "submitted" in item ? (item.submitted?.hash ?? null) : "hash" in item ? item.hash : null
+      })),
       stored: [...map.values()]
     }).toEqual({
       capturesBeforePointerChange: 1,
@@ -211,7 +258,15 @@ run("independent final transaction outcome repairs", () => {
       status: "success"
     };
     const service = {
-      manifest: { ...fixtureTrust, chainId: 31337 as const, address: contract, usdc: account, runtimeCodeHash: runtime, deploymentBlock: 1n, version: 3 as const },
+      manifest: {
+        ...fixtureTrust,
+        chainId: 31337 as const,
+        address: contract,
+        usdc: account,
+        runtimeCodeHash: runtime,
+        deploymentBlock: 1n,
+        version: 3 as const
+      },
       submit: vi.fn<(_: { prepared: PreparedAction; wallet: WalletSessionPort }) => Promise<SubmittedAction>>(),
       resume: vi.fn<(_: Parameters<RaffleService["resume"]>[0]) => Promise<SubmittedAction | null>>(),
       confirm: vi.fn<(_: Parameters<RaffleService["confirm"]>[0]) => ReturnType<RaffleService["confirm"]>>(),
@@ -220,14 +275,28 @@ run("independent final transaction outcome repairs", () => {
       hashReplaced: vi.fn<(_: Parameters<RaffleService["hashReplaced"]>[0]) => ReturnType<RaffleService["hashReplaced"]>>(),
       captureOutcomeLineage: vi.fn(() => null),
       inspectOutcome: vi.fn(async ({ hash }: { hash: Hex; account: Address; timeoutMs?: number }): Promise<OutcomeInspection> => {
-        if (hash.toLowerCase() === h2.toLowerCase()) return { kind: "confirmed", hash: h2, blockNumber: h2Receipt.blockNumber, replacedHash: null, receipt: h2Receipt };
+        if (hash.toLowerCase() === h2.toLowerCase())
+          return { kind: "confirmed", hash: h2, blockNumber: h2Receipt.blockNumber, replacedHash: null, receipt: h2Receipt };
         h1Inspections += 1;
         if (h1Inspections === 3) map.set(checkpoint, h1);
         return { kind: "unknown", hash: h1, reason: "No private journal lineage exists for this historical hash." };
       }),
       retainOutcome: vi.fn(async ({ retain }: Parameters<RaffleService["retainOutcome"]>[0]) => retain({ priorHash: null })),
       acknowledgeOutcome: vi.fn(async ({ acknowledge }: Parameters<RaffleService["acknowledgeOutcome"]>[0]) => acknowledge())
-    } satisfies Pick<RaffleService, "manifest" | "submit" | "resume" | "confirm" | "pending" | "settlePending" | "hashReplaced" | "captureOutcomeLineage" | "inspectOutcome" | "retainOutcome" | "acknowledgeOutcome">;
+    } satisfies Pick<
+      RaffleService,
+      | "manifest"
+      | "submit"
+      | "resume"
+      | "confirm"
+      | "pending"
+      | "settlePending"
+      | "hashReplaced"
+      | "captureOutcomeLineage"
+      | "inspectOutcome"
+      | "retainOutcome"
+      | "acknowledgeOutcome"
+    >;
 
     map.set(checkpoint, h1);
     const owner = createTransactionOutcomes(service, () => storage);
@@ -239,15 +308,24 @@ run("independent final transaction outcome repairs", () => {
     if (!terminal) throw new Error("The canonical H2 receipt was not available for acknowledgment.");
     expect({
       h1Inspections,
-      outcomes: before.map(item => ({ kind: item.kind, hash: "submitted" in item ? item.submitted?.hash ?? null : "hash" in item ? item.hash : null })),
+      outcomes: before.map(item => ({
+        kind: item.kind,
+        hash: "submitted" in item ? (item.submitted?.hash ?? null) : "hash" in item ? item.hash : null
+      })),
       stored: [...map.values()]
     }).toEqual({
       h1Inspections: 1,
-      outcomes: [{ kind: "unverified", hash: h1 }, { kind: "terminal", hash: h2 }],
+      outcomes: [
+        { kind: "unverified", hash: h1 },
+        { kind: "terminal", hash: h2 }
+      ],
       stored: [h2]
     });
     await owner.acknowledge(terminal);
-    expect(owner.getSnapshot(account)).toMatchObject([{ kind: "unverified", hash: h1 }, { kind: "terminal", submitted: { hash: h2 } }]);
+    expect(owner.getSnapshot(account)).toMatchObject([
+      { kind: "unverified", hash: h1 },
+      { kind: "terminal", submitted: { hash: h2 } }
+    ]);
     expect(owner.getSnapshot(account)).toHaveLength(2);
     expect([...map.values()]).toEqual([h2]);
   });

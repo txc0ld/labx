@@ -35,26 +35,49 @@ const calls: { method: string; params: readonly unknown[] }[] = [];
 /** Sepolia's answers (base fee 15 wei, tip 2 wei) and 1 ETH for the buyer. eth_estimateGas answers as `estimate` says. */
 const node = createServer((request, response) => {
   let raw = "";
-  request.on("data", chunk => { raw += chunk; });
+  request.on("data", chunk => {
+    raw += chunk;
+  });
   request.on("end", () => {
     const { id, method, params } = JSON.parse(raw) as { id: number; method: string; params: readonly unknown[] };
     calls.push({ method, params });
-    const json = (body: object) => { response.setHeader("content-type", "application/json"); response.end(JSON.stringify({ jsonrpc: "2.0", id, ...body })); };
-    const text = (status: number, body: string) => { response.writeHead(status, { "content-type": "text/plain" }); response.end(body); };
-    if (method === "eth_getBlockByNumber") return json({ result: { number: numberToHex(PINNED), hash: `0x${"11".repeat(32)}`, timestamp: numberToHex(1_800_000_000n), baseFeePerGas: numberToHex(15n) } });
+    const json = (body: object) => {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ jsonrpc: "2.0", id, ...body }));
+    };
+    const text = (status: number, body: string) => {
+      response.writeHead(status, { "content-type": "text/plain" });
+      response.end(body);
+    };
+    if (method === "eth_getBlockByNumber")
+      return json({
+        result: {
+          number: numberToHex(PINNED),
+          hash: `0x${"11".repeat(32)}`,
+          timestamp: numberToHex(1_800_000_000n),
+          baseFeePerGas: numberToHex(15n)
+        }
+      });
     if (method === "eth_maxPriorityFeePerGas") return json({ result: numberToHex(2n) });
     if (method === "eth_getBalance") return json({ result: numberToHex(10n ** 18n) });
     if (method !== "eth_estimateGas") return json({ error: { code: -32601, message: `unexpected method ${method}` } });
     switch (estimate) {
-      case "gas": return json({ result: numberToHex(BUY_PACK_GAS) });
+      case "gas":
+        return json({ result: numberToHex(BUY_PACK_GAS) });
       // geth's answer for a call that reverts.
-      case "revert": return json({ error: { code: 3, message: "execution reverted", data: "0x" } });
+      case "revert":
+        return json({ error: { code: 3, message: "execution reverted", data: "0x" } });
       // A gateway in front of the node refusing the request.
-      case "429": return text(429, "Too Many Requests");
-      case "503": return text(503, "Service Unavailable");
-      case "dropped": request.socket.destroy(); return;
+      case "429":
+        return text(429, "Too Many Requests");
+      case "503":
+        return text(503, "Service Unavailable");
+      case "dropped":
+        request.socket.destroy();
+        return;
       // geth's answer for a block it has not imported yet: a load-balanced backend one block behind the pinned block.
-      case "header not found": return json({ error: { code: -32000, message: "header not found" } });
+      case "header not found":
+        return json({ error: { code: -32000, message: "header not found" } });
     }
   });
 });
@@ -65,16 +88,33 @@ beforeAll(async () => {
   const rpc = `http://127.0.0.1:${(node.address() as AddressInfo).port}`;
   client = createPublicClient({ transport: browserReadTransport(rpc, { ...NETWORKS[11155111].history!, rpc }) });
 });
-afterAll(async () => { await new Promise(resolve => node.close(resolve)); });
-beforeEach(() => { calls.length = 0; estimate = "gas"; });
+afterAll(async () => {
+  await new Promise(resolve => node.close(resolve));
+});
+beforeEach(() => {
+  calls.length = 0;
+  estimate = "gas";
+});
 
 const estimates = () => calls.filter(call => call.method === "eth_estimateGas");
-const refusal = (): Promise<unknown> => checkNetworkFee(client, 11155111, purchase).then(() => null, (error: unknown) => error);
+const refusal = (): Promise<unknown> =>
+  checkNetworkFee(client, 11155111, purchase).then(
+    () => null,
+    (error: unknown) => error
+  );
 
 describe("AA-21: an RPC that cannot answer the gas estimate is not a revert", () => {
   it("control: a healthy RPC lets the purchase through with Sepolia's suggested fees, estimated at the pinned block", async () => {
-    await expect(checkNetworkFee(client, 11155111, purchase)).resolves.toEqual({ maxFeePerGas: 30n + PRIORITY_FEE_FLOOR, maxPriorityFeePerGas: PRIORITY_FEE_FLOOR });
-    expect(calls.map(call => call.method).sort()).toEqual(["eth_estimateGas", "eth_getBalance", "eth_getBlockByNumber", "eth_maxPriorityFeePerGas"]);
+    await expect(checkNetworkFee(client, 11155111, purchase)).resolves.toEqual({
+      maxFeePerGas: 30n + PRIORITY_FEE_FLOOR,
+      maxPriorityFeePerGas: PRIORITY_FEE_FLOOR
+    });
+    expect(calls.map(call => call.method).sort()).toEqual([
+      "eth_estimateGas",
+      "eth_getBalance",
+      "eth_getBlockByNumber",
+      "eth_maxPriorityFeePerGas"
+    ]);
     expect(estimates().map(call => call.params[1])).toEqual([numberToHex(PINNED)]);
   });
 

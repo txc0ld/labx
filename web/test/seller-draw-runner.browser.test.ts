@@ -34,9 +34,14 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
     nextEnv = readFileSync(nextEnvPath, "utf8");
     tsconfig = readFileSync(tsconfigPath, "utf8");
     chain = await localChain();
-    fixture = await browserChain(chain, chain.seller, true, { NEXT_PUBLIC_LABX_DRAW_RUNNER: "1", LABX_NEXT_DIST_DIR: ".next-seller-draw-runner" });
+    fixture = await browserChain(chain, chain.seller, true, {
+      NEXT_PUBLIC_LABX_DRAW_RUNNER: "1",
+      LABX_NEXT_DIST_DIR: ".next-seller-draw-runner"
+    });
     fixture.page.on("pageerror", (error: Error) => pageErrors.push(error.message));
-    fixture.page.on("console", (message: { type(): string; text(): string }) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+    fixture.page.on("console", (message: { type(): string; text(): string }) => {
+      if (message.type() === "error") consoleErrors.push(message.text());
+    });
     await chain.write(chain.nft, "mint", [chain.seller, 501n]);
     await chain.write(chain.nft, "mint", [chain.seller, 502n]);
     for (const tokenId of [503n, 504n, 505n, 506n, 507n]) await chain.write(chain.nft, "mint", [chain.seller, tokenId]);
@@ -50,17 +55,49 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
 
   /** Saves a draw setup through the app, signed by the local seller account so Confirm the draw can load it later, then lists a raffle with one sale. */
   async function listSoldRaffle(tokenId: bigint, title: string) {
-    const input = { nft: chain.nft.address, tokenId: tokenId.toString(), publicSummary: title, privateCommitment: `${title} private commitment` };
+    const input = {
+      nft: chain.nft.address,
+      tokenId: tokenId.toString(),
+      publicSummary: title,
+      privateCommitment: `${title} private commitment`
+    };
     const deadline = String(Math.floor(Date.now() / 1000) + 300);
-    const context = { origin: fixture.baseUrl, chainId: chain.manifest.chainId, contract: chain.raffle.address, termsHash: PUBLISHED_TERMS_HASH, termsVersion: TERMS_VERSION };
-    const signature = await chain.rpc("personal_sign", [toHex(workflowMessage("commitment", context, chain.seller, input, deadline)), chain.seller]);
-    const response = await fetch(`${fixture.baseUrl}/api/reserve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address: chain.seller, input, deadline, signature }) });
+    const context = {
+      origin: fixture.baseUrl,
+      chainId: chain.manifest.chainId,
+      contract: chain.raffle.address,
+      termsHash: PUBLISHED_TERMS_HASH,
+      termsVersion: TERMS_VERSION
+    };
+    const signature = await chain.rpc("personal_sign", [
+      toHex(workflowMessage("commitment", context, chain.seller, input, deadline)),
+      chain.seller
+    ]);
+    const response = await fetch(`${fixture.baseUrl}/api/reserve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address: chain.seller, input, deadline, signature })
+    });
     expect(response.status).toBe(200);
     const record: unknown = await response.json();
-    if (!record || typeof record !== "object" || !("commit" in record) || !("nonce" in record)) throw new Error("Missing saved draw setup.");
+    if (!record || typeof record !== "object" || !("commit" in record) || !("nonce" in record))
+      throw new Error("Missing saved draw setup.");
     const salesEnd = (await chain.client.getBlock()).timestamp + 3_600n;
     const raffleId = await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" });
-    await chain.write(chain.raffle, "createRaffle", [chain.nft.address, tokenId, salesEnd, hash(record.nonce), hash(record.commit), title, [{ name: "Entry", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 10 }]], chain.seller);
+    await chain.write(
+      chain.raffle,
+      "createRaffle",
+      [
+        chain.nft.address,
+        tokenId,
+        salesEnd,
+        hash(record.nonce),
+        hash(record.commit),
+        title,
+        [{ name: "Entry", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 10 }]
+      ],
+      chain.seller
+    );
     await chain.write(chain.nft, "approve", [chain.raffle.address, tokenId], chain.seller);
     await chain.write(chain.raffle, "escrow", [raffleId], chain.seller);
     await chain.admit(raffleId);
@@ -94,7 +131,9 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
   }
 
   function automaticCard(title: string) {
-    return fixture.page.locator("section.workflow-next[role=status]").filter({ has: fixture.page.getByRole("heading", { name: title, exact: true, level: 2 }) });
+    return fixture.page
+      .locator("section.workflow-next[role=status]")
+      .filter({ has: fixture.page.getByRole("heading", { name: title, exact: true, level: 2 }) });
   }
 
   /** Full-page screenshots only when LABX_SELLER_DRAW_RUNNER_EVIDENCE_DIR is set. */
@@ -117,7 +156,8 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
   async function drawnRaffle(tokenId: bigint, title: string) {
     const listed = await listSoldRaffle(tokenId, title);
     await chain.warp(listed.salesEnd);
-    for (const step of ["close", "snapshot", "requestRandomness"] as const) await chain.write(chain.raffle, step, step === "snapshot" ? [listed.id, 100n] : [listed.id], chain.stranger);
+    for (const step of ["close", "snapshot", "requestRandomness"] as const)
+      await chain.write(chain.raffle, step, step === "snapshot" ? [listed.id, 100n] : [listed.id], chain.stranger);
     const drawing = await chain.service.readRaffle({ id: listed.id });
     await chain.write(chain.vrf, "fulfill", [chain.raffle.address, drawing.raffle.vrfRequestId, 0n]);
     return listed.id;
@@ -126,16 +166,38 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
   /** Holds the first page read of raffle `raffleId` pinned after block `after` until release(). Other reads pass through. */
   async function holdNextRaffleRead(raffleId: bigint, after: bigint) {
     const read = encodeFunctionData({ abi: raffleAbi, functionName: "getRaffle", args: [raffleId] }).toLowerCase();
-    let held = false, release = () => {}, continued = Promise.resolve();
-    const released = new Promise<void>(resolve => { release = resolve; });
+    let held = false,
+      release = () => {},
+      continued = Promise.resolve();
+    const released = new Promise<void>(resolve => {
+      release = resolve;
+    });
     const handler = async (route: Route) => {
       const body: unknown = route.request().postDataJSON();
-      const match = !held && (Array.isArray(body) ? body : [body]).some((request: unknown) => {
-        if (!request || typeof request !== "object" || !("method" in request) || request.method !== "eth_call" || !("params" in request) || !Array.isArray(request.params)) return false;
-        const [call, block]: unknown[] = request.params;
-        return !!call && typeof call === "object" && "data" in call && typeof call.data === "string" && call.data.toLowerCase() === read
-          && typeof block === "string" && block.startsWith("0x") && BigInt(block) > after;
-      });
+      const match =
+        !held &&
+        (Array.isArray(body) ? body : [body]).some((request: unknown) => {
+          if (
+            !request ||
+            typeof request !== "object" ||
+            !("method" in request) ||
+            request.method !== "eth_call" ||
+            !("params" in request) ||
+            !Array.isArray(request.params)
+          )
+            return false;
+          const [call, block]: unknown[] = request.params;
+          return (
+            !!call &&
+            typeof call === "object" &&
+            "data" in call &&
+            typeof call.data === "string" &&
+            call.data.toLowerCase() === read &&
+            typeof block === "string" &&
+            block.startsWith("0x") &&
+            BigInt(block) > after
+          );
+        });
       if (!match) return route.continue();
       held = true;
       continued = released.then(() => route.continue());
@@ -159,11 +221,16 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
       const scope = window as unknown as Window & { ethereum: { request: Request }; __heldSends: number; __releaseSends(): void };
       const original = scope.ethereum.request.bind(scope.ethereum);
       let release = () => {};
-      const held = new Promise<void>(resolve => { release = resolve; });
+      const held = new Promise<void>(resolve => {
+        release = resolve;
+      });
       scope.__heldSends = 0;
       scope.__releaseSends = () => release();
       scope.ethereum.request = async input => {
-        if (input.method === "eth_sendTransaction") { scope.__heldSends += 1; await held; }
+        if (input.method === "eth_sendTransaction") {
+          scope.__heldSends += 1;
+          await held;
+        }
         return original(input);
       };
     });
@@ -188,7 +255,9 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
     expect(await closing.getByText(DRAW, { exact: true }).isVisible()).toBe(true);
     expect(await visibleButton("Close sales").count()).toBe(0);
     expect(await fixture.page.locator("section[aria-label='Raffle progress'] .raffle-timeline li").count()).toBe(4);
-    const fallback = fixture.page.locator("details.workflow-details").filter({ has: fixture.page.locator("summary", { hasText: /^Run it yourself$/ }) });
+    const fallback = fixture.page
+      .locator("details.workflow-details")
+      .filter({ has: fixture.page.locator("summary", { hasText: /^Run it yourself$/ }) });
     expect(await fallback.count()).toBe(1);
     expect(await fallback.getAttribute("open")).toBeNull();
     expect(await fallback.getByRole("button", { name: "Close sales", exact: true, includeHidden: true }).count()).toBe(1);
@@ -246,10 +315,21 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
     await refresh();
     const claim = fixture.page.getByRole("button", { name: "Claim 24.50 USDC", exact: true });
     await claim.waitFor({ state: "visible", timeout: 15_000 });
-    const before = await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.seller] });
+    const before = await chain.client.readContract({
+      address: chain.usdc.address,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [chain.seller]
+    });
     const claimWallet = await watchWallet(fixture.page);
     await claim.click();
-    await expect.poll(async () => chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.seller] }), { timeout: 15_000 }).toBe(before + 24_500_000n);
+    await expect
+      .poll(
+        async () =>
+          chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.seller] }),
+        { timeout: 15_000 }
+      )
+      .toBe(before + 24_500_000n);
     expect(await claimWallet.reviews()).toBe(0);
     await automaticCard("Raffle complete").waitFor({ state: "visible", timeout: 15_000 });
     expect(pageErrors).toEqual([]);
@@ -261,7 +341,8 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
     // and Confirm the draw sits under Advanced.
     const listed = await listSoldRaffle(502n, "Held confirmation raffle");
     await chain.warp(listed.salesEnd);
-    for (const step of ["close", "snapshot", "requestRandomness"] as const) await chain.write(chain.raffle, step, step === "snapshot" ? [listed.id, 100n] : [listed.id], chain.stranger);
+    for (const step of ["close", "snapshot", "requestRandomness"] as const)
+      await chain.write(chain.raffle, step, step === "snapshot" ? [listed.id, 100n] : [listed.id], chain.stranger);
     const drawing = await chain.service.readRaffle({ id: listed.id });
     await chain.write(chain.vrf, "fulfill", [chain.raffle.address, drawing.raffle.vrfRequestId, 0n]);
     const drawn = await chain.service.readRaffle({ id: listed.id });
@@ -274,9 +355,24 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
     await fixture.page.route(`${chain.url}/`, async route => {
       const body: unknown = route.request().postDataJSON();
       for (const request of Array.isArray(body) ? body : [body]) {
-        if (!request || typeof request !== "object" || !("method" in request) || request.method !== "eth_call" || !("params" in request) || !Array.isArray(request.params)) continue;
+        if (
+          !request ||
+          typeof request !== "object" ||
+          !("method" in request) ||
+          request.method !== "eth_call" ||
+          !("params" in request) ||
+          !Array.isArray(request.params)
+        )
+          continue;
         const call: unknown = request.params[0];
-        if (call && typeof call === "object" && "data" in call && typeof call.data === "string" && call.data.toLowerCase() === read.toLowerCase()) reads++;
+        if (
+          call &&
+          typeof call === "object" &&
+          "data" in call &&
+          typeof call.data === "string" &&
+          call.data.toLowerCase() === read.toLowerCase()
+        )
+          reads++;
       }
       await route.continue();
     });
@@ -287,20 +383,33 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
       await fixture.page.locator("summary", { hasText: /^Advanced \(/ }).click();
       await fixture.page.evaluate(() => {
         type Request = (input: { method: string; params?: readonly unknown[] }) => Promise<unknown>;
-        const scope = window as unknown as Window & { ethereum: { request: Request }; __heldSignatures: number; __releaseSignature(): void };
+        const scope = window as unknown as Window & {
+          ethereum: { request: Request };
+          __heldSignatures: number;
+          __releaseSignature(): void;
+        };
         const original = scope.ethereum.request.bind(scope.ethereum);
         let release = () => {};
-        const held = new Promise<void>(resolve => { release = resolve; });
+        const held = new Promise<void>(resolve => {
+          release = resolve;
+        });
         scope.__heldSignatures = 0;
         scope.__releaseSignature = () => release();
         scope.ethereum.request = async input => {
-          if (input.method === "personal_sign") { scope.__heldSignatures += 1; await held; }
+          if (input.method === "personal_sign") {
+            scope.__heldSignatures += 1;
+            await held;
+          }
           return original(input);
         };
       });
       const wallet = await watchWallet(fixture.page);
       await visibleButton("Confirm the draw").click();
-      await expect.poll(() => fixture.page.evaluate(() => (window as unknown as Window & { __heldSignatures: number }).__heldSignatures), { timeout: 10_000 }).toBe(1);
+      await expect
+        .poll(() => fixture.page.evaluate(() => (window as unknown as Window & { __heldSignatures: number }).__heldSignatures), {
+          timeout: 10_000
+        })
+        .toBe(1);
       const waiting = fixture.page.getByRole("button", { name: "Waiting for signature…", exact: true });
       const control = await waiting.elementHandle();
       if (!control) throw new Error("The signature step is not shown.");
@@ -318,7 +427,9 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
       expect((await wallet.requests()).map(request => request.method)).toEqual(["personal_sign", "eth_sendTransaction"]);
       expect(await wallet.reviews()).toBe(0);
     } finally {
-      await fixture.page.evaluate(() => (window as unknown as Window & { __releaseSignature?(): void }).__releaseSignature?.()).catch(() => {});
+      await fixture.page
+        .evaluate(() => (window as unknown as Window & { __releaseSignature?(): void }).__releaseSignature?.())
+        .catch(() => {});
       await fixture.page.unroute(`${chain.url}/`);
       await chain.write(chain.raffle, "setPaused", [false]);
     }
@@ -326,10 +437,15 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
   }, 150_000);
   describe("Confirm the draw stops at every failure and retries only on a click", () => {
     let confirmId: bigint;
-    const revealSelector = encodeFunctionData({ abi: raffleAbi, functionName: "reveal", args: [0n, zeroHash, zeroHash, zeroHash] }).slice(0, 10);
+    const revealSelector = encodeFunctionData({ abi: raffleAbi, functionName: "reveal", args: [0n, zeroHash, zeroHash, zeroHash] }).slice(
+      0,
+      10
+    );
 
     function confirmCard() {
-      return fixture.page.locator("section.workflow-next").filter({ has: fixture.page.getByRole("heading", { name: "Confirm the draw", exact: true, level: 2 }) });
+      return fixture.page
+        .locator("section.workflow-next")
+        .filter({ has: fixture.page.getByRole("heading", { name: "Confirm the draw", exact: true, level: 2 }) });
     }
 
     async function revealed() {
@@ -345,9 +461,16 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
       const confirm = confirmCard().getByRole("button", { name: "Confirm the draw", exact: true });
       await confirm.waitFor({ state: "visible", timeout: 15_000 });
       const wallet = await watchWallet(fixture.page);
-      await fixture.page.evaluate(() => (window as unknown as { __labxRejectNextSignature(code: number, message: string): void }).__labxRejectNextSignature(4001, "Rejected draw setup"));
+      await fixture.page.evaluate(() =>
+        (window as unknown as { __labxRejectNextSignature(code: number, message: string): void }).__labxRejectNextSignature(
+          4001,
+          "Rejected draw setup"
+        )
+      );
       await confirm.click();
-      await confirmCard().getByText("Cancelled in your wallet. Nothing was sent.", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+      await confirmCard()
+        .getByText("Cancelled in your wallet. Nothing was sent.", { exact: true })
+        .waitFor({ state: "visible", timeout: 15_000 });
       await fixture.page.waitForTimeout(1_500);
       expect((await wallet.requests()).map(request => request.method)).toEqual(["personal_sign"]);
       expect(await wallet.reviews()).toBe(0);
@@ -371,31 +494,40 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
       try {
         const wallet = await watchWallet(fixture.page);
         await confirm.click();
-        await confirmCard().getByText("Recovered commitment failed its integrity check.", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+        await confirmCard()
+          .getByText("Recovered commitment failed its integrity check.", { exact: true })
+          .waitFor({ state: "visible", timeout: 15_000 });
         await fixture.page.waitForTimeout(1_500);
         expect(tampered).toBe(1);
         expect((await wallet.requests()).map(request => request.method)).toEqual(["personal_sign"]);
         expect(await wallet.reviews()).toBe(0);
         expect(await confirm.isEnabled()).toBe(true);
         expect(await revealed()).toBe(false);
-      } finally { await fixture.page.unroute(`${fixture.baseUrl}/api/reserve/reveal`, tamper); }
+      } finally {
+        await fixture.page.unroute(`${fixture.baseUrl}/api/reserve/reveal`, tamper);
+      }
     }, 90_000);
 
     it("never opens the wallet by itself once a saved transaction that held the confirmation is checked", async () => {
       // An earlier send of the seller's whose check fails while the network refuses that hash, so it needs a check.
       const earlier = hash(await chain.rpc("eth_sendTransaction", [{ from: chain.seller, to: chain.seller, value: "0x0", gas: "0x5208" }]));
       await chain.client.waitForTransactionReceipt({ hash: earlier });
-      await chain.mine(); await chain.mine();
+      await chain.mine();
+      await chain.mine();
       const checkpoint = `labx:outcome:v1:${chain.manifest.chainId}:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${chain.seller.toLowerCase()}:${earlier.toLowerCase()}`;
       let refused = true;
       const refuse = async (route: Route) => {
-        if (refused && (route.request().postData() ?? "").toLowerCase().includes(earlier.slice(2).toLowerCase())) return route.fulfill({ status: 503, body: "unavailable" });
+        if (refused && (route.request().postData() ?? "").toLowerCase().includes(earlier.slice(2).toLowerCase()))
+          return route.fulfill({ status: 503, body: "unavailable" });
         return route.fallback();
       };
       await fixture.page.route(`${chain.url}/`, refuse);
       try {
         await open(`/seller/${confirmId.toString()}`, "Confirm the draw");
-        await fixture.page.evaluate(({ key, value }) => localStorage.setItem(key, value), { key: checkpoint, value: earlier.toLowerCase() });
+        await fixture.page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+          key: checkpoint,
+          value: earlier.toLowerCase()
+        });
         await fixture.page.reload({ waitUntil: "domcontentloaded" });
         await connectWallet(fixture.page, fixture.page.getByText("Confirm the draw", { exact: true }).first(), 30_000);
         const confirm = confirmCard().getByRole("button", { name: "Confirm the draw", exact: true });
@@ -403,7 +535,9 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
         const wallet = await watchWallet(fixture.page);
         await confirm.click();
         // The signature loads the draw setup; the confirmation it would send waits behind the saved transaction's check.
-        await expect.poll(async () => (await wallet.requests()).map(request => request.method), { timeout: 15_000 }).toEqual(["personal_sign"]);
+        await expect
+          .poll(async () => (await wallet.requests()).map(request => request.method), { timeout: 15_000 })
+          .toEqual(["personal_sign"]);
         const send = confirmCard().getByRole("button", { name: "Confirm the draw", exact: true });
         await expect.poll(() => send.isDisabled(), { timeout: 15_000 }).toBe(true);
         refused = false;
@@ -425,7 +559,9 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
       const wallet = await watchWallet(fixture.page);
       await wallet.reject(revealSelector);
       await confirm.click();
-      await confirmCard().getByText("Cancelled in your wallet. Nothing was sent.", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+      await confirmCard()
+        .getByText("Cancelled in your wallet. Nothing was sent.", { exact: true })
+        .waitFor({ state: "visible", timeout: 15_000 });
       await fixture.page.waitForTimeout(2_000);
       expect((await wallet.requests()).map(request => request.method)).toEqual(["personal_sign", "eth_sendTransaction"]);
       expect(await revealed()).toBe(false);
@@ -479,7 +615,10 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
       await expect.poll(async () => (await chain.service.readRaffle({ id: listed.id })).raffle.snapshotted, { timeout: 30_000 }).toBe(true);
       const requests = await wallet.requests();
       expect(requests.map(request => request.method)).toEqual(["eth_sendTransaction"]);
-      expect(decodeFunctionData({ abi: raffleAbi, data: requests[0].data as Hex })).toEqual({ functionName: "snapshot", args: [listed.id, 100n] });
+      expect(decodeFunctionData({ abi: raffleAbi, data: requests[0].data as Hex })).toEqual({
+        functionName: "snapshot",
+        args: [listed.id, 100n]
+      });
       expect(await wallet.reviews()).toBe(0);
       await automaticCard("Entries counted").waitFor({ state: "visible", timeout: 30_000 });
     } finally {
@@ -494,7 +633,9 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
     const listed = await listSoldRaffle(505n, "Overdue raffle");
     await chain.warp(listed.salesEnd + 1_800n);
     await open(`/seller/${listed.id.toString()}`, LATE);
-    const closing = fixture.page.locator("section.workflow-next").filter({ has: fixture.page.getByRole("heading", { name: "Close sales", exact: true, level: 2 }) });
+    const closing = fixture.page
+      .locator("section.workflow-next")
+      .filter({ has: fixture.page.getByRole("heading", { name: "Close sales", exact: true, level: 2 }) });
     expect(await closing.getByText(LATE, { exact: true }).isVisible()).toBe(true);
     expect(await fixture.page.locator("summary", { hasText: /^Run it yourself$/ }).count()).toBe(0);
     expect(await fixture.page.getByText(DRAW, { exact: true }).count()).toBe(0);
@@ -502,7 +643,9 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
 
     const wallet = await watchWallet(fixture.page);
     await closing.getByRole("button", { name: "Close sales", exact: true }).click();
-    const counting = fixture.page.locator("section.workflow-next").filter({ has: fixture.page.getByRole("heading", { name: "Count entries", exact: true, level: 2 }) });
+    const counting = fixture.page
+      .locator("section.workflow-next")
+      .filter({ has: fixture.page.getByRole("heading", { name: "Count entries", exact: true, level: 2 }) });
     await counting.getByText(LATE, { exact: true }).waitFor({ state: "visible", timeout: 30_000 });
     expect((await chain.service.readRaffle({ id: listed.id })).raffle.phase).toBe(2);
     const requests = await wallet.requests();
@@ -519,12 +662,17 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
 
   /** Marks the open page, so a later check can tell it was never reloaded. */
   async function markPage() {
-    await fixture.page.evaluate(() => { (window as unknown as Window & { __labxStayedOpen?: boolean }).__labxStayedOpen = true; });
-    return async () => fixture.page.evaluate(() => (window as unknown as Window & { __labxStayedOpen?: boolean }).__labxStayedOpen === true);
+    await fixture.page.evaluate(() => {
+      (window as unknown as Window & { __labxStayedOpen?: boolean }).__labxStayedOpen = true;
+    });
+    return async () =>
+      fixture.page.evaluate(() => (window as unknown as Window & { __labxStayedOpen?: boolean }).__labxStayedOpen === true);
   }
 
   function stepCard(title: string) {
-    return fixture.page.locator("section.workflow-next").filter({ has: fixture.page.getByRole("heading", { name: title, exact: true, level: 2 }) });
+    return fixture.page
+      .locator("section.workflow-next")
+      .filter({ has: fixture.page.getByRole("heading", { name: title, exact: true, level: 2 }) });
   }
 
   it("gives a draw step back to the seller on a page that stays open past the 30 minutes", async () => {
@@ -576,11 +724,21 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
     let failed = 0;
     const handler = async (route: Route) => {
       const body: unknown = route.request().postDataJSON();
-      const reveal = !!body && typeof body === "object" && "method" in body && body.method === "eth_getLogs" && "params" in body && Array.isArray(body.params)
-        && JSON.stringify(body.params).toLowerCase().includes(revealed);
+      const reveal =
+        !!body &&
+        typeof body === "object" &&
+        "method" in body &&
+        body.method === "eth_getLogs" &&
+        "params" in body &&
+        Array.isArray(body.params) &&
+        JSON.stringify(body.params).toLowerCase().includes(revealed);
       if (!reveal) return route.continue();
       failed += 1;
-      await route.fulfill({ status: 200, contentType: "application/json", json: { jsonrpc: "2.0", id: "id" in body ? body.id : null, error: { code: -32005, message: "query exceeds max block range" } } });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        json: { jsonrpc: "2.0", id: "id" in body ? body.id : null, error: { code: -32005, message: "query exceeds max block range" } }
+      });
     };
     await fixture.page.route(`${chain.url}/`, handler);
     return { failed: () => failed, release: () => fixture.page.unroute(`${chain.url}/`, handler) };
@@ -599,7 +757,13 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
     await stepCard("Confirm the draw").getByRole("button", { name: "Confirm the draw", exact: true }).click();
     await automaticCard("Draw confirmed").waitFor({ state: "visible", timeout: 30_000 });
     expect((await chain.service.readRaffle({ id: raffleId })).raffle.revealed).toBe(true);
-    const [reveal] = await chain.client.getLogs({ address: chain.raffle.address, event: getAbiItem({ abi: raffleAbi, name: "Revealed" }), args: { id: raffleId }, fromBlock: 0n, strict: true });
+    const [reveal] = await chain.client.getLogs({
+      address: chain.raffle.address,
+      event: getAbiItem({ abi: raffleAbi, name: "Revealed" }),
+      args: { id: raffleId },
+      fromBlock: 0n,
+      strict: true
+    });
     const revealedAt = (await chain.client.getBlock({ blockHash: reveal.blockHash })).timestamp;
 
     // Right after the confirmation the Studio card also leaves finishing to LABx, though the draw is a day old.
@@ -627,7 +791,9 @@ describe.runIf(process.env.RUN_SELLER_DRAW_RUNNER_BROWSER === "1")("seller page 
       await fixture.page.waitForTimeout(2_000);
       expect(await card.getByText(SETTLE, { exact: true }).isVisible()).toBe(true);
       expect(await card.getByRole("link").getAttribute("aria-label")).toBe(`View: ${title}`);
-    } finally { await reads.release(); }
+    } finally {
+      await reads.release();
+    }
 
     // A fresh load that reads the event gives finishing back at once, on the raffle page and the Studio card.
     await open(`/seller/${raffleId.toString()}`, LATE);

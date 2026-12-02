@@ -14,7 +14,20 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createPublicClient, decodeFunctionData, encodeFunctionResult, erc20Abi, erc721Abi, keccak256, numberToHex, toBytes, zeroAddress, zeroHash, type Address, type Hex } from "viem";
+import {
+  createPublicClient,
+  decodeFunctionData,
+  encodeFunctionResult,
+  erc20Abi,
+  erc721Abi,
+  keccak256,
+  numberToHex,
+  toBytes,
+  zeroAddress,
+  zeroHash,
+  type Address,
+  type Hex
+} from "viem";
 import { raffleAbi } from "../../lib/chain/abi";
 import { browserReadTransport } from "../../lib/chain/history-rpc";
 import { NETWORKS } from "../../lib/chain/networks";
@@ -35,36 +48,81 @@ const TOKEN = 77n;
 const raffleIn = (phase: number) => 10n + BigInt(phase);
 const blockHash = (number: bigint) => keccak256(toBytes(`block-${number}`));
 const blockTime = (number: bigint) => 1_800_000_000n + number * 12n;
-const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, version: 3, address: LABX, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
+const manifest: DeploymentManifest = {
+  ...fixtureTrust,
+  chainId: 31337,
+  version: 3,
+  address: LABX,
+  usdc: USDC,
+  runtimeCodeHash: keccak256(CODE),
+  deploymentBlock: 1n
+};
 const PACK: Pack = { name: "Entry", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 10, sold: 2, active: true };
 const raffle = (id: bigint): Raffle => ({
-  seller: SELLER, nft: NFT, tokenId: TOKEN, salesEnd: blockTime(HEAD) + 86_400n, createdAt: blockTime(HEAD - 10n), drawnAt: 0n, vrfRequestedAt: 0n,
-  phase: Number(id - 10n), escrowed: id > 10n, snapshotted: false, revealed: false, reserveNonce: keccak256(toBytes("nonce")), reserveCommit: keccak256(toBytes("commit")),
-  publicHash: zeroHash, lotCursor: 0n, snapshotTotal: 0n, principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n, randomWord: 0n, winner: zeroAddress,
-  packCount: 1, title: `Raffle ${id}`
+  seller: SELLER,
+  nft: NFT,
+  tokenId: TOKEN,
+  salesEnd: blockTime(HEAD) + 86_400n,
+  createdAt: blockTime(HEAD - 10n),
+  drawnAt: 0n,
+  vrfRequestedAt: 0n,
+  phase: Number(id - 10n),
+  escrowed: id > 10n,
+  snapshotted: false,
+  revealed: false,
+  reserveNonce: keccak256(toBytes("nonce")),
+  reserveCommit: keccak256(toBytes("commit")),
+  publicHash: zeroHash,
+  lotCursor: 0n,
+  snapshotTotal: 0n,
+  principalEscrow: 0n,
+  feeEscrow: 0n,
+  vrfRequestId: 0n,
+  randomWord: 0n,
+  winner: zeroAddress,
+  packCount: 1,
+  title: `Raffle ${id}`
 });
 
 function raffleResult(data: Hex): Hex {
   const { functionName, args = [] } = decodeFunctionData({ abi: raffleAbi, data });
   const value = (() => {
     switch (functionName) {
-      case "contractVersion": return 3n;
-      case "usdc": return USDC;
-      case "getRaffle": return raffle(args[0] as bigint);
-      case "paused": return false;
-      case "owner": return fixtureTrust.expectedOwner;
-      case "ethPathEnabled": return false;
-      case "DRAW_START_GRACE": case "VRF_ABORT_AFTER": return 86_400n;
-      case "REVEAL_GRACE": return 604_800n;
-      case "getRafflePolicy": return fixtureTrust.expectedPolicy;
-      case "lotCount": return 2n;
-      case "getRaffleAccounting": return { grossPrincipal: 50_000_000n, buyerFees: 5_000_000n };
-      case "getPack": return PACK;
-      case "getRaffleAdmission": return { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: fixtureTrust.expectedOwner, approvedAtOpening: true };
-      case "draftReviewHash": return keccak256(toBytes("review"));
-      case "principalOf": return 25_000_000n;
-      case "feeOf": return 2_500_000n;
-      default: throw new Error(`unexpected raffle read ${functionName}`);
+      case "contractVersion":
+        return 3n;
+      case "usdc":
+        return USDC;
+      case "getRaffle":
+        return raffle(args[0] as bigint);
+      case "paused":
+        return false;
+      case "owner":
+        return fixtureTrust.expectedOwner;
+      case "ethPathEnabled":
+        return false;
+      case "DRAW_START_GRACE":
+      case "VRF_ABORT_AFTER":
+        return 86_400n;
+      case "REVEAL_GRACE":
+        return 604_800n;
+      case "getRafflePolicy":
+        return fixtureTrust.expectedPolicy;
+      case "lotCount":
+        return 2n;
+      case "getRaffleAccounting":
+        return { grossPrincipal: 50_000_000n, buyerFees: 5_000_000n };
+      case "getPack":
+        return PACK;
+      case "getRaffleAdmission":
+        return { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: fixtureTrust.expectedOwner, approvedAtOpening: true };
+      case "draftReviewHash":
+        return keccak256(toBytes("review"));
+      case "principalOf":
+        return 25_000_000n;
+      case "feeOf":
+        return 2_500_000n;
+      default:
+        throw new Error(`unexpected raffle read ${functionName}`);
     }
   })();
   return encodeFunctionResult({ abi: raffleAbi, functionName, result: value } as never);
@@ -92,7 +150,9 @@ const nftRequests: string[] = [];
 const unexpected: string[] = [];
 const stub = createServer((request, response) => {
   let raw = "";
-  request.on("data", chunk => { raw += chunk; });
+  request.on("data", chunk => {
+    raw += chunk;
+  });
   request.on("end", () => {
     const { id, method, params } = JSON.parse(raw) as { id: number; method: string; params: readonly unknown[] };
     const rpc = (payload: { result: unknown } | { error: { code: number; message: string } }) => {
@@ -127,13 +187,25 @@ const stub = createServer((request, response) => {
 });
 let stubUrl = "";
 /** The raffle service over the browser's read client, as browser.ts builds it for a chain without a full-history RPC. */
-const service = () => createRaffleService(createPublicClient({ transport: browserReadTransport(stubUrl, NETWORKS[31337].history) }), manifest);
+const service = () =>
+  createRaffleService(createPublicClient({ transport: browserReadTransport(stubUrl, NETWORKS[31337].history) }), manifest);
 
 /** The account state a page shows for `account` in raffle `id`, or the name of the error its read failed with. */
 async function accountView(id: bigint, account: Address) {
-  return service().readAccount({ id, account }).then(
-    state => ({ phase: state.snapshot.raffle.phase, principal: state.principal, fee: state.fee, usdcBalance: state.usdcBalance, usdcAllowance: state.usdcAllowance, nftOwner: state.nftOwner, nftApproved: state.nftApproved }),
-    (error: unknown) => ({ failed: error instanceof Error ? error.name : String(error) }));
+  return service()
+    .readAccount({ id, account })
+    .then(
+      state => ({
+        phase: state.snapshot.raffle.phase,
+        principal: state.principal,
+        fee: state.fee,
+        usdcBalance: state.usdcBalance,
+        usdcAllowance: state.usdcAllowance,
+        nftOwner: state.nftOwner,
+        nftApproved: state.nftApproved
+      }),
+      (error: unknown) => ({ failed: error instanceof Error ? error.name : String(error) })
+    );
 }
 
 describe("FU-1: readAccount's NFT reads outside a draft", () => {
@@ -141,24 +213,52 @@ describe("FU-1: readAccount's NFT reads outside a draft", () => {
     await new Promise<void>(resolve => stub.listen(0, "127.0.0.1", resolve));
     stubUrl = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
   });
-  afterAll(async () => { stub.closeAllConnections(); await new Promise(resolve => stub.close(resolve)); });
-  beforeEach(() => { failing.clear(); nftRequests.length = 0; unexpected.length = 0; });
-  afterEach(() => { expect(unexpected).toEqual([]); });
+  afterAll(async () => {
+    stub.closeAllConnections();
+    await new Promise(resolve => stub.close(resolve));
+  });
+  beforeEach(() => {
+    failing.clear();
+    nftRequests.length = 0;
+    unexpected.length = 0;
+  });
+  afterEach(() => {
+    expect(unexpected).toEqual([]);
+  });
 
   it.each([1, 2, 3, 4, 5, 6])("reads a buyer's account in a phase %i raffle without NFT reads while every NFT read fails", async phase => {
     for (const read of ["ownerOf", "getApproved", "isApprovedForAll"]) failing.add(read);
-    expect(await accountView(raffleIn(phase), BUYER)).toEqual({ phase, principal: 25_000_000n, fee: 2_500_000n, usdcBalance: 40_000_000n, usdcAllowance: 27_500_000n, nftOwner: null, nftApproved: false });
+    expect(await accountView(raffleIn(phase), BUYER)).toEqual({
+      phase,
+      principal: 25_000_000n,
+      fee: 2_500_000n,
+      usdcBalance: 40_000_000n,
+      usdcAllowance: 27_500_000n,
+      nftOwner: null,
+      nftApproved: false
+    });
     expect(nftRequests).toEqual([]);
   });
 
   it("control: a draft's account read shows the seller's NFT and its approval", async () => {
-    expect(await accountView(raffleIn(0), SELLER)).toEqual({ phase: 0, principal: 25_000_000n, fee: 2_500_000n, usdcBalance: 40_000_000n, usdcAllowance: 27_500_000n, nftOwner: SELLER, nftApproved: true });
+    expect(await accountView(raffleIn(0), SELLER)).toEqual({
+      phase: 0,
+      principal: 25_000_000n,
+      fee: 2_500_000n,
+      usdcBalance: 40_000_000n,
+      usdcAllowance: 27_500_000n,
+      nftOwner: SELLER,
+      nftApproved: true
+    });
     expect([...nftRequests].sort()).toEqual(["getApproved", "isApprovedForAll", "ownerOf"]);
   });
 
-  it.each(["ownerOf", "getApproved", "isApprovedForAll"])("control: a draft's account read still fails when the RPC answers 429 to %s", async read => {
-    failing.add(read);
-    expect(await accountView(raffleIn(0), SELLER)).toEqual({ failed: expect.any(String) });
-    expect(nftRequests.filter(name => name === read)).toEqual([read, read]);
-  });
+  it.each(["ownerOf", "getApproved", "isApprovedForAll"])(
+    "control: a draft's account read still fails when the RPC answers 429 to %s",
+    async read => {
+      failing.add(read);
+      expect(await accountView(raffleIn(0), SELLER)).toEqual({ failed: expect.any(String) });
+      expect(nftRequests.filter(name => name === read)).toEqual([read, read]);
+    }
+  );
 });

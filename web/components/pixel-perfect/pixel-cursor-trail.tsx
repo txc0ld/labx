@@ -16,7 +16,7 @@ const PixelCursorTrail = () => {
     const el = containerRef.current;
     if (!el) return;
 
-    const observer = new ResizeObserver((entries) => {
+    const observer = new ResizeObserver(entries => {
       const { width, height } = entries[0].contentRect;
       setSize({ width, height });
     });
@@ -30,11 +30,11 @@ const PixelCursorTrail = () => {
 
     const animations = new Set<Animation>();
     const colorize = (cell: HTMLDivElement) => {
-      cell.getAnimations().forEach((animation) => animation.cancel());
-      const animation = cell.animate(
-        [{ backgroundColor: getComputedStyle(cell).color }, { backgroundColor: "transparent" }],
-        { duration: 600, easing: "ease-out" },
-      );
+      cell.getAnimations().forEach(animation => animation.cancel());
+      const animation = cell.animate([{ backgroundColor: getComputedStyle(cell).color }, { backgroundColor: "transparent" }], {
+        duration: 600,
+        easing: "ease-out"
+      });
       animations.add(animation);
       animation.onfinish = animation.oncancel = () => animations.delete(animation);
     };
@@ -57,16 +57,13 @@ const PixelCursorTrail = () => {
     window.addEventListener("mousemove", handleMouseMove);
     return () => {
       window.removeEventListener("mousemove", handleMouseMove);
-      animations.forEach((animation) => animation.cancel());
+      animations.forEach(animation => animation.cancel());
       animations.clear();
     };
   }, [blockSize, rows]);
 
   return (
-    <div
-      ref={containerRef}
-      className="relative h-full w-full overflow-hidden select-none"
-    >
+    <div ref={containerRef} className="relative h-full w-full overflow-hidden select-none">
       <div className="absolute inset-0 flex">
         {size.width > 0 &&
           Array.from({ length: COLUMNS }).map((_, col) => (
@@ -74,7 +71,7 @@ const PixelCursorTrail = () => {
               {Array.from({ length: rows }).map((_, row) => (
                 <div
                   key={row}
-                  ref={(node) => {
+                  ref={node => {
                     cellsRef.current[col * rows + row] = node;
                   }}
                   className="w-full"

@@ -16,7 +16,10 @@ const CARD_STEPS: Partial<Record<SellerActionKind, (snapshot: RaffleSnapshot) =>
   settle: ({ raffle }) => ({ label: "Finish raffle", status: raffle.revealed ? "Draw confirmed" : "Winner drawn" }),
   claimProceeds: ({ raffle }) => ({ label: `Claim ${formatUsdcAmount(raffle.principalEscrow)} USDC`, status: "Raffle complete" }),
   // The card only offers cancellation once no draw can happen, or once a locked draft's deadline passed before listing.
-  cancel: snapshot => ({ label: snapshot.lotCount === 0n ? CANCEL_AND_RECLAIM : "Enable refunds", status: drawBlocker(snapshot) ?? "Sales deadline passed" }),
+  cancel: snapshot => ({
+    label: snapshot.lotCount === 0n ? CANCEL_AND_RECLAIM : "Enable refunds",
+    status: drawBlocker(snapshot) ?? "Sales deadline passed"
+  }),
   abortDrawing: () => ({ label: "Enable refunds", status: "The draw timed out" }),
   reclaimPrize: () => ({ label: "Reclaim NFT", status: "Raffle cancelled" })
 };
@@ -25,9 +28,19 @@ const CARD_STEPS: Partial<Record<SellerActionKind, (snapshot: RaffleSnapshot) =>
 export function cardNextStep(snapshot: RaffleSnapshot, seller: Address, runner = drawRunnerEnabled(), revealedAt?: bigint): CardStep {
   const { raffle, block } = snapshot;
   // Same order as sellerNextStep: an expired draft needs a new deadline before its NFT can be locked.
-  if (raffle.phase === 0 && !raffle.escrowed && block.timestamp < raffle.salesEnd) return { label: "Finish creating", status: "Prize not locked yet" };
+  if (raffle.phase === 0 && !raffle.escrowed && block.timestamp < raffle.salesEnd)
+    return { label: "Finish creating", status: "Prize not locked yet" };
   // Portfolio reads carry no NFT ownership or approval; the raffle page reads both before any NFT step.
-  const account = { account: seller, snapshot, principal: 0n, fee: 0n, usdcBalance: 0n, usdcAllowance: 0n, nftOwner: null, nftApproved: false };
+  const account = {
+    account: seller,
+    snapshot,
+    principal: 0n,
+    fee: 0n,
+    usdcBalance: 0n,
+    usdcAllowance: 0n,
+    nftOwner: null,
+    nftApproved: false
+  };
   const next = sellerNextStep(snapshot, sellerPortalActions(availableActions(snapshot, account)), runner, revealedAt);
   if (next.kind === "waiting") return { label: "View", status: next.title };
   if (next.kind === "automatic") return { label: "View", status: next.message };

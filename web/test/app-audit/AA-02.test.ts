@@ -1,11 +1,29 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { decodeFunctionData, encodeFunctionData, erc721Abi, keccak256, toBytes, toHex, type Address, type Hex, type PublicClient } from "viem";
+import {
+  decodeFunctionData,
+  encodeFunctionData,
+  erc721Abi,
+  keccak256,
+  toBytes,
+  toHex,
+  type Address,
+  type Hex,
+  type PublicClient
+} from "viem";
 import { raffleAbi } from "../../lib/chain/abi";
 import { encodeDraft, finishCreate, type CreateRecord } from "../../lib/chain/create-flow";
 import { memoryPendingJournal, transactionIntent } from "../../lib/chain/pending-journal";
 import { createRaffleService } from "../../lib/chain/service";
 import type { RaffleService, WalletSessionPort } from "../../lib/chain/ports";
-import type { BlockRef, CanonicalReceipt, Confirmation, DeploymentManifest, DraftInput, RaffleSnapshot, WorkflowAction } from "../../lib/chain/types";
+import type {
+  BlockRef,
+  CanonicalReceipt,
+  Confirmation,
+  DeploymentManifest,
+  DraftInput,
+  RaffleSnapshot,
+  WorkflowAction
+} from "../../lib/chain/types";
 import { STANDARD_MEMBERSHIP_TIERS } from "../../lib/membership-tiers";
 import { fixtureTrust } from "../fixtures/deployment";
 import { localChain, type LocalChain } from "../fixtures/local-chain";
@@ -37,7 +55,21 @@ const draft: DraftInput = {
 
 type Step = "createDraft" | "approvePrize" | "escrow";
 type ChainState = { created: boolean; approved: boolean; escrowed: boolean };
-type CreatePorts = Pick<RaffleService, "pending" | "resume" | "settleCheckpoint" | "findCreation" | "prepare" | "submit" | "confirm" | "inspectOutcome" | "acknowledgeOutcome" | "resolveCreatedDraft" | "readRaffle" | "readAccount">;
+type CreatePorts = Pick<
+  RaffleService,
+  | "pending"
+  | "resume"
+  | "settleCheckpoint"
+  | "findCreation"
+  | "prepare"
+  | "submit"
+  | "confirm"
+  | "inspectOutcome"
+  | "acknowledgeOutcome"
+  | "resolveCreatedDraft"
+  | "readRaffle"
+  | "readAccount"
+>;
 
 function stepOf(action: WorkflowAction): Step {
   if (action.kind === "createDraft" || action.kind === "approvePrize" || action.kind === "escrow") return action.kind;
@@ -45,8 +77,10 @@ function stepOf(action: WorkflowAction): Step {
 }
 function transactionFor(action: WorkflowAction) {
   if (action.kind === "createDraft") return { to: RAFFLE, data: encodeDraft(action.draft), value: 0n };
-  if (action.kind === "approvePrize") return { to: NFT, data: encodeFunctionData({ abi: erc721Abi, functionName: "approve", args: [RAFFLE, draft.tokenId] }), value: 0n };
-  if (action.kind === "escrow") return { to: RAFFLE, data: encodeFunctionData({ abi: raffleAbi, functionName: "escrow", args: [action.id] }), value: 0n };
+  if (action.kind === "approvePrize")
+    return { to: NFT, data: encodeFunctionData({ abi: erc721Abi, functionName: "approve", args: [RAFFLE, draft.tokenId] }), value: 0n };
+  if (action.kind === "escrow")
+    return { to: RAFFLE, data: encodeFunctionData({ abi: raffleAbi, functionName: "escrow", args: [action.id] }), value: 0n };
   throw new Error(`Create never sends ${action.kind}.`);
 }
 /** LabxRaffle.escrow reverts with BadPhase once escrowed and its transfer fails without the approval; the seller can't approve a token the raffle holds. */
@@ -72,8 +106,12 @@ function sellerWallet(): WalletSessionPort {
     refresh: async () => connected,
     disconnect: () => undefined,
     assertCurrent: async () => undefined,
-    requestTransaction: async () => { throw new Error("Create sends through the service."); },
-    signMessage: async () => { throw new Error("Create signs nothing."); }
+    requestTransaction: async () => {
+      throw new Error("Create sends through the service.");
+    },
+    signMessage: async () => {
+      throw new Error("Create signs nothing.");
+    }
   };
 }
 
@@ -107,7 +145,10 @@ function createFlow(behindAt: Step | null, lostAt: Step | null = null) {
   function read(block?: BlockRef) {
     if (block) return { number: block.number, state: stateAt(block.number) };
     let number = head;
-    if (lag && Date.now() < lag.until) { staleReads++; number = lag.stuckAt; }
+    if (lag && Date.now() < lag.until) {
+      staleReads++;
+      number = lag.stuckAt;
+    }
     return { number, state: stateAt(number) };
   }
   function snapshot(number: bigint, state: ChainState): RaffleSnapshot {
@@ -116,7 +157,17 @@ function createFlow(behindAt: Step | null, lostAt: Step | null = null) {
       id: ID,
       block: blockRef(number),
       packs: draft.packs,
-      raffle: { seller: SELLER, nft: NFT, tokenId: draft.tokenId, salesEnd: draft.salesEnd, reserveNonce: draft.reserveNonce, reserveCommit: draft.reserveCommit, title: draft.title, phase: 0, escrowed: state.escrowed }
+      raffle: {
+        seller: SELLER,
+        nft: NFT,
+        tokenId: draft.tokenId,
+        salesEnd: draft.salesEnd,
+        reserveNonce: draft.reserveNonce,
+        reserveCommit: draft.reserveCommit,
+        title: draft.title,
+        phase: 0,
+        escrowed: state.escrowed
+      }
     } as unknown as RaffleSnapshot;
   }
   function outcome(receipt: CanonicalReceipt): Exclude<Confirmation, { kind: "pending" }> {
@@ -131,7 +182,15 @@ function createFlow(behindAt: Step | null, lostAt: Step | null = null) {
     states.set(head, failed ? before : apply(step, before));
     if (failed) reverted.push(step);
     if (step === behindAt && !lag) lag = { stuckAt: head - 1n, until: Date.now() + LAG_MS };
-    const receipt: CanonicalReceipt = { hash: keccak256(toBytes(`aa-02 transaction ${nonce}`)), account: SELLER, chainId: 31337, ...tx, nonce: nonce++, blockNumber: head, status: failed ? "reverted" : "success" };
+    const receipt: CanonicalReceipt = {
+      hash: keccak256(toBytes(`aa-02 transaction ${nonce}`)),
+      account: SELLER,
+      chainId: 31337,
+      ...tx,
+      nonce: nonce++,
+      blockNumber: head,
+      status: failed ? "reverted" : "success"
+    };
     receipts.set(receipt.hash, receipt);
     return receipt;
   }
@@ -150,16 +209,34 @@ function createFlow(behindAt: Step | null, lostAt: Step | null = null) {
       const step = stepOf(action);
       const { number, state } = read();
       if (reverts(step, state)) throw new Error(`The ${step} simulation reverted at block ${number}.`);
-      return { action, account: SELLER, chainId: 31337, ...transactionFor(action), title: step, amountUsdc: 0n, recipient: RAFFLE, block: blockRef(number), walletRevision: 1 };
+      return {
+        action,
+        account: SELLER,
+        chainId: 31337,
+        ...transactionFor(action),
+        title: step,
+        amountUsdc: 0n,
+        recipient: RAFFLE,
+        block: blockRef(number),
+        walletRevision: 1
+      };
     },
     async submit({ prepared, assertIntent, beforeRequest }) {
       assertIntent?.();
       const step = stepOf(prepared.action);
       const tx = { to: prepared.to, data: prepared.data, value: prepared.value };
-      beforeRequest?.({ id: `aa-02 request ${walletRequests.length + 1}`, nonce, intentHash: transactionIntent(tx), startedBlock: head.toString() });
+      beforeRequest?.({
+        id: `aa-02 request ${walletRequests.length + 1}`,
+        nonce,
+        intentHash: transactionIntent(tx),
+        startedBlock: head.toString()
+      });
       walletRequests.push(step);
       const receipt = mine(step, tx);
-      if (step === lostAt && !answerLost) { answerLost = true; throw new Error(LOST); }
+      if (step === lostAt && !answerLost) {
+        answerLost = true;
+        throw new Error(LOST);
+      }
       return { hash: receipt.hash, account: SELLER, chainId: 31337, ...tx };
     },
     async confirm({ transaction, beforeJournalClear }) {
@@ -183,20 +260,54 @@ function createFlow(behindAt: Step | null, lostAt: Step | null = null) {
     },
     async readAccount({ block }) {
       const { number, state } = read(block);
-      return { account: SELLER, snapshot: snapshot(number, state), principal: 0n, fee: 0n, usdcBalance: 0n, usdcAllowance: 0n, nftOwner: state.escrowed ? RAFFLE : SELLER, nftApproved: state.approved };
+      return {
+        account: SELLER,
+        snapshot: snapshot(number, state),
+        principal: 0n,
+        fee: 0n,
+        usdcBalance: 0n,
+        usdcAllowance: 0n,
+        nftOwner: state.escrowed ? RAFFLE : SELLER,
+        nftApproved: state.approved
+      };
     }
   };
   const service = { manifest: { chainId: 31337, address: RAFFLE }, ...ports } as unknown as RaffleService;
   // The studio saves the record after every step and hands the saved record to the next Create.
-  let record: Extract<CreateRecord, { kind: "draft" }> = { kind: "draft", data: encodeDraft(draft), creationHash: null, id: null, pending: null };
-  const press = () => finishCreate({ service, wallet: sellerWallet(), draft, record, save: next => { record = next; }, assertIntent: () => undefined, onStep: () => undefined });
+  let record: Extract<CreateRecord, { kind: "draft" }> = {
+    kind: "draft",
+    data: encodeDraft(draft),
+    creationHash: null,
+    id: null,
+    pending: null
+  };
+  const press = () =>
+    finishCreate({
+      service,
+      wallet: sellerWallet(),
+      draft,
+      record,
+      save: next => {
+        record = next;
+      },
+      assertIntent: () => undefined,
+      onStep: () => undefined
+    });
   return { press, walletRequests, reverted, staleReads: () => staleReads };
 }
 
 /** One press of Create. Any wait Create schedules runs on the fake clock, half a second at a time, for up to two minutes. */
 async function press(flow: ReturnType<typeof createFlow>): Promise<string> {
   let settled = false;
-  const result = flow.press().then(() => "completed", (error: unknown) => error instanceof Error ? error.message : String(error)).finally(() => { settled = true; });
+  const result = flow
+    .press()
+    .then(
+      () => "completed",
+      (error: unknown) => (error instanceof Error ? error.message : String(error))
+    )
+    .finally(() => {
+      settled = true;
+    });
   for (let tick = 0; !settled && tick < 240; tick++) await vi.advanceTimersByTimeAsync(500);
   if (!settled) throw new Error("Create did not settle within two minutes on the fake clock.");
   return result;
@@ -215,7 +326,9 @@ async function createUntilDone(flow: ReturnType<typeof createFlow>): Promise<str
 }
 
 describe("AA-02 Create after a step confirms while the RPC node answering latest is behind it", () => {
-  afterEach(() => { vi.useRealTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("control: with a node that keeps up, one press asks the wallet for the draft, the approval and the escrow once each", async () => {
     vi.useFakeTimers();
@@ -270,12 +383,29 @@ describe("FU-2 the block the service names for a lost step's spent nonce", () =>
   it("is the block its nonce read was pinned at, so whatever used the nonce was mined by then", async () => {
     // The seller's nonce 7 is mined at least two blocks deep below head 104: nonce 8 is next at the head and at block 103.
     const client = {
-      async getBlockNumber() { return 104n; },
-      async getTransactionCount() { return 8; }
+      async getBlockNumber() {
+        return 104n;
+      },
+      async getTransactionCount() {
+        return 8;
+      }
     } as unknown as PublicClient;
-    const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, version: 3, address: RAFFLE, usdc: "0x4444444444444444444444444444444444444444", runtimeCodeHash: keccak256("0x6001"), deploymentBlock: 1n };
+    const manifest: DeploymentManifest = {
+      ...fixtureTrust,
+      chainId: 31337,
+      version: 3,
+      address: RAFFLE,
+      usdc: "0x4444444444444444444444444444444444444444",
+      runtimeCodeHash: keccak256("0x6001"),
+      deploymentBlock: 1n
+    };
     const service = createRaffleService(client, manifest, memoryPendingJournal());
-    const checkpoint = { id: "escrow request", intentHash: transactionIntent(transactionFor({ kind: "escrow", id: ID })), nonce: 7, startedBlock: "100" };
+    const checkpoint = {
+      id: "escrow request",
+      intentHash: transactionIntent(transactionFor({ kind: "escrow", id: ID })),
+      nonce: 7,
+      startedBlock: "100"
+    };
     expect(await service.settleCheckpoint({ wallet: sellerWallet(), checkpoint, hash: null })).toEqual({ kind: "spent", block: 103n });
   });
 });
@@ -283,9 +413,18 @@ describe("FU-2 the block the service names for a lost step's spent nonce", () =>
 const chainIntegration = process.env.RUN_CHAIN_INTEGRATION === "1" ? describe : describe.skip;
 chainIntegration("AA-02 with the real service on a local chain", () => {
   let c: LocalChain, checkpoint: unknown;
-  beforeAll(async () => { c = await localChain(); await c.write(c.nft, "mint", [c.seller, 1n]); }, 30_000);
-  beforeEach(async () => { checkpoint = await c.rpc("evm_snapshot"); c.service = createRaffleService(c.client, c.manifest); });
-  afterEach(async () => { vi.restoreAllMocks(); await c.rpc("evm_revert", [checkpoint]); });
+  beforeAll(async () => {
+    c = await localChain();
+    await c.write(c.nft, "mint", [c.seller, 1n]);
+  }, 30_000);
+  beforeEach(async () => {
+    checkpoint = await c.rpc("evm_snapshot");
+    c.service = createRaffleService(c.client, c.manifest);
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await c.rpc("evm_revert", [checkpoint]);
+  });
   afterAll(() => c?.close());
 
   /**
@@ -298,11 +437,20 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
     const wallet = c.wallet(c.seller);
     await wallet.session.connect();
     const chainDraft: DraftInput = { ...draft, nft: c.nft.address, tokenId: 1n, salesEnd: (await c.client.getBlock()).timestamp + 86_400n };
-    let record: Extract<CreateRecord, { kind: "draft" }> = { kind: "draft", data: encodeDraft(chainDraft), creationHash: null, id: null, pending: null };
+    let record: Extract<CreateRecord, { kind: "draft" }> = {
+      kind: "draft",
+      data: encodeDraft(chainDraft),
+      creationHash: null,
+      id: null,
+      pending: null
+    };
     const lag = { behind: null as bigint | null, staleReads: 0 };
     const getBlock = c.client.getBlock.bind(c.client);
     vi.spyOn(c.client, "getBlock").mockImplementation(async args => {
-      if (lag.behind !== null && args?.blockTag === "latest") { lag.staleReads++; return getBlock({ blockNumber: lag.behind }); }
+      if (lag.behind !== null && args?.blockTag === "latest") {
+        lag.staleReads++;
+        return getBlock({ blockNumber: lag.behind });
+      }
       return getBlock(args);
     });
     const prompts: string[] = [];
@@ -327,13 +475,29 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
       await c.mine();
       return tx;
     });
-    const press = () => finishCreate({ service: c.service, wallet: wallet.session, draft: chainDraft, record, save: next => { record = next; }, assertIntent: () => undefined, onStep: () => undefined })
-      .then(() => "completed", (error: unknown) => error instanceof Error ? error.message : String(error));
+    const press = () =>
+      finishCreate({
+        service: c.service,
+        wallet: wallet.session,
+        draft: chainDraft,
+        record,
+        save: next => {
+          record = next;
+        },
+        assertIntent: () => undefined,
+        onStep: () => undefined
+      }).then(
+        () => "completed",
+        (error: unknown) => (error instanceof Error ? error.message : String(error))
+      );
     return { lag, prompts, mined, press, wallet: wallet.session };
   }
   function walletCall(data: Hex) {
-    try { return decodeFunctionData({ abi: raffleAbi, data }).functionName; }
-    catch { return decodeFunctionData({ abi: erc721Abi, data }).functionName; }
+    try {
+      return decodeFunctionData({ abi: raffleAbi, data }).functionName;
+    } catch {
+      return decodeFunctionData({ abi: erc721Abi, data }).functionName;
+    }
   }
   const nftOwner = () => c.client.readContract({ address: c.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [1n] });
 
@@ -345,7 +509,11 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
     results.push(await flow.press());
 
     expect(flow.lag.staleReads).toBeGreaterThan(0);
-    expect(flow.prompts, `press results: ${JSON.stringify(results)}; mined: ${JSON.stringify(flow.mined)}`).toEqual(["createRaffle", "approve", "escrow"]);
+    expect(flow.prompts, `press results: ${JSON.stringify(results)}; mined: ${JSON.stringify(flow.mined)}`).toEqual([
+      "createRaffle",
+      "approve",
+      "escrow"
+    ]);
     expect(results.at(-1)).toBe("completed");
     expect(await nftOwner()).toBe(c.raffle.address);
   }, 90_000);
@@ -358,7 +526,11 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
     results.push(await flow.press());
 
     expect(flow.lag.staleReads).toBeGreaterThan(0);
-    expect(flow.prompts, `press results: ${JSON.stringify(results)}; mined: ${JSON.stringify(flow.mined)}`).toEqual(["createRaffle", "approve", "escrow"]);
+    expect(flow.prompts, `press results: ${JSON.stringify(results)}; mined: ${JSON.stringify(flow.mined)}`).toEqual([
+      "createRaffle",
+      "approve",
+      "escrow"
+    ]);
     expect(await nftOwner()).toBe(c.raffle.address);
     expect(results.at(-1)).toBe("completed");
   }, 90_000);
@@ -379,7 +551,11 @@ chainIntegration("AA-02 with the real service on a local chain", () => {
     results.push(await flow.press());
 
     expect(flow.lag.staleReads).toBeGreaterThan(0);
-    expect(flow.prompts, `press results: ${JSON.stringify(results)}; mined: ${JSON.stringify(flow.mined)}`).toEqual(["createRaffle", "approve", "escrow"]);
+    expect(flow.prompts, `press results: ${JSON.stringify(results)}; mined: ${JSON.stringify(flow.mined)}`).toEqual([
+      "createRaffle",
+      "approve",
+      "escrow"
+    ]);
     expect(await nftOwner()).toBe(c.raffle.address);
     expect(results.at(-1)).toBe("completed");
   }, 90_000);

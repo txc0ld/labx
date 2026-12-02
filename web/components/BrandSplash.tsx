@@ -11,10 +11,7 @@ const STARTUP_TIMEOUT_MS = 5_000;
 
 type SessionStatus = "fresh" | "handled" | "unavailable";
 type VideoSource = "/brand/labx-intro-wide.mp4" | "/brand/labx-intro-tall.mp4";
-type SplashState =
-  | { kind: "checking" }
-  | { kind: "hidden" }
-  | { kind: "showing"; source: VideoSource };
+type SplashState = { kind: "checking" } | { kind: "hidden" } | { kind: "showing"; source: VideoSource };
 
 let handledInThisPage = false;
 
@@ -61,10 +58,7 @@ function markSessionHandled() {
 function dataSaverEnabled() {
   if (!("connection" in navigator)) return false;
   const connection = navigator.connection;
-  return typeof connection === "object"
-    && connection !== null
-    && "saveData" in connection
-    && connection.saveData === true;
+  return typeof connection === "object" && connection !== null && "saveData" in connection && connection.saveData === true;
 }
 
 function focusPageContent() {
@@ -106,13 +100,15 @@ export function BrandSplash() {
     const status = sessionStatus();
     markSessionHandled();
 
-    if (!shouldShowBrandSplash({
-      hasHashTarget: window.location.hash.length > 1,
-      pathname: initialPathname.current,
-      reducedMotion,
-      saveData: dataSaverEnabled(),
-      sessionStatus: status
-    })) {
+    if (
+      !shouldShowBrandSplash({
+        hasHashTarget: window.location.hash.length > 1,
+        pathname: initialPathname.current,
+        reducedMotion,
+        saveData: dataSaverEnabled(),
+        sessionStatus: status
+      })
+    ) {
       setState({ kind: "hidden" });
       return;
     }
@@ -191,14 +187,15 @@ export function BrandSplash() {
       aria-label="LABx introduction"
       aria-describedby="brand-intro-description"
       className={styles.dialog}
-      onCancel={(event) => {
+      onCancel={event => {
         event.preventDefault();
         dismiss();
       }}
       ref={dialogRef}
     >
       <p className={styles.description} id="brand-intro-description">
-        LABx memberships include bonus entries into NFT raffles and discounts from partner brands. Winning is a chance, not a guarantee. Partner redemption is coming soon.
+        LABx memberships include bonus entries into NFT raffles and discounts from partner brands. Winning is a chance, not a guarantee.
+        Partner redemption is coming soon.
       </p>
       <div className={styles.stage}>
         <video
@@ -219,12 +216,7 @@ export function BrandSplash() {
           <button autoFocus className={`${styles.control} ${styles.skip}`} onClick={dismiss} type="button">
             Skip intro
           </button>
-          <button
-            aria-pressed={!muted}
-            className={styles.control}
-            onClick={toggleSound}
-            type="button"
-          >
+          <button aria-pressed={!muted} className={styles.control} onClick={toggleSound} type="button">
             {muted ? "Sound on" : "Mute"}
           </button>
         </div>

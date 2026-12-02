@@ -10,7 +10,7 @@ export function AccountNav() {
   return (
     <nav className="account-nav" aria-label="Account">
       <ul>
-        {ACCOUNT_LINKS.map((link) => (
+        {ACCOUNT_LINKS.map(link => (
           <li key={link.href}>
             <Link href={link.href} aria-current={isExactCurrentPath(path, link.href) ? "page" : undefined}>
               {link.label}

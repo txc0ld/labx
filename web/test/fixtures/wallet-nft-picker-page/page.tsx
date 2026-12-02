@@ -28,8 +28,12 @@ function fakeWallet(): WalletSessionPort {
     assertCurrent: async expected => {
       if (expected.account !== SELLER || expected.chainId !== 11155111 || expected.revision !== 1) throw new Error("stale-wallet");
     },
-    requestTransaction: async () => { throw new Error("unexpected transaction"); },
-    signMessage: async () => { throw new Error("unexpected signature"); }
+    requestTransaction: async () => {
+      throw new Error("unexpected transaction");
+    },
+    signMessage: async () => {
+      throw new Error("unexpected signature");
+    }
   };
 }
 
@@ -68,11 +72,24 @@ export default function VerifyPickerPage() {
   useEffect(() => {
     window.__verifyResolveNextOwner = (owner = SELLER) => pending.current.shift()?.(owner);
     window.__verifySetEscrowed = setEscrowed;
-    return () => { delete window.__verifyResolveNextOwner; delete window.__verifySetEscrowed; };
+    return () => {
+      delete window.__verifyResolveNextOwner;
+      delete window.__verifySetEscrowed;
+    };
   }, []);
-  const saveCommitment = async () => { throw new Error("unexpected save"); };
-  return <main className="section stack page-frame">
-    <section aria-label="New draft picker"><h1 className="page-title">Picker verification</h1><SellerDraftForm service={service} wallet={wallet} saveCommitment={saveCommitment} /></section>
-    <section aria-label="Existing draft picker"><h2>Existing draft</h2><SellerDraftForm service={service} wallet={wallet} saveCommitment={saveCommitment} existing={existingSnapshot(escrowed)} /></section>
-  </main>;
+  const saveCommitment = async () => {
+    throw new Error("unexpected save");
+  };
+  return (
+    <main className="section stack page-frame">
+      <section aria-label="New draft picker">
+        <h1 className="page-title">Picker verification</h1>
+        <SellerDraftForm service={service} wallet={wallet} saveCommitment={saveCommitment} />
+      </section>
+      <section aria-label="Existing draft picker">
+        <h2>Existing draft</h2>
+        <SellerDraftForm service={service} wallet={wallet} saveCommitment={saveCommitment} existing={existingSnapshot(escrowed)} />
+      </section>
+    </main>
+  );
 }

@@ -27,7 +27,9 @@ export function Shell({ children }: { children: ReactNode }) {
       <CursorTrail />
       <div className="noise-overlay noise-overlay-animated" aria-hidden="true" />
       <div className="noise-overlay noise-overlay-static" aria-hidden="true" />
-      <a className="skip" href="#content">Skip to content</a>
+      <a className="skip" href="#content">
+        Skip to content
+      </a>
       <div className="shell">
         <header className="site-header">
           <Link className="brand" href="/" aria-label="LABx home">
@@ -36,7 +38,17 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="header-actions">
             <NotificationsBell />
             <Link className="wallet-link" href="/profile" aria-label="Wallet" title="Wallet">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
                 <path d="M20 8V5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h14a1 1 0 0 0 1-1V8H6a2 2 0 0 1 0-4" />
                 <path d="M21 12h-4a2 2 0 0 0 0 4h4" />
                 <path d="M17 14h.01" />
@@ -46,12 +58,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="nav-cluster">
             <nav aria-label="Primary">
               <ul className="nav" style={{ listStyle: "none", padding: 0, margin: 0 }}>
-                {PRIMARY_LINKS.map((link) => (
+                {PRIMARY_LINKS.map(link => (
                   <li key={link.href}>
-                    <Link
-                      href={link.href}
-                      aria-current={isCurrentPath(path, link.href) ? "page" : undefined}
-                    >
+                    <Link href={link.href} aria-current={isCurrentPath(path, link.href) ? "page" : undefined}>
                       {link.label}
                     </Link>
                   </li>
@@ -60,7 +69,9 @@ export function Shell({ children }: { children: ReactNode }) {
             </nav>
           </div>
         </header>
-        <main id="content" tabIndex={-1} className="wrap">{children}</main>
+        <main id="content" tabIndex={-1} className="wrap">
+          {children}
+        </main>
         <Footer legalLinks={FOOTER_LINKS} />
       </div>
     </BenchProvider>

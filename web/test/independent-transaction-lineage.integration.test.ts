@@ -3,7 +3,12 @@ import { createPublicClient, custom, keccak256, toBytes, type Address, type Hex 
 import { raffleAbi } from "../lib/chain/abi";
 import { memoryPendingJournal, transactionIntent } from "../lib/chain/pending-journal";
 import { createRaffleService } from "../lib/chain/service";
-import { createTransactionOutcomes, transactionMeaning, type OutcomeStorage, type TransactionOutcome } from "../lib/chain/transaction-outcomes";
+import {
+  createTransactionOutcomes,
+  transactionMeaning,
+  type OutcomeStorage,
+  type TransactionOutcome
+} from "../lib/chain/transaction-outcomes";
 import { hash } from "../lib/chain/validation";
 import { PUBLISHED_TERMS_HASH } from "../lib/published-terms";
 import type { RaffleService } from "../lib/chain/ports";
@@ -15,23 +20,31 @@ const run = process.env.RUN_INDEPENDENT_TRANSACTION_LINEAGE === "1" ? describe :
 function memoryStorage() {
   const map = new Map<string, string>();
   const storage: OutcomeStorage = {
-    get length() { return map.size; },
+    get length() {
+      return map.size;
+    },
     key: index => [...map.keys()][index] ?? null,
     getItem: key => map.get(key) ?? null,
-    setItem: (key, value) => { map.set(key, value); },
-    removeItem: key => { map.delete(key); }
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: key => {
+      map.delete(key);
+    }
   };
   return { map, storage };
 }
 
 function blocking(outcome: TransactionOutcome) {
-  return outcome.kind === "overflow"
-    || outcome.kind === "submitting"
-    || outcome.kind === "checking"
-    || outcome.kind === "pending"
-    || outcome.kind === "recovery"
-    || outcome.kind === "unverified"
-    || outcome.kind === "error" && (outcome.submitted !== null || outcome.id === "storage-error");
+  return (
+    outcome.kind === "overflow" ||
+    outcome.kind === "submitting" ||
+    outcome.kind === "checking" ||
+    outcome.kind === "pending" ||
+    outcome.kind === "recovery" ||
+    outcome.kind === "unverified" ||
+    (outcome.kind === "error" && (outcome.submitted !== null || outcome.id === "storage-error"))
+  );
 }
 
 function includesHash(value: string, transactionHash: Hex) {
@@ -39,12 +52,14 @@ function includesHash(value: string, transactionHash: Hex) {
 }
 
 function outcomeHashForTest(outcome: TransactionOutcome) {
-  return "submitted" in outcome ? outcome.submitted?.hash ?? null : "hash" in outcome ? outcome.hash : null;
+  return "submitted" in outcome ? (outcome.submitted?.hash ?? null) : "hash" in outcome ? outcome.hash : null;
 }
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>(next => { resolve = next; });
+  const promise = new Promise<T>(next => {
+    resolve = next;
+  });
   return { promise, resolve };
 }
 
@@ -52,8 +67,12 @@ run("independent transaction replacement lineage on isolated Anvil", () => {
   let chain: LocalChain;
   let snapshot: unknown;
 
-  beforeAll(async () => { chain = await localChain(); }, 30_000);
-  beforeEach(async () => { snapshot = await chain.rpc("evm_snapshot"); });
+  beforeAll(async () => {
+    chain = await localChain();
+  }, 30_000);
+  beforeEach(async () => {
+    snapshot = await chain.rpc("evm_snapshot");
+  });
   afterEach(async () => {
     await chain.rpc("evm_setAutomine", [true]);
     await chain.rpc("evm_revert", [snapshot]);
@@ -61,15 +80,19 @@ run("independent transaction replacement lineage on isolated Anvil", () => {
   afterAll(() => chain?.close());
 
   async function send(from: Address, to: Address, data: Hex, nonce: number, gasPrice: Hex) {
-    return hash(await chain.rpc("eth_sendTransaction", [{
-      from,
-      to,
-      data,
-      nonce: `0x${nonce.toString(16)}`,
-      gasPrice,
-      gas: "0x989680",
-      value: "0x0"
-    }]));
+    return hash(
+      await chain.rpc("eth_sendTransaction", [
+        {
+          from,
+          to,
+          data,
+          nonce: `0x${nonce.toString(16)}`,
+          gasPrice,
+          gas: "0x989680",
+          value: "0x0"
+        }
+      ])
+    );
   }
 
   async function replacementFixture(storage: OutcomeStorage, hydrateReplacementTab = false) {
@@ -129,15 +152,11 @@ run("independent transaction replacement lineage on isolated Anvil", () => {
     expect(map.size).toBe(1);
     expect([...map.values()].some(value => includesHash(value, fixture.h2))).toBe(true);
     expect(fixture.tabA.getSnapshot(chain.buyer).filter(blocking)).toEqual([]);
-    expect(fixture.tabA.getSnapshot(chain.buyer)).toMatchObject([
-      { kind: "terminal", submitted: { hash: fixture.h2 } }
-    ]);
+    expect(fixture.tabA.getSnapshot(chain.buyer)).toMatchObject([{ kind: "terminal", submitted: { hash: fixture.h2 } }]);
     const reloaded = createTransactionOutcomes(fixture.service, () => storage);
     await reloaded.recover(chain.buyer);
     expect(reloaded.getSnapshot(chain.buyer).filter(blocking)).toEqual([]);
-    expect(reloaded.getSnapshot(chain.buyer)).toMatchObject([
-      { kind: "terminal", submitted: { hash: fixture.h2 } }
-    ]);
+    expect(reloaded.getSnapshot(chain.buyer)).toMatchObject([{ kind: "terminal", submitted: { hash: fixture.h2 } }]);
   }, 15_000);
 
   it("rewrites stored H1 lineage when a tab hydrated before another tab submitted it", async () => {
@@ -152,9 +171,7 @@ run("independent transaction replacement lineage on isolated Anvil", () => {
     const reloaded = createTransactionOutcomes(fixture.service, () => storage);
     await reloaded.recover(chain.buyer);
     expect(reloaded.getSnapshot(chain.buyer).filter(blocking)).toEqual([]);
-    expect(reloaded.getSnapshot(chain.buyer)).toMatchObject([
-      { kind: "terminal", submitted: { hash: fixture.h2 } }
-    ]);
+    expect(reloaded.getSnapshot(chain.buyer)).toMatchObject([{ kind: "terminal", submitted: { hash: fixture.h2 } }]);
   }, 15_000);
 
   it("does not let a late guarded H1 resume recreate state after H2 was reconciled and acknowledged", async () => {
@@ -176,10 +193,13 @@ run("independent transaction replacement lineage on isolated Anvil", () => {
       }
     } as typeof chain.client;
     const delayedService = createRaffleService(delayedClient, chain.manifest, fixture.journal);
-    const delayed = createTransactionOutcomes({
-      ...delayedService,
-      confirm: input => delayedService.confirm({ ...input, timeoutMs: 1_000 })
-    }, () => storage);
+    const delayed = createTransactionOutcomes(
+      {
+        ...delayedService,
+        confirm: input => delayedService.confirm({ ...input, timeoutMs: 1_000 })
+      },
+      () => storage
+    );
 
     const stale = delayed.resume(fixture.h1, fixture.wallet);
     try {
@@ -208,51 +228,63 @@ run("independent transaction replacement lineage on isolated Anvil", () => {
     const entered = deferred();
     const release = deferred();
     let h1Inspections = 0;
-    const cold = createTransactionOutcomes({
-      ...fixture.service,
-      async inspectOutcome(input: Parameters<RaffleService["inspectOutcome"]>[0]) {
-        if (input.hash.toLowerCase() === fixture.h1.toLowerCase()) {
-          h1Inspections += 1;
-          if (h1Inspections === 1) return {
-            kind: "pending" as const,
-            hash: fixture.h1,
-            reason: "unmined" as const,
-            transaction: {
-              hash: fixture.h1,
-              account: fixture.h1Transaction.from,
-              chainId: chain.manifest.chainId,
-              to: fixture.h1Transaction.to,
-              data: fixture.h1Transaction.input,
-              value: fixture.h1Transaction.value,
-              nonce: fixture.h1Transaction.nonce
+    const cold = createTransactionOutcomes(
+      {
+        ...fixture.service,
+        async inspectOutcome(input: Parameters<RaffleService["inspectOutcome"]>[0]) {
+          if (input.hash.toLowerCase() === fixture.h1.toLowerCase()) {
+            h1Inspections += 1;
+            if (h1Inspections === 1)
+              return {
+                kind: "pending" as const,
+                hash: fixture.h1,
+                reason: "unmined" as const,
+                transaction: {
+                  hash: fixture.h1,
+                  account: fixture.h1Transaction.from,
+                  chainId: chain.manifest.chainId,
+                  to: fixture.h1Transaction.to,
+                  data: fixture.h1Transaction.input,
+                  value: fixture.h1Transaction.value,
+                  nonce: fixture.h1Transaction.nonce
+                }
+              };
+            if (h1Inspections === 2) {
+              entered.resolve();
+              await release.promise;
             }
-          };
-          if (h1Inspections === 2) {
-            entered.resolve();
-            await release.promise;
           }
+          return fixture.service.inspectOutcome(input);
         }
-        return fixture.service.inspectOutcome(input);
-      }
-    }, () => storage);
+      },
+      () => storage
+    );
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-    const listeners = new Map<string, Set<(event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void>>();
+    const listeners = new Map<
+      string,
+      Set<(event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void>
+    >();
     const fakeWindow = {
       localStorage: storage,
-      addEventListener(type: string, listener: (event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void) {
+      addEventListener(
+        type: string,
+        listener: (event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void
+      ) {
         const current = listeners.get(type) ?? new Set();
-        current.add(listener); listeners.set(type, current);
+        current.add(listener);
+        listeners.set(type, current);
       },
-      removeEventListener(type: string, listener: (event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void) {
+      removeEventListener(
+        type: string,
+        listener: (event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void
+      ) {
         listeners.get(type)?.delete(listener);
       }
     };
     Object.defineProperty(globalThis, "window", { configurable: true, value: fakeWindow });
     const stop = cold.observe(chain.buyer);
     try {
-      await expect.poll(() => cold.getSnapshot(chain.buyer), { timeout: 5_000 }).toMatchObject([
-        { kind: "unverified", hash: fixture.h1 }
-      ]);
+      await expect.poll(() => cold.getSnapshot(chain.buyer), { timeout: 5_000 }).toMatchObject([{ kind: "unverified", hash: fixture.h1 }]);
       const h1Entry = [...map.entries()].find(([, value]) => includesHash(value, fixture.h1));
       if (!h1Entry) throw new Error("H1 was not available for the second cold inspection.");
       for (const listener of listeners.get("storage") ?? []) listener({ key: h1Entry[0], newValue: h1Entry[1], storageArea: storage });
@@ -267,9 +299,9 @@ run("independent transaction replacement lineage on isolated Anvil", () => {
       for (const listener of listeners.get("storage") ?? []) listener({ key: entry[0], newValue: null, storageArea: storage });
 
       release.resolve();
-      await expect.poll(() => cold.getSnapshot(chain.buyer), { timeout: 10_000 }).toMatchObject([
-        { kind: "terminal", submitted: { hash: fixture.h2 } }
-      ]);
+      await expect
+        .poll(() => cold.getSnapshot(chain.buyer), { timeout: 10_000 })
+        .toMatchObject([{ kind: "terminal", submitted: { hash: fixture.h2 } }]);
       await cold.synchronize(chain.buyer);
       expect(cold.getSnapshot(chain.buyer).some(item => outcomeHashForTest(item)?.toLowerCase() === fixture.h1.toLowerCase())).toBe(false);
       expect(cold.getSnapshot(chain.buyer).filter(blocking)).toEqual([]);
@@ -289,26 +321,39 @@ run("independent transaction replacement lineage on isolated Anvil", () => {
     const entered = deferred();
     const release = deferred();
     let delayedH1 = true;
-    const cold = createTransactionOutcomes({
-      ...fixture.service,
-      async inspectOutcome(input: Parameters<RaffleService["inspectOutcome"]>[0]) {
-        if (delayedH1 && input.hash.toLowerCase() === fixture.h1.toLowerCase()) {
-          delayedH1 = false;
-          entered.resolve();
-          await release.promise;
+    const cold = createTransactionOutcomes(
+      {
+        ...fixture.service,
+        async inspectOutcome(input: Parameters<RaffleService["inspectOutcome"]>[0]) {
+          if (delayedH1 && input.hash.toLowerCase() === fixture.h1.toLowerCase()) {
+            delayedH1 = false;
+            entered.resolve();
+            await release.promise;
+          }
+          return fixture.service.inspectOutcome(input);
         }
-        return fixture.service.inspectOutcome(input);
-      }
-    }, () => storage);
+      },
+      () => storage
+    );
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-    const listeners = new Map<string, Set<(event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void>>();
+    const listeners = new Map<
+      string,
+      Set<(event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void>
+    >();
     const fakeWindow = {
       localStorage: storage,
-      addEventListener(type: string, listener: (event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void) {
+      addEventListener(
+        type: string,
+        listener: (event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void
+      ) {
         const current = listeners.get(type) ?? new Set();
-        current.add(listener); listeners.set(type, current);
+        current.add(listener);
+        listeners.set(type, current);
       },
-      removeEventListener(type: string, listener: (event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void) {
+      removeEventListener(
+        type: string,
+        listener: (event: { key?: string | null; newValue?: string | null; storageArea?: OutcomeStorage }) => void
+      ) {
         listeners.get(type)?.delete(listener);
       }
     };
@@ -327,7 +372,10 @@ run("independent transaction replacement lineage on isolated Anvil", () => {
 
       release.resolve();
       await cold.synchronize(chain.buyer);
-      await expect.poll(() => cold.getSnapshot(chain.buyer).find(item => outcomeHashForTest(item)?.toLowerCase() === fixture.h2.toLowerCase()), { timeout: 10_000 })
+      await expect
+        .poll(() => cold.getSnapshot(chain.buyer).find(item => outcomeHashForTest(item)?.toLowerCase() === fixture.h2.toLowerCase()), {
+          timeout: 10_000
+        })
         .toMatchObject({ kind: "terminal", submitted: { hash: fixture.h2 } });
       expect(cold.getSnapshot(chain.buyer).some(item => outcomeHashForTest(item)?.toLowerCase() === fixture.h1.toLowerCase())).toBe(false);
       expect(cold.getSnapshot(chain.buyer).filter(blocking)).toEqual([]);
@@ -382,23 +430,31 @@ run("independent transaction replacement lineage on isolated Anvil", () => {
     const block = await chain.client.getBlock();
     const reserve = keccak256(toBytes("independent-slow-receipt"));
     await chain.write(chain.nft, "mint", [chain.seller, 7001n]);
-    await chain.write(chain.raffle, "createRaffle", [
-      chain.nft.address,
-      7001n,
-      block.timestamp + 3600n,
-      reserve,
-      reserve,
-      "Independent slow receipt",
-      [{ name: "Entry", priceUsdc: 1_000_000n, bonusEntries: 1, maxSupply: 10 }]
-    ], chain.seller);
-    const id = await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" }) - 1n;
+    await chain.write(
+      chain.raffle,
+      "createRaffle",
+      [
+        chain.nft.address,
+        7001n,
+        block.timestamp + 3600n,
+        reserve,
+        reserve,
+        "Independent slow receipt",
+        [{ name: "Entry", priceUsdc: 1_000_000n, bonusEntries: 1, maxSupply: 10 }]
+      ],
+      chain.seller
+    );
+    const id = (await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" })) - 1n;
     await chain.write(chain.nft, "approve", [chain.raffle.address, 7001n], chain.seller);
     await chain.write(chain.raffle, "escrow", [id], chain.seller);
     await chain.admit(id);
     const policy = await service.openingPolicy();
     const seller = chain.wallet(chain.seller).session;
     await seller.connect();
-    const listing = await service.submit({ prepared: await service.prepare({ action: { kind: "open", id, expectedPolicyHash: policy.hash }, wallet: seller }), wallet: seller });
+    const listing = await service.submit({
+      prepared: await service.prepare({ action: { kind: "open", id, expectedPolicyHash: policy.hash }, wallet: seller }),
+      wallet: seller
+    });
     await chain.client.waitForTransactionReceipt({ hash: listing.hash });
     await chain.mine();
     await expect(service.confirm({ transaction: listing, timeoutMs: 2_000 })).resolves.toMatchObject({ kind: "confirmed" });
@@ -434,18 +490,21 @@ run("independent transaction replacement lineage on isolated Anvil", () => {
     const client = createPublicClient({
       cacheTime: 0,
       pollingInterval: 20,
-      transport: custom({
-        async request({ method, params }) {
-          if (method === "eth_getTransactionReceipt") {
-            await new Promise(resolve => setTimeout(resolve, delayMs));
-            if (fail) {
-              fail = false;
-              throw new Error("Independent transient receipt RPC failure.");
+      transport: custom(
+        {
+          async request({ method, params }) {
+            if (method === "eth_getTransactionReceipt") {
+              await new Promise(resolve => setTimeout(resolve, delayMs));
+              if (fail) {
+                fail = false;
+                throw new Error("Independent transient receipt RPC failure.");
+              }
             }
+            return chain.rpc(method, Array.isArray(params) ? params : []);
           }
-          return chain.rpc(method, Array.isArray(params) ? params : []);
-        }
-      }, { retryCount: 0 })
+        },
+        { retryCount: 0 }
+      )
     });
     return createRaffleService(client, chain.manifest, journal);
   }

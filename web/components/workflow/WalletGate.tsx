@@ -41,7 +41,10 @@ export function WalletGate({ wallet, goal, children }: { wallet: WalletSessionPo
 
   return (
     <div className="stack">
-      <p className="wallet-identity"><span>Connected</span><strong>{shortAddress(snapshot.account)}</strong></p>
+      <p className="wallet-identity">
+        <span>Connected</span>
+        <strong>{shortAddress(snapshot.account)}</strong>
+      </p>
       {children}
     </div>
   );

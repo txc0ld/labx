@@ -11,7 +11,12 @@ export async function POST(request: Request) {
   } catch (error) {
     return fail(error, 401);
   }
-  if (typeof body.address !== "string" || !isAddress(body.address) || typeof body.signature !== "string" || !isHex(body.signature, { strict: true })) {
+  if (
+    typeof body.address !== "string" ||
+    !isAddress(body.address) ||
+    typeof body.signature !== "string" ||
+    !isHex(body.signature, { strict: true })
+  ) {
     return fail(new Error("Wallet and signature are required."));
   }
   try {

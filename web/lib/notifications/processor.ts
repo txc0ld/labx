@@ -4,7 +4,18 @@ import type { BlockRef } from "../chain/types";
 import type { Store } from "../points";
 import type { MailSender } from "../receipt-delivery";
 import { deliverNotification, NotificationSendCapacityError } from "./delivery";
-import { adaptNotificationWorkflow, createNotificationReadBudget, NotificationRangeTooDenseError, NotificationReadBudgetError, NotificationRpcTimeoutError, parseNotificationEvent, readFinalizedEvents, type NotificationEvent, type NotificationWorkflow, type VerifiedEventPage } from "./events";
+import {
+  adaptNotificationWorkflow,
+  createNotificationReadBudget,
+  NotificationRangeTooDenseError,
+  NotificationReadBudgetError,
+  NotificationRpcTimeoutError,
+  parseNotificationEvent,
+  readFinalizedEvents,
+  type NotificationEvent,
+  type NotificationWorkflow,
+  type VerifiedEventPage
+} from "./events";
 
 const PAGE_BLOCKS = 250n;
 const MAX_INGESTION_PAGES = 2;
@@ -65,7 +76,13 @@ export type NotificationRunReport = {
   reconciliationRequired: number;
   ingestionNextBlock: string;
   retryNextBlock: string;
-  ingestion: { status: "idle" | "advanced" | "blocked"; fromBlock?: string; toBlock?: string; reason?: IngestionFailureReason; incident?: string };
+  ingestion: {
+    status: "idle" | "advanced" | "blocked";
+    fromBlock?: string;
+    toBlock?: string;
+    reason?: IngestionFailureReason;
+    incident?: string;
+  };
   lastIncident?: { id: string; kind: "ingestion" | "delivery" | "reconciliation"; reason: string };
 };
 
@@ -146,7 +163,9 @@ export async function processNotifications(args: {
       activation = { ...activation, blockHash: boundary.hash };
       await requestStore.set(activationKey, JSON.stringify(activation));
     }
-    await requestStore.setIfAbsent({ [verifiedBoundaryKey]: JSON.stringify({ version: 1, blockNumber: activation.blockNumber, blockHash: activation.blockHash }) });
+    await requestStore.setIfAbsent({
+      [verifiedBoundaryKey]: JSON.stringify({ version: 1, blockNumber: activation.blockNumber, blockHash: activation.blockHash })
+    });
   } else {
     parseVerifiedBoundary(verifiedBoundary, activation);
   }
@@ -191,7 +210,13 @@ export async function processNotifications(args: {
   let finalizedBlock = activation.blockNumber;
   let progressVerified = false;
   try {
-    ingestionStart = await verifiedProgressHint(ingestionStore, await ingestionStore.get(ingestionHintKey), firstEventBlock, prefix, "ingestion");
+    ingestionStart = await verifiedProgressHint(
+      ingestionStore,
+      await ingestionStore.get(ingestionHintKey),
+      firstEventBlock,
+      prefix,
+      "ingestion"
+    );
     progressVerified = true;
     const finalized = await withinDeadline(() => args.source.finalized(), SOURCE_CALL_MS, ingestionDeadline);
     finalizedBlock = finalized.number.toString();
@@ -206,7 +231,10 @@ export async function processNotifications(args: {
       ingestedPages += 1;
       ingestedEvents += page.events.length;
       ingestion = { status: "advanced", fromBlock: page.startBlock, toBlock: page.actualEnd };
-      await ingestionStore.set(`${prefix}:ingestion-status`, JSON.stringify({ version: 1, state: "advanced", nextBlock: page.nextBlock, recordedAt: now }));
+      await ingestionStore.set(
+        `${prefix}:ingestion-status`,
+        JSON.stringify({ version: 1, state: "advanced", nextBlock: page.nextBlock, recordedAt: now })
+      );
       if (BigInt(page.actualEnd) < requestedEnd) break;
     }
   } catch (error) {
@@ -232,16 +260,28 @@ export async function processNotifications(args: {
   const freshStarts = ingestedStarts.filter(start => !retryStarts.includes(start));
   delivery.deadline = minimumDeadline(Date.now() + delivery.remainingRuntime, workDeadline);
   try {
-    await processDeliveryPages({ ...args, store: deadlineStore(requestStore, delivery.deadline) }, prefix, freshStarts, delivery, now, deliveryClock);
+    await processDeliveryPages(
+      { ...args, store: deadlineStore(requestStore, delivery.deadline) },
+      prefix,
+      freshStarts,
+      delivery,
+      now,
+      deliveryClock
+    );
   } catch (error) {
     if (!(error instanceof NotificationRuntimeDeadlineError)) throw error;
     delivery.processingFailures += 1;
   }
 
   return {
-    status: ingestion.status === "blocked" || delivery.processingFailures > 0
-      ? "degraded"
-      : delivery.reconciliationRequired ? "reconciliation-required" : ingestedPages || delivery.checkedEvents ? "ok" : "idle",
+    status:
+      ingestion.status === "blocked" || delivery.processingFailures > 0
+        ? "degraded"
+        : delivery.reconciliationRequired
+          ? "reconciliation-required"
+          : ingestedPages || delivery.checkedEvents
+            ? "ok"
+            : "idle",
     activationBlock: activation.blockNumber,
     finalizedBlock,
     ingestedPages,
@@ -305,7 +345,7 @@ async function loadOrCreatePage(
     };
     let candidate: StoredPage;
     if (actualEnd === start) {
-      const canonical = verified.singleBlock ?? await withinDeadline(() => source.block(start), SOURCE_CALL_MS, deadline);
+      const canonical = verified.singleBlock ?? (await withinDeadline(() => source.block(start), SOURCE_CALL_MS, deadline));
       if (canonical.number !== start || canonical.gasLimit === undefined || canonical.gasLimit <= 0n) {
         throw new Error("Notification single-block page lacks its canonical gas bound.");
       }
@@ -367,10 +407,10 @@ async function processDeliveryPages(
     let index = parseResume(await phaseStore.get(resumeKey), page.events.length);
     let scanned = 0;
     while (
-      scanned < page.events.length
-      && state.checkedEvents < MAX_EVENT_CHECKS
-      && canStartDeliveryWork(state)
-      && state.sends < MAX_SENDS
+      scanned < page.events.length &&
+      state.checkedEvents < MAX_EVENT_CHECKS &&
+      canStartDeliveryWork(state) &&
+      state.sends < MAX_SENDS
     ) {
       const event = page.events[index]!;
       try {
@@ -411,7 +451,14 @@ async function processDeliveryPages(
           break;
         }
         const incident = `${pageKey(prefix, pageStart)}:event-incident:${index}`;
-        const marker = JSON.stringify({ version: 1, kind: "delivery", reason: "processing-failed", blockNumber: event.blockNumber, logIndex: event.logIndex, recordedAt: now });
+        const marker = JSON.stringify({
+          version: 1,
+          kind: "delivery",
+          reason: "processing-failed",
+          blockNumber: event.blockNumber,
+          logIndex: event.logIndex,
+          recordedAt: now
+        });
         const summary = { id: incident, kind: "delivery" as const, reason: "processing-failed" };
         state.processingFailures += 1;
         state.pending += 1;
@@ -468,7 +515,7 @@ async function retryPageStarts(store: Store, prefix: string, start: bigint): Pro
   const scanKey = `${prefix}:retry-scan-hint`;
   // A hint that names no stored page past the window, such as one left from before the cursor moved, starts the search over.
   const hinted = parseOptionalHint(await store.get(scanKey));
-  if (hinted !== null && hinted > windowEnd && await store.get(pageKey(prefix, hinted)) !== null) current = hinted;
+  if (hinted !== null && hinted > windowEnd && (await store.get(pageKey(prefix, hinted))) !== null) current = hinted;
   const scanStart = current;
   let wrapped = scanStart === windowEnd;
   let later = 0;
@@ -483,7 +530,11 @@ async function retryPageStarts(store: Store, prefix: string, start: bigint): Pro
       continue;
     }
     const page = parsePage(raw, deployment, current);
-    if (page.events.length > 0 && await verifiedTerminalPrefix(store, prefix, current, page.events.length, await store.get(`${key}:terminal-prefix`)) < page.events.length) {
+    if (
+      page.events.length > 0 &&
+      (await verifiedTerminalPrefix(store, prefix, current, page.events.length, await store.get(`${key}:terminal-prefix`))) <
+        page.events.length
+    ) {
       starts.push(current);
       later += 1;
     }
@@ -505,16 +556,10 @@ function terminalMarkerKey(prefix: string, start: bigint, index: number): string
 async function markEventTerminal(store: Store, prefix: string, start: bigint, index: number): Promise<void> {
   const key = terminalMarkerKey(prefix, start, index);
   await store.setIfAbsent({ [key]: "terminal" });
-  if (await store.get(key) !== "terminal") throw new Error("Notification terminal marker was not persisted.");
+  if ((await store.get(key)) !== "terminal") throw new Error("Notification terminal marker was not persisted.");
 }
 
-async function advanceTerminalPrefix(
-  store: Store,
-  prefix: string,
-  start: bigint,
-  length: number,
-  deadline: number
-): Promise<number> {
+async function advanceTerminalPrefix(store: Store, prefix: string, start: bigint, length: number, deadline: number): Promise<number> {
   if (Date.now() >= deadline) return 0;
   const hintKey = `${pageKey(prefix, start)}:terminal-prefix`;
   let prefixLength = await verifiedTerminalPrefix(store, prefix, start, length, await store.get(hintKey));
@@ -522,13 +567,13 @@ async function advanceTerminalPrefix(
   const checkpoint = async () => {
     const proofKey = `${pageKey(prefix, start)}:terminal-proof:${prefixLength}`;
     await store.setIfAbsent({ [proofKey]: "proved" });
-    if (await store.get(proofKey) !== "proved") throw new Error("Notification terminal progress proof was not persisted.");
+    if ((await store.get(proofKey)) !== "proved") throw new Error("Notification terminal progress proof was not persisted.");
     await store.set(hintKey, prefixLength.toString());
     durablePrefix = prefixLength;
   };
   let checked = 0;
   while (prefixLength < length && checked < MAX_EVENT_CHECKS && Date.now() < deadline) {
-    if (await store.get(terminalMarkerKey(prefix, start, prefixLength)) !== "terminal") break;
+    if ((await store.get(terminalMarkerKey(prefix, start, prefixLength))) !== "terminal") break;
     prefixLength += 1;
     checked += 1;
     if (checked % TERMINAL_CHECKPOINT_EVENTS === 0) await checkpoint();
@@ -537,18 +582,12 @@ async function advanceTerminalPrefix(
   return durablePrefix;
 }
 
-async function verifiedTerminalPrefix(
-  store: Store,
-  prefix: string,
-  start: bigint,
-  length: number,
-  raw: string | null
-): Promise<number> {
+async function verifiedTerminalPrefix(store: Store, prefix: string, start: bigint, length: number, raw: string | null): Promise<number> {
   if (raw === null || !/^(0|[1-9]\d*)$/.test(raw)) return 0;
   const value = Number(raw);
   if (!Number.isSafeInteger(value) || value < 0 || value > length) return 0;
   if (value === 0) return 0;
-  return await store.get(`${pageKey(prefix, start)}:terminal-proof:${value}`) === "proved" ? value : 0;
+  return (await store.get(`${pageKey(prefix, start)}:terminal-proof:${value}`)) === "proved" ? value : 0;
 }
 
 function parseActivation(raw: string, deployment: string): StoredActivation {
@@ -572,11 +611,17 @@ function parsePage(raw: string, deployment: string, expectedStart: bigint): Stor
   const nextBlock = Reflect.get(value, "nextBlock");
   const rawEvents = Reflect.get(value, "events");
   if (
-    (version !== 1 && version !== 2) || storedDeployment !== deployment || !isBlockString(startBlock) || BigInt(startBlock) !== expectedStart
-    || !isBlockString(actualEnd) || BigInt(actualEnd) < expectedStart
-    || !isBlockString(nextBlock) || BigInt(nextBlock) !== BigInt(actualEnd) + 1n
-    || !Array.isArray(rawEvents)
-  ) throw new Error("Notification event page is invalid.");
+    (version !== 1 && version !== 2) ||
+    storedDeployment !== deployment ||
+    !isBlockString(startBlock) ||
+    BigInt(startBlock) !== expectedStart ||
+    !isBlockString(actualEnd) ||
+    BigInt(actualEnd) < expectedStart ||
+    !isBlockString(nextBlock) ||
+    BigInt(nextBlock) !== BigInt(actualEnd) + 1n ||
+    !Array.isArray(rawEvents)
+  )
+    throw new Error("Notification event page is invalid.");
   const kind = Reflect.get(value, "kind");
   if (version === 1 && rawEvents.length > 100) throw new Error("Notification event page is invalid.");
   if (version === 2 && kind !== "range" && kind !== "single-block") throw new Error("Notification event page is invalid.");
@@ -597,11 +642,16 @@ function parsePage(raw: string, deployment: string, expectedStart: bigint): Stor
   const blockHash = Reflect.get(value, "blockHash");
   const gasLimit = Reflect.get(value, "gasLimit");
   if (
-    !isBlockString(blockNumber) || BigInt(blockNumber) !== expectedStart || BigInt(actualEnd) !== expectedStart
-    || !isHash(blockHash) || !isBlockString(gasLimit) || BigInt(gasLimit) <= 0n
-    || BigInt(events.length) > 5n * BigInt(gasLimit) / (4n * MIN_NOTIFICATION_LOG_GAS)
-    || events.some(event => BigInt(event.blockNumber) !== expectedStart || event.blockHash.toLowerCase() !== blockHash.toLowerCase())
-  ) throw new Error("Notification event page is invalid.");
+    !isBlockString(blockNumber) ||
+    BigInt(blockNumber) !== expectedStart ||
+    BigInt(actualEnd) !== expectedStart ||
+    !isHash(blockHash) ||
+    !isBlockString(gasLimit) ||
+    BigInt(gasLimit) <= 0n ||
+    BigInt(events.length) > (5n * BigInt(gasLimit)) / (4n * MIN_NOTIFICATION_LOG_GAS) ||
+    events.some(event => BigInt(event.blockNumber) !== expectedStart || event.blockHash.toLowerCase() !== blockHash.toLowerCase())
+  )
+    throw new Error("Notification event page is invalid.");
   return { version, kind, deployment: storedDeployment, startBlock, actualEnd, nextBlock, events, blockNumber, blockHash, gasLimit };
 }
 
@@ -615,7 +665,11 @@ function compareEvents(left: NotificationEvent, right: NotificationEvent): numbe
 
 function parseObject(raw: string, message: string): object {
   let value: unknown;
-  try { value = JSON.parse(raw); } catch { throw new Error(message); }
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error(message);
+  }
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(message);
   return value;
 }
@@ -658,10 +712,11 @@ function parseResume(raw: string | null, length: number): number {
 function parseVerifiedBoundary(raw: string, activation: StoredActivation): void {
   const value = parseObject(raw, "Notification activation verification record is invalid.");
   if (
-    Reflect.get(value, "version") !== 1
-    || Reflect.get(value, "blockNumber") !== activation.blockNumber
-    || Reflect.get(value, "blockHash") !== activation.blockHash
-  ) throw new Error("Notification activation verification record is invalid.");
+    Reflect.get(value, "version") !== 1 ||
+    Reflect.get(value, "blockNumber") !== activation.blockNumber ||
+    Reflect.get(value, "blockHash") !== activation.blockHash
+  )
+    throw new Error("Notification activation verification record is invalid.");
 }
 
 function isBlockString(value: unknown): value is string {
@@ -672,18 +727,35 @@ function isHash(value: unknown): value is Hex {
   return typeof value === "string" && /^0x[0-9a-fA-F]{64}$/.test(value);
 }
 
-function checkedBlock(block: { number: bigint | null; hash: Hex | null; timestamp: bigint; gasLimit?: bigint }): BlockRef & { gasLimit?: bigint } {
+function checkedBlock(block: {
+  number: bigint | null;
+  hash: Hex | null;
+  timestamp: bigint;
+  gasLimit?: bigint;
+}): BlockRef & { gasLimit?: bigint } {
   if (block.number === null || block.hash === null || block.timestamp < 0n) throw new Error("Notification block metadata is incomplete.");
   const gasLimit = Reflect.get(block, "gasLimit");
-  if (gasLimit !== undefined && (typeof gasLimit !== "bigint" || gasLimit <= 0n)) throw new Error("Notification block gas limit is invalid.");
+  if (gasLimit !== undefined && (typeof gasLimit !== "bigint" || gasLimit <= 0n))
+    throw new Error("Notification block gas limit is invalid.");
   return { number: block.number, hash: block.hash, timestamp: block.timestamp, ...(typeof gasLimit === "bigint" ? { gasLimit } : {}) };
 }
 
 function baseReport(activationBlock: string, finalizedBlock: string, next: bigint): NotificationRunReport {
   return {
-    status: "idle", activationBlock, finalizedBlock, ingestedPages: 0, ingestedEvents: 0,
-    checkedEvents: 0, sends: 0, accepted: 0, pending: 0, processingFailures: 0, reconciliationRequired: 0,
-    ingestionNextBlock: next.toString(), retryNextBlock: next.toString(), ingestion: { status: "idle" }
+    status: "idle",
+    activationBlock,
+    finalizedBlock,
+    ingestedPages: 0,
+    ingestedEvents: 0,
+    checkedEvents: 0,
+    sends: 0,
+    accepted: 0,
+    pending: 0,
+    processingFailures: 0,
+    reconciliationRequired: 0,
+    ingestionNextBlock: next.toString(),
+    retryNextBlock: next.toString(),
+    ingestion: { status: "idle" }
   };
 }
 
@@ -710,9 +782,12 @@ async function readLatestIncident(store: Store, prefix: string): Promise<Notific
   const kind = Reflect.get(value, "kind");
   const reason = Reflect.get(value, "reason");
   if (
-    Reflect.get(value, "version") !== 1 || typeof id !== "string" || typeof reason !== "string"
-    || (kind !== "ingestion" && kind !== "delivery" && kind !== "reconciliation")
-  ) throw new Error("Notification incident record is invalid.");
+    Reflect.get(value, "version") !== 1 ||
+    typeof id !== "string" ||
+    typeof reason !== "string" ||
+    (kind !== "ingestion" && kind !== "delivery" && kind !== "reconciliation")
+  )
+    throw new Error("Notification incident record is invalid.");
   return { id, kind, reason };
 }
 
@@ -759,7 +834,9 @@ async function withinRuntime<T>(
   try {
     const result = await Promise.race([
       operation(),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(expired()), available); })
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(expired()), available);
+      })
     ]);
     if (Date.now() - started > available || Date.now() > deadline) throw expired();
     return result;

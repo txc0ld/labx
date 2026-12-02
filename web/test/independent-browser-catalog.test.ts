@@ -92,15 +92,18 @@ run("independent rendered catalog states on isolated Anvil", () => {
     const available = await createOpen(603n, "Available raffle", later, 3);
     for (let packId = 0; packId < 5; packId += 1) {
       await act({ kind: "approveUsdc", id: exhausted, packId, quantity: 1 }, buyer);
-      await act({
-        kind: "buyMembership",
-        id: exhausted,
-        packId,
-        quantity: 1,
-        acceptedTerms: PUBLISHED_TERMS_HASH,
-        agreements: { terms: true, rules: true, age: true },
-        payment: { kind: "usdc" }
-      }, buyer);
+      await act(
+        {
+          kind: "buyMembership",
+          id: exhausted,
+          packId,
+          quantity: 1,
+          acceptedTerms: PUBLISHED_TERMS_HASH,
+          agreements: { terms: true, rules: true, age: true },
+          payment: { kind: "usdc" }
+        },
+        buyer
+      );
     }
     await chain.warp(initial.timestamp + 300n);
 

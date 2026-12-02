@@ -23,11 +23,17 @@ export function createNotificationsHandler(dependencies: {
       if (cursor !== undefined) parsePublicCursor(cursor);
       if (limitRaw !== null && !/^[1-9]\d?$/.test(limitRaw)) throw new Error("Invalid page size.");
     } catch {
-      return Response.json({ ok: false, error: "Notification pagination is invalid." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+      return Response.json(
+        { ok: false, error: "Notification pagination is invalid." },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
     }
     const limit = limitRaw === null ? undefined : Number(limitRaw);
     if (limit !== undefined && limit > 50) {
-      return Response.json({ ok: false, error: "Notification pagination is invalid." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+      return Response.json(
+        { ok: false, error: "Notification pagination is invalid." },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
     }
     try {
       const page = await dependencies.read({ cursor, limit, client: clientBucket(request, dependencies.trustedVercel ?? false) });
@@ -38,7 +44,16 @@ export function createNotificationsHandler(dependencies: {
     } catch (error) {
       const limited = error instanceof NotificationRateLimitError;
       return Response.json(
-        { ok: false, kind: "unavailable", items: [], range: null, fresh: false, error: limited ? "Finalized raffle activity requests are temporarily limited. Try again in a minute." : "Finalized raffle activity is temporarily unavailable." },
+        {
+          ok: false,
+          kind: "unavailable",
+          items: [],
+          range: null,
+          fresh: false,
+          error: limited
+            ? "Finalized raffle activity requests are temporarily limited. Try again in a minute."
+            : "Finalized raffle activity is temporarily unavailable."
+        },
         { status: limited ? 429 : 503, headers: { "Cache-Control": "no-store" } }
       );
     }
@@ -64,14 +79,15 @@ export function createNotificationCronHandler(dependencies: CronDependencies) {
       stage = "processing";
       const transportIdentity = createHash("sha256").update(configuration.apiKey).digest("hex");
       const report = await within(
-        () => processNotifications({
-          store: watchedStore(() => dependencies.store(), storeErrors),
-          source,
-          sender: dependencies.sender(configuration.apiKey),
-          from: configuration.from,
-          transportIdentity,
-          deadline
-        }),
+        () =>
+          processNotifications({
+            store: watchedStore(() => dependencies.store(), storeErrors),
+            source,
+            sender: dependencies.sender(configuration.apiKey),
+            from: configuration.from,
+            transportIdentity,
+            deadline
+          }),
         deadline - Date.now(),
         deadline
       );
@@ -104,23 +120,33 @@ export function createNotificationConnectionTestHandler(dependencies: CronDepend
     if (configuration instanceof Response) return configuration;
     const deadline = Date.now() + CRON_RUNTIME_MS;
     let body: string;
-    try { body = await request.text(); } catch { return cronError("Connection test request is invalid.", 400); }
+    try {
+      body = await request.text();
+    } catch {
+      return cronError("Connection test request is invalid.", 400);
+    }
     if (body.length !== 0) return cronError("Connection test does not accept a request body.", 400);
     try {
       const source = await within(() => dependencies.source(), SOURCE_RUNTIME_MS, deadline);
       const result = await within(
-        () => deliverAdminConnectionTest({
-          store: dependencies.store(),
-          deployment: source.deployment,
-          sender: dependencies.sender(configuration.apiKey),
-          from: configuration.from,
-          transportIdentity: createHash("sha256").update(configuration.apiKey).digest("hex")
-        }),
+        () =>
+          deliverAdminConnectionTest({
+            store: dependencies.store(),
+            deployment: source.deployment,
+            sender: dependencies.sender(configuration.apiKey),
+            from: configuration.from,
+            transportIdentity: createHash("sha256").update(configuration.apiKey).digest("hex")
+          }),
         deadline - Date.now(),
         deadline
       );
       return Response.json(
-        { ok: result.status !== "reconciliation-required", status: result.status, providerAccepted: result.status === "accepted", repeated: result.status === "accepted" ? result.repeated : false },
+        {
+          ok: result.status !== "reconciliation-required",
+          status: result.status,
+          providerAccepted: result.status === "accepted",
+          repeated: result.status === "accepted" ? result.repeated : false
+        },
         { headers: { "Cache-Control": "no-store" } }
       );
     } catch {
@@ -153,9 +179,16 @@ export function validBearer(header: string | null, expected: string): boolean {
 
 /** Opens the run's store and remembers each error the store throws, so the failure line can name a store failure. */
 function watchedStore(open: () => Store, errors: Set<unknown>): Store {
-  const failed = (error: unknown): never => { errors.add(error); throw error; };
+  const failed = (error: unknown): never => {
+    errors.add(error);
+    throw error;
+  };
   let store: Store;
-  try { store = open(); } catch (error) { return failed(error); }
+  try {
+    store = open();
+  } catch (error) {
+    return failed(error);
+  }
   return {
     get: key => store.get(key).catch(failed),
     set: (key, value) => store.set(key, value).catch(failed),
@@ -192,7 +225,9 @@ async function within<T>(operation: () => Promise<T>, milliseconds: number, dead
   try {
     const result = await Promise.race([
       operation(),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new CronTimeoutError("Notification source timed out.")), milliseconds); })
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new CronTimeoutError("Notification source timed out.")), milliseconds);
+      })
     ]);
     if (Date.now() - started > milliseconds || Date.now() > deadline) throw new CronTimeoutError("Notification request timed out.");
     return result;

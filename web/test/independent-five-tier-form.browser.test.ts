@@ -53,15 +53,12 @@ run("independent five-tier rendered journey", () => {
           maxSupply: (index + 1) * 10
         }))
       };
-      await chain.write(chain.raffle, "createRaffle", [
-        draft.nft,
-        draft.tokenId,
-        draft.salesEnd,
-        draft.reserveNonce,
-        draft.reserveCommit,
-        draft.title,
-        draft.packs
-      ], chain.seller);
+      await chain.write(
+        chain.raffle,
+        "createRaffle",
+        [draft.nft, draft.tokenId, draft.salesEnd, draft.reserveNonce, draft.reserveCommit, draft.title, draft.packs],
+        chain.seller
+      );
       legacy.push({ id, draft });
     }
     await chain.warp(block.timestamp + 121n);
@@ -80,9 +77,10 @@ run("independent five-tier rendered journey", () => {
   async function goto(path: string) {
     const response = await fixture.page.goto(`${fixture.baseUrl}${path}`, { waitUntil: "domcontentloaded" });
     expect(response?.status()).toBe(200);
-    const ready = path === "/seller"
-      ? fixture.page.locator("summary").filter({ hasText: "Create a raffle" })
-      : fixture.page.locator("summary").filter({ hasText: "Edit draft" });
+    const ready =
+      path === "/seller"
+        ? fixture.page.locator("summary").filter({ hasText: "Create a raffle" })
+        : fixture.page.locator("summary").filter({ hasText: "Edit draft" });
     await connectWallet(fixture.page, ready);
   }
 
@@ -105,14 +103,25 @@ run("independent five-tier rendered journey", () => {
     const draftSummary = fixture.page.locator("summary").filter({ hasText: "Create a raffle" });
     await draftSummary.waitFor({ state: "visible", timeout: 15_000 });
     await openCreatePanel(fixture.page);
-    await fixture.page.getByText("Set a price for each tier. Bonus entries and supply are suggestions you can change.", { exact: true }).waitFor({ state: "visible" });
+    await fixture.page
+      .getByText("Set a price for each tier. Bonus entries and supply are suggestions you can change.", { exact: true })
+      .waitFor({ state: "visible" });
     const createPanel = fixture.page.locator("section[aria-label='Create a raffle draft']");
     const groups = STANDARD_MEMBERSHIP_TIERS.map((name, index) =>
-      createPanel.getByRole("group", { name: `Membership ${index + 1}: ${name}`, exact: true }));
-    const suggested = [["", "1", "100"], ["", "3", "50"], ["", "5", "25"], ["", "10", "10"], ["", "25", "5"]];
+      createPanel.getByRole("group", { name: `Membership ${index + 1}: ${name}`, exact: true })
+    );
+    const suggested = [
+      ["", "1", "100"],
+      ["", "3", "50"],
+      ["", "5", "25"],
+      ["", "10", "10"],
+      ["", "25", "5"]
+    ];
     for (const [index, group] of groups.entries()) {
-      expect(await group.locator("input").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual(suggested[index]);
-      expect(await group.locator("input").evaluateAll((inputs) => inputs.every((input) => (input as HTMLInputElement).required))).toBe(true);
+      expect(await group.locator("input").evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value))).toEqual(
+        suggested[index]
+      );
+      expect(await group.locator("input").evaluateAll(inputs => inputs.every(input => (input as HTMLInputElement).required))).toBe(true);
     }
     expect(await fixture.page.getByLabel("Name", { exact: true }).count()).toBe(0);
     expect(await fixture.page.getByRole("button", { name: /Add membership|Remove membership/ }).count()).toBe(0);
@@ -120,12 +129,17 @@ run("independent five-tier rendered journey", () => {
     await fixture.page.emulateMedia({ reducedMotion: "reduce" });
     for (const width of [320, 390, 768, 1440]) {
       await fixture.page.setViewportSize({ width, height: width < 700 ? 844 : 900 });
-      await fixture.page.evaluate(async () => { await document.fonts.ready; });
+      await fixture.page.evaluate(async () => {
+        await document.fonts.ready;
+      });
       expect(await fixture.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await createPanel.screenshot({ path: resolve(evidenceDir, `new-five-tier-form-${width}.png`) });
       await fixture.page.screenshot({ path: resolve(evidenceDir, `new-five-tier-fullpage-${width}.png`), fullPage: true });
-      for (const [position, group] of [["first", groups[0]], ["last", groups[groups.length - 1]]] as const) {
-        await group.evaluate((element) => {
+      for (const [position, group] of [
+        ["first", groups[0]],
+        ["last", groups[groups.length - 1]]
+      ] as const) {
+        await group.evaluate(element => {
           const bounds = element.getBoundingClientRect();
           window.scrollTo({ top: window.scrollY + bounds.top - 160 });
         });
@@ -133,17 +147,21 @@ run("independent five-tier rendered journey", () => {
       }
     }
     await fixture.page.setViewportSize({ width: 768, height: 900 });
-    await fixture.page.evaluate(() => { document.documentElement.style.zoom = "2"; });
+    await fixture.page.evaluate(() => {
+      document.documentElement.style.zoom = "2";
+    });
     expect(await fixture.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await createPanel.screenshot({ path: resolve(evidenceDir, "new-five-tier-form-768-zoom-200.png") });
-    await fixture.page.evaluate(() => { document.documentElement.style.zoom = ""; });
+    await fixture.page.evaluate(() => {
+      document.documentElement.style.zoom = "";
+    });
 
     const entryPrice = groups[0].getByLabel("Price in USDC", { exact: true });
     await entryPrice.focus();
     await fixture.page.keyboard.press("Tab");
-    expect(await groups[0].getByLabel("Bonus entries", { exact: true }).evaluate((input) => document.activeElement === input)).toBe(true);
+    expect(await groups[0].getByLabel("Bonus entries", { exact: true }).evaluate(input => document.activeElement === input)).toBe(true);
     await fixture.page.keyboard.press("Tab");
-    expect(await groups[0].getByLabel("Supply", { exact: true }).evaluate((input) => document.activeElement === input)).toBe(true);
+    expect(await groups[0].getByLabel("Supply", { exact: true }).evaluate(input => document.activeElement === input)).toBe(true);
 
     const current = await chain.client.getBlock();
     await fixture.page.getByLabel("Raffle title").fill("Independent five tier raffle");
@@ -160,18 +178,34 @@ run("independent five-tier rendered journey", () => {
     await fixture.page.waitForURL(`**/seller/${newId}`, { timeout: 30_000 });
     const created = await chain.service.readRaffle({ id: newId });
     expect(created.raffle.escrowed).toBe(true);
-    expect(created.packs.map((pack, index) => ({ name: pack.name, priceUsdc: pack.priceUsdc, bonusEntries: pack.bonusEntries, maxSupply: pack.maxSupply, index }))).toEqual(
-      STANDARD_MEMBERSHIP_TIERS.map((name, index) => ({ name, priceUsdc: BigInt(index + 1) * 1_000_000n, bonusEntries: index + 2, maxSupply: (index + 1) * 11, index }))
+    expect(
+      created.packs.map((pack, index) => ({
+        name: pack.name,
+        priceUsdc: pack.priceUsdc,
+        bonusEntries: pack.bonusEntries,
+        maxSupply: pack.maxSupply,
+        index
+      }))
+    ).toEqual(
+      STANDARD_MEMBERSHIP_TIERS.map((name, index) => ({
+        name,
+        priceUsdc: BigInt(index + 1) * 1_000_000n,
+        bonusEntries: index + 2,
+        maxSupply: (index + 1) * 11,
+        index
+      }))
     );
 
     for (const [fixtureIndex, item] of legacy.entries()) {
       const before = await chain.service.readRaffle({ id: item.id });
       await goto(`/seller/${item.id.toString()}`);
       await fixture.page.locator("summary").filter({ hasText: "Edit draft" }).click();
-      await fixture.page.getByText(`${item.draft.packs.length} existing membership${item.draft.packs.length === 1 ? "" : "s"}`, { exact: true }).waitFor({ state: "visible" });
+      await fixture.page
+        .getByText(`${item.draft.packs.length} existing membership${item.draft.packs.length === 1 ? "" : "s"}`, { exact: true })
+        .waitFor({ state: "visible" });
       for (const [packIndex, pack] of item.draft.packs.entries()) {
         const group = fixture.page.getByRole("group", { name: `Membership ${packIndex + 1}: ${pack.name.trim()}`, exact: true });
-        expect(await group.locator("input").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual([
+        expect(await group.locator("input").evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value))).toEqual([
           String(packIndex + 1),
           String(packIndex + 2),
           String((packIndex + 1) * 10)
@@ -185,7 +219,7 @@ run("independent five-tier rendered journey", () => {
       if (item.draft.packs[0]?.name === "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456") {
         await fixture.page.setViewportSize({ width: 320, height: 844 });
         const longNameGroup = fixture.page.getByRole("group", { name: "Membership 1: ABCDEFGHIJKLMNOPQRSTUVWXYZ123456", exact: true });
-        const overflow = await longNameGroup.evaluate((group) => {
+        const overflow = await longNameGroup.evaluate(group => {
           const legend = group.querySelector("legend strong");
           if (!(legend instanceof HTMLElement)) return null;
           const groupBounds = group.getBoundingClientRect();
@@ -206,10 +240,14 @@ run("independent five-tier rendered journey", () => {
       }
       const repairBlock = await chain.client.getBlock();
       const salesEnd = repairBlock.timestamp + 86_400n + BigInt(fixtureIndex);
-      const enteredSalesEnd = salesEnd - salesEnd % 60n;
+      const enteredSalesEnd = salesEnd - (salesEnd % 60n);
       await fixture.page.getByLabel("Sales deadline (your time)").fill(await localDeadlineValue(fixture.page, enteredSalesEnd));
       await fixture.page.getByRole("button", { name: "Save changes", exact: true }).click();
-      await fixture.page.getByText("Your saved draw setup stays the same, so no signature is needed. Saving sends your raffle back to LABx for review.", { exact: true }).waitFor({ state: "visible" });
+      await fixture.page
+        .getByText("Your saved draw setup stays the same, so no signature is needed. Saving sends your raffle back to LABx for review.", {
+          exact: true
+        })
+        .waitFor({ state: "visible" });
       if (item.draft.packs[0]?.name === " Entry ") {
         await fixture.page.evaluate(() => {
           type Request = (input: { method: string; params?: readonly unknown[] }) => Promise<unknown>;
@@ -229,7 +267,9 @@ run("independent five-tier rendered journey", () => {
       }
       await transact("Save changes");
       if (item.draft.packs[0]?.name === " Entry ") {
-        const data = await fixture.page.evaluate(() => (window as unknown as { __labxCapturedUpdateData?: string }).__labxCapturedUpdateData);
+        const data = await fixture.page.evaluate(
+          () => (window as unknown as { __labxCapturedUpdateData?: string }).__labxCapturedUpdateData
+        );
         expect(data).toMatch(/^0x[0-9a-f]+$/i);
         const decoded = decodeFunctionData({ abi: raffleAbi, data: data as Hex });
         expect(decoded.functionName).toBe("updateDraft");

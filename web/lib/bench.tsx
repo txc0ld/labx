@@ -108,7 +108,11 @@ function initial(): State {
 export function BenchProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(initial);
   const [ready, setReady] = useState(false);
-  const [browser, setBrowser] = useState<BrowserService>(() => ({ kind: "unavailable", reason: "Loading deployment configuration.", wallet: new WalletSession(undefined) }));
+  const [browser, setBrowser] = useState<BrowserService>(() => ({
+    kind: "unavailable",
+    reason: "Loading deployment configuration.",
+    wallet: new WalletSession(undefined)
+  }));
   const [walletSession, setWalletSession] = useState<WalletSnapshot>({ kind: "disconnected", revision: 0 });
   const [catalog, setCatalog] = useState<CatalogState>({ kind: "idle" });
   const generation = useRef(0);
@@ -118,34 +122,55 @@ export function BenchProvider({ children }: { children: ReactNode }) {
     catalogRequested.current = true;
     const request = ++generation.current;
     // A reloaded catalog also replaces a failed Load more.
-    setState(current => current.banner?.text === MORE_RAFFLES_FAILED ? { ...current, banner: undefined } : current);
-    if (browser.kind !== "configured") { setCatalog({ kind: "unavailable", reason: browser.reason }); return; }
+    setState(current => (current.banner?.text === MORE_RAFFLES_FAILED ? { ...current, banner: undefined } : current));
+    if (browser.kind !== "configured") {
+      setCatalog({ kind: "unavailable", reason: browser.reason });
+      return;
+    }
     setCatalog({ kind: "loading" });
     try {
       const page = await browser.service.listRaffles();
       if (request === generation.current) setCatalog({ kind: "ready", ...page });
-    } catch { if (request === generation.current) setCatalog({ kind: "error", reason: "Raffle data could not be loaded. Please retry." }); }
+    } catch {
+      if (request === generation.current) setCatalog({ kind: "error", reason: "Raffle data could not be loaded. Please retry." });
+    }
   }, [browser]);
   const loadMoreCatalog = useCallback(async () => {
     if (browser.kind !== "configured" || catalog.kind !== "ready" || catalog.nextCursor === null || loadingPage.current) return;
-    loadingPage.current = true; const request = generation.current;
+    loadingPage.current = true;
+    const request = generation.current;
     // A new attempt replaces the last one's failure.
-    setState(current => current.banner?.text === MORE_RAFFLES_FAILED ? { ...current, banner: undefined } : current);
+    setState(current => (current.banner?.text === MORE_RAFFLES_FAILED ? { ...current, banner: undefined } : current));
     try {
       const page = await browser.service.listRaffles({ cursor: catalog.nextCursor, block: catalog.block });
       if (request === generation.current) setCatalog({ kind: "ready", ...page, items: [...catalog.items, ...page.items] });
-    } catch { if (request === generation.current) setState(current => ({ ...current, banner: { tone: "error", text: MORE_RAFFLES_FAILED } })); }
-    finally { loadingPage.current = false; }
+    } catch {
+      if (request === generation.current) setState(current => ({ ...current, banner: { tone: "error", text: MORE_RAFFLES_FAILED } }));
+    } finally {
+      loadingPage.current = false;
+    }
   }, [browser, catalog]);
-  useEffect(() => { setBrowser(configuredBrowserService()); }, []);
   useEffect(() => {
-    const update = () => { const session = browser.wallet.getSnapshot(); setWalletSession(session); setState(current => ({ ...current, wallet: session.kind === "connected" ? session.account : "" })); };
-    update(); const unsubscribe = browser.wallet.subscribe(update);
+    setBrowser(configuredBrowserService());
+  }, []);
+  useEffect(() => {
+    const update = () => {
+      const session = browser.wallet.getSnapshot();
+      setWalletSession(session);
+      setState(current => ({ ...current, wallet: session.kind === "connected" ? session.account : "" }));
+    };
+    update();
+    const unsubscribe = browser.wallet.subscribe(update);
     void browser.wallet.refresh().catch(() => {});
     return unsubscribe;
   }, [browser]);
   // A page that asked for the catalog before the deployment configuration loaded gets it read again with that configuration.
-  useEffect(() => { if (catalogRequested.current) void refreshCatalog(); return () => { generation.current++; }; }, [refreshCatalog]);
+  useEffect(() => {
+    if (catalogRequested.current) void refreshCatalog();
+    return () => {
+      generation.current++;
+    };
+  }, [refreshCatalog]);
 
   useEffect(() => {
     let migration: PreferenceMigration = { kind: "storage-unavailable", email: "" };
@@ -154,38 +179,46 @@ export function BenchProvider({ children }: { children: ReactNode }) {
     } catch {
       // Access to the storage object itself can be blocked by browser policy.
     }
-    const banner: State["banner"] = migration.kind === "cleanup-pending"
-      ? { tone: "warning", text: "Email restored. Old browser data cleanup will retry next time." }
-      : migration.kind === "storage-unavailable"
-        ? { tone: "error", text: "Browser storage is unavailable. Email preferences may not persist." }
-        : undefined;
-    setState((current) => ({ ...current, email: migration.email, banner }));
+    const banner: State["banner"] =
+      migration.kind === "cleanup-pending"
+        ? { tone: "warning", text: "Email restored. Old browser data cleanup will retry next time." }
+        : migration.kind === "storage-unavailable"
+          ? { tone: "error", text: "Browser storage is unavailable. Email preferences may not persist." }
+          : undefined;
+    setState(current => ({ ...current, email: migration.email, banner }));
     setReady(true);
   }, []);
 
-  const api = useMemo<Bench>(() => ({
-    ...state,
-    browser, walletSession, catalog, refreshCatalog, loadMoreCatalog,
-    disconnect: () => browser.wallet.disconnect(),
-    ready,
-    clearBanner: () => setState((current) => ({ ...current, banner: undefined })),
-    saveEmail: (value) => {
-      const email = validEmail(value);
-      if (!email) return "Enter a valid email address.";
-      try {
-        localStorage.setItem(PREFERENCE_KEY, JSON.stringify({ email }));
-      } catch {
-        return "Email preference could not be saved in this browser. Please retry.";
+  const api = useMemo<Bench>(
+    () => ({
+      ...state,
+      browser,
+      walletSession,
+      catalog,
+      refreshCatalog,
+      loadMoreCatalog,
+      disconnect: () => browser.wallet.disconnect(),
+      ready,
+      clearBanner: () => setState(current => ({ ...current, banner: undefined })),
+      saveEmail: value => {
+        const email = validEmail(value);
+        if (!email) return "Enter a valid email address.";
+        try {
+          localStorage.setItem(PREFERENCE_KEY, JSON.stringify({ email }));
+        } catch {
+          return "Email preference could not be saved in this browser. Please retry.";
+        }
+        setState(current => ({ ...current, email }));
+        try {
+          localStorage.removeItem(LEGACY_BENCH_KEY);
+        } catch {
+          return "Email preference saved. Old browser data cleanup will retry next time.";
+        }
+        return "Email preference saved in this browser.";
       }
-      setState((current) => ({ ...current, email }));
-      try {
-        localStorage.removeItem(LEGACY_BENCH_KEY);
-      } catch {
-        return "Email preference saved. Old browser data cleanup will retry next time.";
-      }
-      return "Email preference saved in this browser.";
-    }
-  }), [state, ready, browser, walletSession, catalog, refreshCatalog, loadMoreCatalog]);
+    }),
+    [state, ready, browser, walletSession, catalog, refreshCatalog, loadMoreCatalog]
+  );
 
   return <BenchContext.Provider value={api}>{children}</BenchContext.Provider>;
 }

@@ -19,9 +19,25 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  BaseError, ContractFunctionRevertedError, HttpRequestError, InvalidInputRpcError, LimitExceededRpcError,
-  createPublicClient, decodeFunctionData, encodeFunctionResult, erc20Abi, erc721Abi, http, keccak256, numberToHex, toBytes,
-  toFunctionSelector, zeroAddress, zeroHash, type Address, type Hex
+  BaseError,
+  ContractFunctionRevertedError,
+  HttpRequestError,
+  InvalidInputRpcError,
+  LimitExceededRpcError,
+  createPublicClient,
+  decodeFunctionData,
+  encodeFunctionResult,
+  erc20Abi,
+  erc721Abi,
+  http,
+  keccak256,
+  numberToHex,
+  toBytes,
+  toFunctionSelector,
+  zeroAddress,
+  zeroHash,
+  type Address,
+  type Hex
 } from "viem";
 import { raffleAbi } from "../../lib/chain/abi";
 import { encodeDraft, finishCreate, type CreateRecord } from "../../lib/chain/create-flow";
@@ -59,37 +75,86 @@ const RAFFLE_ID = 9n;
 const TOKEN = 77n;
 const blockHash = (number: bigint) => keccak256(toBytes(`block-${number}`));
 const blockTime = (number: bigint) => 1_800_000_000n + number * 12n;
-const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, version: 3, address: LABX, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
+const manifest: DeploymentManifest = {
+  ...fixtureTrust,
+  chainId: 31337,
+  version: 3,
+  address: LABX,
+  usdc: USDC,
+  runtimeCodeHash: keccak256(CODE),
+  deploymentBlock: 1n
+};
 /** The seller's draft, not yet escrowed and before its deadline. */
 const RAFFLE: Raffle = {
-  seller: SELLER, nft: NFT, tokenId: TOKEN, salesEnd: blockTime(HEAD) + 86_400n, createdAt: blockTime(HEAD - 10n), drawnAt: 0n, vrfRequestedAt: 0n,
-  phase: 0, escrowed: false, snapshotted: false, revealed: false, reserveNonce: keccak256(toBytes("nonce")), reserveCommit: keccak256(toBytes("commit")),
-  publicHash: zeroHash, lotCursor: 0n, snapshotTotal: 0n, principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n, randomWord: 0n, winner: zeroAddress,
-  packCount: 1, title: "AA-22 draft"
+  seller: SELLER,
+  nft: NFT,
+  tokenId: TOKEN,
+  salesEnd: blockTime(HEAD) + 86_400n,
+  createdAt: blockTime(HEAD - 10n),
+  drawnAt: 0n,
+  vrfRequestedAt: 0n,
+  phase: 0,
+  escrowed: false,
+  snapshotted: false,
+  revealed: false,
+  reserveNonce: keccak256(toBytes("nonce")),
+  reserveCommit: keccak256(toBytes("commit")),
+  publicHash: zeroHash,
+  lotCursor: 0n,
+  snapshotTotal: 0n,
+  principalEscrow: 0n,
+  feeEscrow: 0n,
+  vrfRequestId: 0n,
+  randomWord: 0n,
+  winner: zeroAddress,
+  packCount: 1,
+  title: "AA-22 draft"
 };
 const PACK: Pack = { name: "Entry", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 10, sold: 0, active: true };
 
 function raffleResult(data: Hex): Hex {
   const { functionName } = decodeFunctionData({ abi: raffleAbi, data });
   switch (functionName) {
-    case "contractVersion": return encodeFunctionResult({ abi: raffleAbi, functionName, result: 3n });
-    case "usdc": return encodeFunctionResult({ abi: raffleAbi, functionName, result: USDC });
-    case "getRaffle": return encodeFunctionResult({ abi: raffleAbi, functionName, result: RAFFLE });
-    case "paused": return encodeFunctionResult({ abi: raffleAbi, functionName, result: false });
-    case "owner": return encodeFunctionResult({ abi: raffleAbi, functionName, result: OPERATOR });
-    case "ethPathEnabled": return encodeFunctionResult({ abi: raffleAbi, functionName, result: false });
-    case "DRAW_START_GRACE": return encodeFunctionResult({ abi: raffleAbi, functionName, result: 86_400n });
-    case "VRF_ABORT_AFTER": return encodeFunctionResult({ abi: raffleAbi, functionName, result: 86_400n });
-    case "REVEAL_GRACE": return encodeFunctionResult({ abi: raffleAbi, functionName, result: 604_800n });
-    case "getRafflePolicy": return encodeFunctionResult({ abi: raffleAbi, functionName, result: fixtureTrust.expectedPolicy });
-    case "lotCount": return encodeFunctionResult({ abi: raffleAbi, functionName, result: 0n });
-    case "getRaffleAccounting": return encodeFunctionResult({ abi: raffleAbi, functionName, result: { grossPrincipal: 0n, buyerFees: 0n } });
-    case "getPack": return encodeFunctionResult({ abi: raffleAbi, functionName, result: PACK });
-    case "getRaffleAdmission": return encodeFunctionResult({ abi: raffleAbi, functionName, result: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: false } });
-    case "draftReviewHash": return encodeFunctionResult({ abi: raffleAbi, functionName, result: keccak256(toBytes("review")) });
-    case "principalOf": return encodeFunctionResult({ abi: raffleAbi, functionName, result: 0n });
-    case "feeOf": return encodeFunctionResult({ abi: raffleAbi, functionName, result: 0n });
-    default: throw new Error(`unexpected raffle read ${functionName}`);
+    case "contractVersion":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: 3n });
+    case "usdc":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: USDC });
+    case "getRaffle":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: RAFFLE });
+    case "paused":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: false });
+    case "owner":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: OPERATOR });
+    case "ethPathEnabled":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: false });
+    case "DRAW_START_GRACE":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: 86_400n });
+    case "VRF_ABORT_AFTER":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: 86_400n });
+    case "REVEAL_GRACE":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: 604_800n });
+    case "getRafflePolicy":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: fixtureTrust.expectedPolicy });
+    case "lotCount":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: 0n });
+    case "getRaffleAccounting":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: { grossPrincipal: 0n, buyerFees: 0n } });
+    case "getPack":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: PACK });
+    case "getRaffleAdmission":
+      return encodeFunctionResult({
+        abi: raffleAbi,
+        functionName,
+        result: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: false }
+      });
+    case "draftReviewHash":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: keccak256(toBytes("review")) });
+    case "principalOf":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: 0n });
+    case "feeOf":
+      return encodeFunctionResult({ abi: raffleAbi, functionName, result: 0n });
+    default:
+      throw new Error(`unexpected raffle read ${functionName}`);
   }
 }
 function usdcResult(data: Hex): Hex {
@@ -114,11 +179,17 @@ const nftRequests: string[] = [];
 const unexpected: string[] = [];
 const stub = createServer((request, response) => {
   let raw = "";
-  request.on("data", chunk => { raw += chunk; });
+  request.on("data", chunk => {
+    raw += chunk;
+  });
   request.on("end", () => {
     const { id, method, params } = JSON.parse(raw) as { id: number; method: string; params: readonly unknown[] };
-    const send = (status: number, body: string, type = "application/json") => { response.writeHead(status, { "content-type": type }); response.end(body); };
-    const rpc = (payload: { result: unknown } | { error: { code: number; message: string; data?: Hex } }, status = 200) => send(status, JSON.stringify({ jsonrpc: "2.0", id, ...payload }));
+    const send = (status: number, body: string, type = "application/json") => {
+      response.writeHead(status, { "content-type": type });
+      response.end(body);
+    };
+    const rpc = (payload: { result: unknown } | { error: { code: number; message: string; data?: Hex } }, status = 200) =>
+      send(status, JSON.stringify({ jsonrpc: "2.0", id, ...payload }));
     try {
       if (method === "eth_chainId") return rpc({ result: numberToHex(31337) });
       if (method === "eth_getBlockByNumber") {
@@ -135,13 +206,20 @@ const stub = createServer((request, response) => {
       const { functionName } = decodeFunctionData({ abi: erc721Abi, data });
       nftRequests.push(functionName);
       switch (faults.get(functionName)) {
-        case "429": return send(429, "Too Many Requests", "text/plain");
-        case "429-json": return rpc({ error: { code: -32005, message: "Too Many Requests" } }, 429);
-        case "header-not-found": return rpc({ error: { code: -32000, message: "header not found" } });
-        case "revert": return rpc({ error: { code: 3, message: "execution reverted", data: "0x" } });
-        case "revert-no-data": return rpc({ error: { code: -32000, message: "execution reverted" } });
-        case "empty": return rpc({ result: "0x" });
-        default: return rpc({ result: nftResult(data) });
+        case "429":
+          return send(429, "Too Many Requests", "text/plain");
+        case "429-json":
+          return rpc({ error: { code: -32005, message: "Too Many Requests" } }, 429);
+        case "header-not-found":
+          return rpc({ error: { code: -32000, message: "header not found" } });
+        case "revert":
+          return rpc({ error: { code: 3, message: "execution reverted", data: "0x" } });
+        case "revert-no-data":
+          return rpc({ error: { code: -32000, message: "execution reverted" } });
+        case "empty":
+          return rpc({ result: "0x" });
+        default:
+          return rpc({ result: nftResult(data) });
       }
     } catch (error) {
       unexpected.push(error instanceof Error ? error.message : String(error));
@@ -155,11 +233,21 @@ const browserClient = () => createPublicClient({ transport: browserReadTransport
 
 /** What readAccount tells the seller's raffle page about the NFT and which NFT steps the page offers, or that the read failed. */
 async function sellerView() {
-  return createReader(browserClient(), manifest).readAccount({ id: RAFFLE_ID, account: SELLER }).then(state => {
-    const actions = availableActions(state.snapshot, state);
-    const enabled = (kind: string) => actions.find(action => action.kind === kind)?.enabled ?? false;
-    return { nftOwner: state.nftOwner, nftApproved: state.nftApproved, approveNft: enabled("approvePrize"), lockNft: enabled("escrow") };
-  }, (error: unknown) => ({ failed: error instanceof Error ? error.name : String(error) }));
+  return createReader(browserClient(), manifest)
+    .readAccount({ id: RAFFLE_ID, account: SELLER })
+    .then(
+      state => {
+        const actions = availableActions(state.snapshot, state);
+        const enabled = (kind: string) => actions.find(action => action.kind === kind)?.enabled ?? false;
+        return {
+          nftOwner: state.nftOwner,
+          nftApproved: state.nftApproved,
+          approveNft: enabled("approvePrize"),
+          lockNft: enabled("escrow")
+        };
+      },
+      (error: unknown) => ({ failed: error instanceof Error ? error.name : String(error) })
+    );
 }
 
 describe("AA-22: readAccount's NFT reads over the browser read transport", () => {
@@ -167,21 +255,38 @@ describe("AA-22: readAccount's NFT reads over the browser read transport", () =>
     await new Promise<void>(resolve => stub.listen(0, "127.0.0.1", resolve));
     stubUrl = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
   });
-  afterAll(async () => { stub.closeAllConnections(); await new Promise(resolve => stub.close(resolve)); });
-  beforeEach(() => { faults.clear(); nftRequests.length = 0; unexpected.length = 0; });
-  afterEach(() => { expect(unexpected).toEqual([]); });
+  afterAll(async () => {
+    stub.closeAllConnections();
+    await new Promise(resolve => stub.close(resolve));
+  });
+  beforeEach(() => {
+    faults.clear();
+    nftRequests.length = 0;
+    unexpected.length = 0;
+  });
+  afterEach(() => {
+    expect(unexpected).toEqual([]);
+  });
 
   it.each([
     { fault: "429", cause: HttpRequestError, requests: 2 },
     { fault: "429-json", cause: LimitExceededRpcError, requests: 2 },
     { fault: "header-not-found", cause: InvalidInputRpcError, requests: 1 },
     { fault: "revert", cause: ContractFunctionRevertedError, requests: 1 }
-  ] as const)("control: a $fault answer to getApproved reaches viem as its error after $requests request(s)", async ({ fault, cause, requests }) => {
-    faults.set("getApproved", fault);
-    const error = await browserClient().readContract({ address: NFT, abi: erc721Abi, functionName: "getApproved", args: [TOKEN] }).then(() => null, (failure: unknown) => failure);
-    expect(error instanceof BaseError && error.walk(inner => inner instanceof cause) !== null).toBe(true);
-    expect(nftRequests).toEqual(Array<string>(requests).fill("getApproved"));
-  });
+  ] as const)(
+    "control: a $fault answer to getApproved reaches viem as its error after $requests request(s)",
+    async ({ fault, cause, requests }) => {
+      faults.set("getApproved", fault);
+      const error = await browserClient()
+        .readContract({ address: NFT, abi: erc721Abi, functionName: "getApproved", args: [TOKEN] })
+        .then(
+          () => null,
+          (failure: unknown) => failure
+        );
+      expect(error instanceof BaseError && error.walk(inner => inner instanceof cause) !== null).toBe(true);
+      expect(nftRequests).toEqual(Array<string>(requests).fill("getApproved"));
+    }
+  );
 
   it("control: a healthy RPC shows the seller's approved NFT, ready to lock", async () => {
     expect(await sellerView()).toEqual({ nftOwner: SELLER, nftApproved: true, approveNft: false, lockNft: true });
@@ -195,17 +300,23 @@ describe("AA-22: readAccount's NFT reads over the browser read transport", () =>
     expect(await sellerView()).toEqual(view);
   });
 
-  it.each(["revert-no-data", "empty"] as const)("control: a collection's %s answer to getApproved and isApprovedForAll keeps the read's default", async fault => {
-    faults.set("getApproved", fault);
-    faults.set("isApprovedForAll", fault);
-    expect(await sellerView()).toEqual({ nftOwner: SELLER, nftApproved: false, approveNft: true, lockNft: false });
-  });
+  it.each(["revert-no-data", "empty"] as const)(
+    "control: a collection's %s answer to getApproved and isApprovedForAll keeps the read's default",
+    async fault => {
+      faults.set("getApproved", fault);
+      faults.set("isApprovedForAll", fault);
+      expect(await sellerView()).toEqual({ nftOwner: SELLER, nftApproved: false, approveNft: true, lockNft: false });
+    }
+  );
 
-  it.each(["429", "429-json", "header-not-found"] as const)("fails the read, instead of reporting the approval missing, when the RPC answers %s to getApproved and isApprovedForAll", async fault => {
-    faults.set("getApproved", fault);
-    faults.set("isApprovedForAll", fault);
-    expect(await sellerView()).toEqual({ failed: expect.any(String) });
-  });
+  it.each(["429", "429-json", "header-not-found"] as const)(
+    "fails the read, instead of reporting the approval missing, when the RPC answers %s to getApproved and isApprovedForAll",
+    async fault => {
+      faults.set("getApproved", fault);
+      faults.set("isApprovedForAll", fault);
+      expect(await sellerView()).toEqual({ failed: expect.any(String) });
+    }
+  );
 
   it("fails the read, instead of reporting no owner, when the RPC answers 429 to ownerOf", async () => {
     faults.set("ownerOf", "429");
@@ -227,9 +338,17 @@ const FALSE_CUSTODY = "NFT custody could not be confirmed.";
 
 chainRun("AA-22: Create after a mined step whose NFT reads fail, over Anvil", () => {
   let chain: LocalChain, checkpoint: unknown;
-  beforeAll(async () => { chain = await localChain(); await chain.write(chain.nft, "mint", [chain.seller, 1n]); }, 60_000);
-  beforeEach(async () => { checkpoint = await chain.rpc("evm_snapshot"); });
-  afterEach(async () => { vi.restoreAllMocks(); await chain.rpc("evm_revert", [checkpoint]); });
+  beforeAll(async () => {
+    chain = await localChain();
+    await chain.write(chain.nft, "mint", [chain.seller, 1n]);
+  }, 60_000);
+  beforeEach(async () => {
+    checkpoint = await chain.rpc("evm_snapshot");
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await chain.rpc("evm_revert", [checkpoint]);
+  });
   afterAll(() => chain?.close());
 
   /**
@@ -240,7 +359,8 @@ chainRun("AA-22: Create after a mined step whose NFT reads fail, over Anvil", ()
     const failing = new Set<string>();
     const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {
       const request = JSON.parse(String(init?.body)) as { method: string; params?: readonly unknown[] };
-      const call = request.method === "eth_call" ? request.params?.[0] as { to?: string; data?: Hex; input?: Hex } | undefined : undefined;
+      const call =
+        request.method === "eth_call" ? (request.params?.[0] as { to?: string; data?: Hex; input?: Hex } | undefined) : undefined;
       const data = call?.data ?? call?.input;
       if (call?.to && data && sameAddress(call.to, chain.nft.address) && failing.has(data.slice(0, 10))) {
         return new Response("Too Many Requests", { status: 429, headers: { "content-type": "text/plain" } });
@@ -248,15 +368,30 @@ chainRun("AA-22: Create after a mined step whose NFT reads fail, over Anvil", ()
       return fetch(input, init);
     };
     // The browser's read transport settings (lib/chain/history-rpc.ts), with the fixture's fast polling.
-    const client = createPublicClient({ transport: http(chain.url, { timeout: 15_000, retryCount: 1, fetchFn }), pollingInterval: 20, cacheTime: 0 });
+    const client = createPublicClient({
+      transport: http(chain.url, { timeout: 15_000, retryCount: 1, fetchFn }),
+      pollingInterval: 20,
+      cacheTime: 0
+    });
     const service = createRaffleService(client, chain.manifest);
     const wallet = chain.wallet(chain.seller);
     await wallet.session.connect();
     const draft: DraftInput = {
-      nft: chain.nft.address, tokenId: 1n, salesEnd: (await chain.client.getBlock()).timestamp + 86_400n, reserveNonce: keccak256("0x12"), reserveCommit: keccak256("0x34"),
-      title: "AA-22 create", packs: STANDARD_MEMBERSHIP_TIERS.map(name => ({ name, priceUsdc: 1_000_000n, bonusEntries: 1, maxSupply: 10 }))
+      nft: chain.nft.address,
+      tokenId: 1n,
+      salesEnd: (await chain.client.getBlock()).timestamp + 86_400n,
+      reserveNonce: keccak256("0x12"),
+      reserveCommit: keccak256("0x34"),
+      title: "AA-22 create",
+      packs: STANDARD_MEMBERSHIP_TIERS.map(name => ({ name, priceUsdc: 1_000_000n, bonusEntries: 1, maxSupply: 10 }))
     };
-    let record: Extract<CreateRecord, { kind: "draft" }> = { kind: "draft", data: encodeDraft(draft), creationHash: null, id: null, pending: null };
+    let record: Extract<CreateRecord, { kind: "draft" }> = {
+      kind: "draft",
+      data: encodeDraft(draft),
+      creationHash: null,
+      id: null,
+      pending: null
+    };
     const sent: string[] = [];
     const submit = service.submit;
     vi.spyOn(service, "submit").mockImplementation(async input => {
@@ -271,8 +406,21 @@ chainRun("AA-22: Create after a mined step whose NFT reads fail, over Anvil", ()
       sent,
       recover: () => failing.clear(),
       /** One press of Create, as CompleteCreate runs finishCreate: the result, or the message the seller sees. */
-      press: () => finishCreate({ service, wallet: wallet.session, draft, record, save: next => { record = next; }, assertIntent: () => {}, onStep: () => {} })
-        .then(snapshot => ({ escrowed: snapshot.raffle.escrowed }), (error: unknown) => ({ message: error instanceof Error ? error.message : String(error) }))
+      press: () =>
+        finishCreate({
+          service,
+          wallet: wallet.session,
+          draft,
+          record,
+          save: next => {
+            record = next;
+          },
+          assertIntent: () => {},
+          onStep: () => {}
+        }).then(
+          snapshot => ({ escrowed: snapshot.raffle.escrowed }),
+          (error: unknown) => ({ message: error instanceof Error ? error.message : String(error) })
+        )
     };
   }
 
@@ -281,7 +429,9 @@ chainRun("AA-22: Create after a mined step whose NFT reads fail, over Anvil", ()
     const first = await page.press();
     // Control: the approval was sent once and is mined, so a missing approval can only come from the failed reads.
     expect(page.sent).toEqual(["createDraft", "approvePrize"]);
-    expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "getApproved", args: [1n] })).toBe(chain.raffle.address);
+    expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "getApproved", args: [1n] })).toBe(
+      chain.raffle.address
+    );
     const second = await page.press();
     expect.soft([first, second]).not.toContainEqual({ message: FALSE_APPROVAL });
     expect.soft(page.sent.filter(kind => kind === "approvePrize")).toEqual(["approvePrize"]);
@@ -296,7 +446,9 @@ chainRun("AA-22: Create after a mined step whose NFT reads fail, over Anvil", ()
     const press = await page.press();
     // Control: every step was sent once and the raffle holds the NFT.
     expect(page.sent).toEqual(["createDraft", "approvePrize", "escrow"]);
-    expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [1n] })).toBe(chain.raffle.address);
+    expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [1n] })).toBe(
+      chain.raffle.address
+    );
     expect([press]).not.toContainEqual({ message: FALSE_CUSTODY });
     // Once the RPC answers again, Create confirms custody without another send.
     page.recover();

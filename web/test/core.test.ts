@@ -12,7 +12,6 @@ import { checkIn, checkInMessage } from "../lib/points";
 import { createReserve, revealReserve, saltedPrivateHash, revealMessage } from "../lib/reserve";
 import { keccak256, toBytes } from "viem";
 
-
 describe("commitment", () => {
   it("matches the Forge vector", () => {
     expect(hashCommitment(COMMIT_VECTOR)).toBe(COMMIT_VECTOR.expected);
@@ -71,7 +70,6 @@ describe("receipt", () => {
     expect(body.text).toContain("12 months");
     expect(body.text.toLowerCase()).not.toMatch(/\btickets?\b/);
   });
-
 });
 
 describe("reserve salt", () => {
@@ -110,7 +108,6 @@ describe("reserve salt", () => {
   });
 });
 
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const full = path.join(dir, name);
@@ -124,8 +121,13 @@ function walk(dir: string, out: string[] = []): string[] {
 
 describe("surface copy and materials", () => {
   const root = path.resolve(__dirname, "..");
-  const files = [...walk(path.join(root, "app")), ...walk(path.join(root, "components")), ...walk(path.join(root, "lib")), ...walk(path.join(root, "public"))];
-  const text = files.map((file) => readFileSync(file, "utf8")).join("\n");
+  const files = [
+    ...walk(path.join(root, "app")),
+    ...walk(path.join(root, "components")),
+    ...walk(path.join(root, "lib")),
+    ...walk(path.join(root, "public"))
+  ];
+  const text = files.map(file => readFileSync(file, "utf8")).join("\n");
 
   it("does not market packs as chances or publish a floor", () => {
     expect(text.toLowerCase()).not.toMatch(/\btickets?\b/);

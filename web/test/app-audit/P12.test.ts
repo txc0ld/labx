@@ -12,7 +12,18 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
-import { createPublicClient, custom, decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult, keccak256, numberToHex, toBytes, type Hex } from "viem";
+import {
+  createPublicClient,
+  custom,
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeEventTopics,
+  encodeFunctionResult,
+  keccak256,
+  numberToHex,
+  toBytes,
+  type Hex
+} from "viem";
 import { raffleAbi } from "../../lib/chain/abi";
 import type { RaffleService } from "../../lib/chain/ports";
 import { createRaffleService } from "../../lib/chain/service";
@@ -35,41 +46,75 @@ const drawnAt = (number: bigint) => ({ id: ID, block: blockAt(number), raffle: {
 /** A node with the reviewed contract code whose eth_getLogs answers with `logs`. `logReads` counts those reads. */
 function fakeNode(logs: (fromBlock: bigint, toBlock: bigint) => unknown[]) {
   const node = { logReads: 0 };
-  const client = createPublicClient({ transport: custom({ async request({ method, params }: { method: string; params?: unknown }) {
-    const args = (params ?? []) as readonly unknown[];
-    switch (method) {
-      case "eth_chainId": return numberToHex(31337);
-      case "eth_getBlockByNumber": {
-        const number = args[0] === "latest" ? HEAD : BigInt(args[0] as Hex);
-        return { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
-      }
-      case "eth_getBlockByHash": {
-        const number = [29_000n, 29_999n].find(revealed => blockHash(revealed) === args[0]);
-        return number === undefined ? null : { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
-      }
-      case "eth_getCode": return CODE;
-      case "eth_call": {
-        const { functionName } = decodeFunctionData({ abi: raffleAbi, data: (args[0] as { data: Hex }).data });
-        if (functionName === "contractVersion") return encodeFunctionResult({ abi: raffleAbi, functionName, result: 3n });
-        if (functionName === "usdc") return encodeFunctionResult({ abi: raffleAbi, functionName, result: USDC });
-        throw new Error(`Unexpected call ${functionName}`);
-      }
-      case "eth_getLogs": {
-        node.logReads += 1;
-        const filter = args[0] as { fromBlock: Hex; toBlock: Hex };
-        return logs(BigInt(filter.fromBlock), BigInt(filter.toBlock));
-      }
-      default: throw new Error(`Unexpected RPC ${method}`);
-    }
-  } }, { retryCount: 0 }) });
-  const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, address: LABX, runtimeCodeHash: keccak256(CODE), version: 3, deploymentBlock: 1n, usdc: USDC };
+  const client = createPublicClient({
+    transport: custom(
+      {
+        async request({ method, params }: { method: string; params?: unknown }) {
+          const args = (params ?? []) as readonly unknown[];
+          switch (method) {
+            case "eth_chainId":
+              return numberToHex(31337);
+            case "eth_getBlockByNumber": {
+              const number = args[0] === "latest" ? HEAD : BigInt(args[0] as Hex);
+              return { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
+            }
+            case "eth_getBlockByHash": {
+              const number = [29_000n, 29_999n].find(revealed => blockHash(revealed) === args[0]);
+              return number === undefined
+                ? null
+                : { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
+            }
+            case "eth_getCode":
+              return CODE;
+            case "eth_call": {
+              const { functionName } = decodeFunctionData({ abi: raffleAbi, data: (args[0] as { data: Hex }).data });
+              if (functionName === "contractVersion") return encodeFunctionResult({ abi: raffleAbi, functionName, result: 3n });
+              if (functionName === "usdc") return encodeFunctionResult({ abi: raffleAbi, functionName, result: USDC });
+              throw new Error(`Unexpected call ${functionName}`);
+            }
+            case "eth_getLogs": {
+              node.logReads += 1;
+              const filter = args[0] as { fromBlock: Hex; toBlock: Hex };
+              return logs(BigInt(filter.fromBlock), BigInt(filter.toBlock));
+            }
+            default:
+              throw new Error(`Unexpected RPC ${method}`);
+          }
+        }
+      },
+      { retryCount: 0 }
+    )
+  });
+  const manifest: DeploymentManifest = {
+    ...fixtureTrust,
+    chainId: 31337,
+    address: LABX,
+    runtimeCodeHash: keccak256(CODE),
+    version: 3,
+    deploymentBlock: 1n,
+    usdc: USDC
+  };
   return { node, service: createRaffleService(client, manifest) };
 }
-const revealedAt = (block: bigint) => (fromBlock: bigint, toBlock: bigint) => fromBlock <= block && block <= toBlock ? [{
-  address: LABX, topics: encodeEventTopics({ abi: raffleAbi, eventName: "Revealed", args: { id: ID } }),
-  data: encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [keccak256(toBytes("public")), keccak256(toBytes("private"))]),
-  blockNumber: numberToHex(block), blockHash: blockHash(block), transactionHash: keccak256(toBytes("reveal")), transactionIndex: "0x0", logIndex: "0x0", removed: false
-}] : [];
+const revealedAt = (block: bigint) => (fromBlock: bigint, toBlock: bigint) =>
+  fromBlock <= block && block <= toBlock
+    ? [
+        {
+          address: LABX,
+          topics: encodeEventTopics({ abi: raffleAbi, eventName: "Revealed", args: { id: ID } }),
+          data: encodeAbiParameters(
+            [{ type: "bytes32" }, { type: "bytes32" }],
+            [keccak256(toBytes("public")), keccak256(toBytes("private"))]
+          ),
+          blockNumber: numberToHex(block),
+          blockHash: blockHash(block),
+          transactionHash: keccak256(toBytes("reveal")),
+          transactionIndex: "0x0",
+          logIndex: "0x0",
+          removed: false
+        }
+      ]
+    : [];
 const revealedAt29000 = revealedAt(29_000n);
 
 const unmount: (() => Promise<void>)[] = [];
@@ -90,10 +135,19 @@ async function sellerPage(service: RaffleService, blocks: readonly bigint[]) {
     return null;
   }
   const root = createRoot(container as unknown as Element);
-  unmount.push(() => act(async () => { root.unmount(); }));
+  unmount.push(() =>
+    act(async () => {
+      root.unmount();
+    })
+  );
   for (const block of blocks) {
-    await act(async () => { root.render(createElement(Page, { snapshot: drawnAt(block) })); });
-    for (let tick = 0; tick < 20; tick++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    await act(async () => {
+      root.render(createElement(Page, { snapshot: drawnAt(block) }));
+    });
+    for (let tick = 0; tick < 20; tick++)
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
   }
   return seen.at(-1);
 }
@@ -120,7 +174,9 @@ describe("P12 the reveal time on the seller pages", () => {
   });
 
   it("control: tries a read that failed for another reason again at the next raffle block", async () => {
-    const { node, service } = fakeNode(() => { throw new Error("backend unavailable"); });
+    const { node, service } = fakeNode(() => {
+      throw new Error("backend unavailable");
+    });
     expect(await sellerPage(service, [HEAD, HEAD + 1n])).toBe(blockTime(HEAD));
     expect(node.logReads).toBe(2);
   });

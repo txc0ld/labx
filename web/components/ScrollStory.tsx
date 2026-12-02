@@ -31,7 +31,7 @@ export function ScrollStory() {
     let listening = false;
 
     const reset = () => {
-      root.querySelectorAll<HTMLElement>("[data-story-character]").forEach((character) => {
+      root.querySelectorAll<HTMLElement>("[data-story-character]").forEach(character => {
         character.style.removeProperty("--story-x");
         character.style.removeProperty("--story-y");
         character.style.removeProperty("--story-r");
@@ -45,8 +45,8 @@ export function ScrollStory() {
       root.querySelectorAll<HTMLElement>("[data-story]").forEach((section, storyIndex) => {
         const rect = section.getBoundingClientRect();
         const progress = Math.max(0, Math.min(1, (viewportHeight - rect.top) / (viewportHeight + rect.height)));
-        const entryStrength = progress < .28 ? 1 - progress / .28 : 0;
-        const exitStrength = progress > .72 ? (progress - .72) / .28 : 0;
+        const entryStrength = progress < 0.28 ? 1 - progress / 0.28 : 0;
+        const exitStrength = progress > 0.72 ? (progress - 0.72) / 0.28 : 0;
         const strength = Math.max(entryStrength, exitStrength);
         const direction = exitStrength > 0 ? -1 : 1;
 
@@ -58,7 +58,7 @@ export function ScrollStory() {
           character.style.setProperty("--story-x", `${x.toFixed(2)}px`);
           character.style.setProperty("--story-y", `${y.toFixed(2)}px`);
           character.style.setProperty("--story-r", `${rotation.toFixed(2)}deg`);
-          character.style.setProperty("--story-opacity", String(1 - strength * .42));
+          character.style.setProperty("--story-opacity", String(1 - strength * 0.42));
         });
       });
     };
@@ -106,27 +106,31 @@ export function ScrollStory() {
     <div className="scroll-stories" ref={rootRef}>
       {STORIES.map((story, storyIndex) => (
         <React.Fragment key={story.title}>
-        <section className="scroll-story" data-story>
-          <h2 className="scroll-story-heading">
-            <span className="sr">{story.title}</span>
-            <span aria-hidden="true">
-              {story.title.split(" ").map((word, wordIndex) => (
-                <React.Fragment key={`${story.title}-${word}`}>
-                  <span className="scroll-story-word">
-                    {Array.from(word, (character, characterIndex) => (
-                      <span className="scroll-story-character" data-story-character key={`${word}-${characterIndex}`}>{character}</span>
-                    ))}
-                  </span>
-                  {wordIndex < story.title.split(" ").length - 1 ? " " : null}
-                </React.Fragment>
-              ))}
-            </span>
-          </h2>
-          <div className="scroll-story-copy">
-            <Link href={story.href}>{story.link} <span aria-hidden="true">↗</span></Link>
-          </div>
-        </section>
-        {storyIndex === 0 ? <PixelDivider /> : null}
+          <section className="scroll-story" data-story>
+            <h2 className="scroll-story-heading">
+              <span className="sr">{story.title}</span>
+              <span aria-hidden="true">
+                {story.title.split(" ").map((word, wordIndex) => (
+                  <React.Fragment key={`${story.title}-${word}`}>
+                    <span className="scroll-story-word">
+                      {Array.from(word, (character, characterIndex) => (
+                        <span className="scroll-story-character" data-story-character key={`${word}-${characterIndex}`}>
+                          {character}
+                        </span>
+                      ))}
+                    </span>
+                    {wordIndex < story.title.split(" ").length - 1 ? " " : null}
+                  </React.Fragment>
+                ))}
+              </span>
+            </h2>
+            <div className="scroll-story-copy">
+              <Link href={story.href}>
+                {story.link} <span aria-hidden="true">↗</span>
+              </Link>
+            </div>
+          </section>
+          {storyIndex === 0 ? <PixelDivider /> : null}
         </React.Fragment>
       ))}
     </div>

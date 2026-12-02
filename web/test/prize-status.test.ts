@@ -13,17 +13,45 @@ function snapshot(phase: number, escrowed: boolean, listed = phase >= 1): Raffle
     id: 3n,
     block: { number: 50n, hash: zeroHash, timestamp: NOW },
     raffle: {
-      seller: zeroAddress, nft: zeroAddress, tokenId: 7n, salesEnd: NOW - 3_600n, createdAt: 1n, drawnAt: 0n, vrfRequestedAt: 0n, phase,
-      escrowed, snapshotted: false, revealed: false, reserveNonce: zeroHash, reserveCommit: zeroHash, publicHash: zeroHash,
-      lotCursor: 0n, snapshotTotal: 0n, principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n, randomWord: 0n, winner: zeroAddress,
-      packCount: 0, title: "Night garden"
+      seller: zeroAddress,
+      nft: zeroAddress,
+      tokenId: 7n,
+      salesEnd: NOW - 3_600n,
+      createdAt: 1n,
+      drawnAt: 0n,
+      vrfRequestedAt: 0n,
+      phase,
+      escrowed,
+      snapshotted: false,
+      revealed: false,
+      reserveNonce: zeroHash,
+      reserveCommit: zeroHash,
+      publicHash: zeroHash,
+      lotCursor: 0n,
+      snapshotTotal: 0n,
+      principalEscrow: 0n,
+      feeEscrow: 0n,
+      vrfRequestId: 0n,
+      randomWord: 0n,
+      winner: zeroAddress,
+      packCount: 0,
+      title: "Night garden"
     },
     packs: [],
     policy: { ...fixtureTrust.expectedPolicy, termsHash: PUBLISHED_TERMS_HASH },
-    admission: { status: listed ? "opened" : "not-opened", reviewHash: null, record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: listed } },
+    admission: {
+      status: listed ? "opened" : "not-opened",
+      reviewHash: null,
+      record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: listed }
+    },
     accounting: { grossPrincipal: 0n, buyerFees: 0n },
-    lotCount: 0n, paused: false, owner: zeroAddress, ethEnabled: false,
-    drawStartGrace: 0n, randomnessGrace: 0n, revealGrace: 0n
+    lotCount: 0n,
+    paused: false,
+    owner: zeroAddress,
+    ethEnabled: false,
+    drawStartGrace: 0n,
+    randomnessGrace: 0n,
+    revealGrace: 0n
   };
 }
 

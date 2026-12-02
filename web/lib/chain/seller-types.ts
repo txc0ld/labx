@@ -10,7 +10,7 @@ type SellerRaffleActivityByName = {
     transactionHash: Hex;
     logIndex: number;
     blockNumber: bigint;
-  }
+  };
 };
 
 export type SellerRaffleActivity = SellerRaffleActivityByName[SellerFinancialEventName];

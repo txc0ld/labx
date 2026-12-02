@@ -17,11 +17,18 @@ const RAFFLE: Address = "0x8b0332D0ca48908e174F42eA1b3123e63f3F4327";
 
 /** The page's getRaffle read at its attested block, answered by a backend that has not imported that block yet. */
 async function laggingRead() {
-  const client = createPublicClient({ transport: custom({ async request({ method }) {
-    if (method === "eth_call") throw Object.assign(new Error("header not found"), { code: -32000 });
-    throw new Error(`No ${method} in this test.`);
-  } }) });
-  return client.readContract({ address: RAFFLE, abi: raffleAbi, functionName: "getRaffle", args: [7n], blockNumber: 9_000_000n }).then(() => null, (error: unknown) => error);
+  const client = createPublicClient({
+    transport: custom({
+      async request({ method }) {
+        if (method === "eth_call") throw Object.assign(new Error("header not found"), { code: -32000 });
+        throw new Error(`No ${method} in this test.`);
+      }
+    })
+  });
+  return client.readContract({ address: RAFFLE, abi: raffleAbi, functionName: "getRaffle", args: [7n], blockNumber: 9_000_000n }).then(
+    () => null,
+    (error: unknown) => error
+  );
 }
 
 describe("AA-20 the raffle page after a failed read", () => {
@@ -37,6 +44,9 @@ describe("AA-20 the raffle page after a failed read", () => {
   });
 
   it("keeps LABx's own plain sentences", () => {
-    expect(loadFailure(new Error("The network hasn’t caught up yet. Try again in a moment."))).toEqual({ kind: "error", message: "The network hasn’t caught up yet. Try again in a moment." });
+    expect(loadFailure(new Error("The network hasn’t caught up yet. Try again in a moment."))).toEqual({
+      kind: "error",
+      message: "The network hasn’t caught up yet. Try again in a moment."
+    });
   });
 });

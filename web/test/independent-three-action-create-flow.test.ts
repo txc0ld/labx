@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { keccak256, toBytes, type Address } from "viem";
-import { advanceCreateGeneration, assertCreateGeneration, captureCreateGeneration, encodeDraft, finishCreate, recoverCreateTransaction, retireUnsentCreate, type CreateRecord } from "../lib/chain/create-flow";
+import {
+  advanceCreateGeneration,
+  assertCreateGeneration,
+  captureCreateGeneration,
+  encodeDraft,
+  finishCreate,
+  recoverCreateTransaction,
+  retireUnsentCreate,
+  type CreateRecord
+} from "../lib/chain/create-flow";
 import { transactionIntent } from "../lib/chain/pending-journal";
 import { SubmissionNotDispatchedError } from "../lib/chain/submission-errors";
 import type { RaffleService, WalletSessionPort } from "../lib/chain/ports";
@@ -18,7 +27,11 @@ const draft: DraftInput = {
   reserveNonce: hash("independent-nonce"),
   reserveCommit: hash("independent-commit"),
   title: "Independent create recovery",
-  packs: standardMembershipPacks((_tier, index) => ({ priceUsdc: 25_000_000n + BigInt(index), bonusEntries: index + 1, maxSupply: 10 + index }))
+  packs: standardMembershipPacks((_tier, index) => ({
+    priceUsdc: 25_000_000n + BigInt(index),
+    bonusEntries: index + 1,
+    maxSupply: 10 + index
+  }))
 };
 const initialRecord: Extract<CreateRecord, { kind: "draft" }> = {
   kind: "draft",
@@ -80,8 +93,12 @@ function wallet(): WalletSessionPort {
     connect: async () => connected,
     refresh: async () => connected,
     disconnect: () => undefined,
-    assertCurrent: async expected => { expect(expected).toEqual(connected); },
-    requestTransaction: async () => { throw new Error("Unexpected direct wallet request in coordinator test."); },
+    assertCurrent: async expected => {
+      expect(expected).toEqual(connected);
+    },
+    requestTransaction: async () => {
+      throw new Error("Unexpected direct wallet request in coordinator test.");
+    },
     signMessage: async () => hash("unused-signature")
   };
 }
@@ -89,12 +106,18 @@ function wallet(): WalletSessionPort {
 function memoryStorage() {
   const map = new Map<string, string>();
   const storage: Storage = {
-    get length() { return map.size; },
+    get length() {
+      return map.size;
+    },
     clear: () => map.clear(),
     getItem: key => map.get(key) ?? null,
     key: index => [...map.keys()][index] ?? null,
-    removeItem: key => { map.delete(key); },
-    setItem: (key, value) => { map.set(key, value); }
+    removeItem: key => {
+      map.delete(key);
+    },
+    setItem: (key, value) => {
+      map.set(key, value);
+    }
   };
   return { map, storage };
 }
@@ -106,7 +129,10 @@ function service(overrides: Partial<RaffleService> = {}): RaffleService {
     manifest: { chainId: 31337, address: raffle },
     pending: async () => null,
     prepare: async () => prepared,
-    submit: async (input: Parameters<RaffleService["submit"]>[0]) => { input.beforeRequest?.(checkpoint); return submitted; },
+    submit: async (input: Parameters<RaffleService["submit"]>[0]) => {
+      input.beforeRequest?.(checkpoint);
+      return submitted;
+    },
     confirm: async ({ beforeJournalClear }: Parameters<RaffleService["confirm"]>[0]) => {
       beforeJournalClear?.({ receipt, pending: null });
       return { kind: "confirmed", hash: receipt.hash, blockNumber: receipt.blockNumber, replacedHash: null, receipt };
@@ -115,7 +141,16 @@ function service(overrides: Partial<RaffleService> = {}): RaffleService {
     acknowledgeOutcome: async (input: Parameters<RaffleService["acknowledgeOutcome"]>[0]) => input.acknowledge(),
     resolveCreatedDraft: async () => canonical,
     readRaffle: async () => canonical,
-    readAccount: async () => ({ account: seller, snapshot: canonical, principal: 0n, fee: 0n, usdcBalance: 0n, usdcAllowance: 0n, nftOwner: raffle, nftApproved: true }),
+    readAccount: async () => ({
+      account: seller,
+      snapshot: canonical,
+      principal: 0n,
+      fee: 0n,
+      usdcBalance: 0n,
+      usdcAllowance: 0n,
+      nftOwner: raffle,
+      nftApproved: true
+    }),
     resume: async () => null,
     ...overrides
   } as unknown as RaffleService;
@@ -144,18 +179,44 @@ describe("independent create coordinator recovery boundaries", () => {
       }
       const successfulReceipt = { ...receipt, hash: transaction.hash };
       beforeJournalClear?.({ receipt: successfulReceipt, pending: null });
-      return { kind: "confirmed" as const, hash: transaction.hash, blockNumber: successfulReceipt.blockNumber, replacedHash: null, receipt: successfulReceipt };
+      return {
+        kind: "confirmed" as const,
+        hash: transaction.hash,
+        blockNumber: successfulReceipt.blockNumber,
+        replacedHash: null,
+        receipt: successfulReceipt
+      };
     });
     const fixture = service({ submit, confirm });
-    const save = (next: typeof current) => { current = next; };
+    const save = (next: typeof current) => {
+      current = next;
+    };
 
-    await expect(finishCreate({ service: fixture, wallet: wallet(), draft, record: current, save, assertIntent: () => undefined, onStep: () => undefined }))
-      .rejects.toThrow(/reverted or was cancelled/i);
+    await expect(
+      finishCreate({
+        service: fixture,
+        wallet: wallet(),
+        draft,
+        record: current,
+        save,
+        assertIntent: () => undefined,
+        onStep: () => undefined
+      })
+    ).rejects.toThrow(/reverted or was cancelled/i);
     expect(current.pending).toBeNull();
     expect(submit).toHaveBeenCalledTimes(1);
 
-    await expect(finishCreate({ service: fixture, wallet: wallet(), draft, record: current, save, assertIntent: () => undefined, onStep: () => undefined }))
-      .resolves.toMatchObject({ id: 9n });
+    await expect(
+      finishCreate({
+        service: fixture,
+        wallet: wallet(),
+        draft,
+        record: current,
+        save,
+        assertIntent: () => undefined,
+        onStep: () => undefined
+      })
+    ).resolves.toMatchObject({ id: 9n });
     expect(submit).toHaveBeenCalledTimes(2);
   });
 
@@ -169,14 +230,34 @@ describe("independent create coordinator recovery boundaries", () => {
       return submitted;
     });
     const fixture = service({ prepare, submit });
-    const save = (next: typeof current) => { current = next; };
+    const save = (next: typeof current) => {
+      current = next;
+    };
 
-    await expect(finishCreate({ service: fixture, wallet: wallet(), draft, record: current, save, assertIntent: () => undefined, onStep: () => undefined }))
-      .rejects.toThrow(/fresh simulation failed before provider/i);
+    await expect(
+      finishCreate({
+        service: fixture,
+        wallet: wallet(),
+        draft,
+        record: current,
+        save,
+        assertIntent: () => undefined,
+        onStep: () => undefined
+      })
+    ).rejects.toThrow(/fresh simulation failed before provider/i);
     expect(providerCalls).toBe(0);
 
-    await expect(finishCreate({ service: fixture, wallet: wallet(), draft, record: current, save, assertIntent: () => undefined, onStep: () => undefined }))
-      .resolves.toMatchObject({ id: 9n });
+    await expect(
+      finishCreate({
+        service: fixture,
+        wallet: wallet(),
+        draft,
+        record: current,
+        save,
+        assertIntent: () => undefined,
+        onStep: () => undefined
+      })
+    ).resolves.toMatchObject({ id: 9n });
     expect(providerCalls).toBe(1);
     expect(prepare).toHaveBeenCalledTimes(2);
     expect(submit).toHaveBeenCalledTimes(2);
@@ -196,7 +277,9 @@ describe("independent create coordinator recovery boundaries", () => {
       service: fixture,
       wallet: wallet(),
       record: current,
-      save: next => { current = next; },
+      save: next => {
+        current = next;
+      },
       assertIntent: () => undefined,
       hash: receipt.hash
     });
@@ -220,15 +303,20 @@ describe("independent create coordinator recovery boundaries", () => {
       }
     });
 
-    await expect(finishCreate({
-      service: fixture,
-      wallet: wallet(),
-      draft,
-      record: current,
-      save: next => { current = next; saved.push(next); },
-      assertIntent: () => undefined,
-      onStep: () => undefined
-    })).resolves.toMatchObject({ id: 9n });
+    await expect(
+      finishCreate({
+        service: fixture,
+        wallet: wallet(),
+        draft,
+        record: current,
+        save: next => {
+          current = next;
+          saved.push(next);
+        },
+        assertIntent: () => undefined,
+        onStep: () => undefined
+      })
+    ).resolves.toMatchObject({ id: 9n });
 
     expect(saved).toContainEqual(expect.objectContaining({ pending: { step: "createDraft", hash: receipt.hash, checkpoint } }));
     expect(submit).not.toHaveBeenCalled();
@@ -242,11 +330,27 @@ describe("independent create coordinator recovery boundaries", () => {
     const fixture = service({
       submit,
       pending: async () => null,
-      inspectOutcome: async () => ({ kind: "confirmed", hash: receipt.hash, blockNumber: receipt.blockNumber, replacedHash: null, receipt: { ...receipt, nonce: receipt.nonce + 1 } })
+      inspectOutcome: async () => ({
+        kind: "confirmed",
+        hash: receipt.hash,
+        blockNumber: receipt.blockNumber,
+        replacedHash: null,
+        receipt: { ...receipt, nonce: receipt.nonce + 1 }
+      })
     });
 
-    await expect(recoverCreateTransaction({ service: fixture, wallet: wallet(), record: current, save: next => { current = next; }, assertIntent: () => undefined, hash: receipt.hash }))
-      .rejects.toThrow(/saved creation nonce/i);
+    await expect(
+      recoverCreateTransaction({
+        service: fixture,
+        wallet: wallet(),
+        record: current,
+        save: next => {
+          current = next;
+        },
+        assertIntent: () => undefined,
+        hash: receipt.hash
+      })
+    ).rejects.toThrow(/saved creation nonce/i);
     expect(current).toEqual(saved);
     expect(submit).not.toHaveBeenCalled();
   });
@@ -267,12 +371,25 @@ describe("independent create coordinator recovery boundaries", () => {
       }
     ];
     for (const value of cases) {
-      const saved: Extract<CreateRecord, { kind: "draft" }> = { ...initialRecord, pending: { step: "createDraft", hash: null, checkpoint: value.checkpoint } };
+      const saved: Extract<CreateRecord, { kind: "draft" }> = {
+        ...initialRecord,
+        pending: { step: "createDraft", hash: null, checkpoint: value.checkpoint }
+      };
       let current = saved;
       const submit = vi.fn();
       const fixture = service({ submit, pending: async () => null, inspectOutcome: async () => value.outcome });
-      await expect(recoverCreateTransaction({ service: fixture, wallet: wallet(), record: current, save: next => { current = next; }, assertIntent: () => undefined, hash: receipt.hash }))
-        .rejects.toThrow(value.message);
+      await expect(
+        recoverCreateTransaction({
+          service: fixture,
+          wallet: wallet(),
+          record: current,
+          save: next => {
+            current = next;
+          },
+          assertIntent: () => undefined,
+          hash: receipt.hash
+        })
+      ).rejects.toThrow(value.message);
       expect(current, value.label).toEqual(saved);
       expect(submit).not.toHaveBeenCalled();
     }
@@ -290,8 +407,17 @@ describe("independent create coordinator recovery boundaries", () => {
       }
     });
 
-    await expect(finishCreate({ service: fixture, wallet: wallet(), draft, record: initialRecord, save: () => undefined, assertIntent: () => undefined, onStep: () => undefined }))
-      .rejects.toThrow(/unrelated wallet transaction/i);
+    await expect(
+      finishCreate({
+        service: fixture,
+        wallet: wallet(),
+        draft,
+        record: initialRecord,
+        save: () => undefined,
+        assertIntent: () => undefined,
+        onStep: () => undefined
+      })
+    ).rejects.toThrow(/unrelated wallet transaction/i);
     expect(prepare).not.toHaveBeenCalled();
     expect(submit).not.toHaveBeenCalled();
   });
@@ -302,8 +428,18 @@ describe("independent create coordinator recovery boundaries", () => {
     const inspectOutcome = vi.fn();
     const fixture = service({ pending: async () => null, inspectOutcome });
 
-    await expect(recoverCreateTransaction({ service: fixture, wallet: wallet(), record: current, save: next => { current = next; }, assertIntent: () => undefined, hash: receipt.hash }))
-      .rejects.toThrow(/older saved custody send has no nonce checkpoint/i);
+    await expect(
+      recoverCreateTransaction({
+        service: fixture,
+        wallet: wallet(),
+        record: current,
+        save: next => {
+          current = next;
+        },
+        assertIntent: () => undefined,
+        hash: receipt.hash
+      })
+    ).rejects.toThrow(/older saved custody send has no nonce checkpoint/i);
     expect(current).toEqual(saved);
     expect(inspectOutcome).not.toHaveBeenCalled();
   });
@@ -334,8 +470,16 @@ describe("independent create coordinator recovery boundaries", () => {
       const key = `independent-protected-${index}`;
       const raw = JSON.stringify(value.record);
       storage.setItem(key, raw);
-      await expect(retireUnsentCreate({ service: service({ pending: async () => value.journal }), wallet: wallet(), storage, key, expected: value.record, assertIntent: () => undefined }))
-        .rejects.toThrow(/on-chain creation|unresolved wallet transaction/i);
+      await expect(
+        retireUnsentCreate({
+          service: service({ pending: async () => value.journal }),
+          wallet: wallet(),
+          storage,
+          key,
+          expected: value.record,
+          assertIntent: () => undefined
+        })
+      ).rejects.toThrow(/on-chain creation|unresolved wallet transaction/i);
       expect(storage.getItem(key)).toBe(raw);
       expect(storage.getItem(`${key}:generation`)).toBeNull();
     }
@@ -362,28 +506,65 @@ describe("independent create coordinator recovery boundaries", () => {
       throw new Error("The wallet response is uncertain. Check its activity.");
     });
     const fixture = service({
-      pending: async () => providerCalls === 0 ? null : { id: checkpoint.id, hash: null, nonce: checkpoint.nonce, checkpoint },
+      pending: async () => (providerCalls === 0 ? null : { id: checkpoint.id, hash: null, nonce: checkpoint.nonce, checkpoint }),
       submit
     });
-    const save = (next: typeof current) => { current = next; };
+    const save = (next: typeof current) => {
+      current = next;
+    };
 
-    await expect(finishCreate({ service: fixture, wallet: wallet(), draft, record: current, save, assertIntent: () => undefined, onStep: () => undefined }))
-      .rejects.toThrow(/wallet response is uncertain/i);
+    await expect(
+      finishCreate({
+        service: fixture,
+        wallet: wallet(),
+        draft,
+        record: current,
+        save,
+        assertIntent: () => undefined,
+        onStep: () => undefined
+      })
+    ).rejects.toThrow(/wallet response is uncertain/i);
     expect(current.pending).toEqual({ step: "createDraft", hash: null, checkpoint });
 
-    await expect(finishCreate({ service: fixture, wallet: wallet(), draft, record: current, save, assertIntent: () => undefined, onStep: () => undefined }))
-      .rejects.toThrow(/uncertain|recover/i);
+    await expect(
+      finishCreate({
+        service: fixture,
+        wallet: wallet(),
+        draft,
+        record: current,
+        save,
+        assertIntent: () => undefined,
+        onStep: () => undefined
+      })
+    ).rejects.toThrow(/uncertain|recover/i);
     expect(providerCalls).toBe(1);
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
   it("sends nothing when durable coordinator storage fails before submission", async () => {
     let submitCalls = 0;
-    const fixture = service({ submit: async input => { input.beforeRequest?.(checkpoint); submitCalls += 1; return submitted; } });
-    const save = () => { throw new Error("independent storage failure"); };
+    const fixture = service({
+      submit: async input => {
+        input.beforeRequest?.(checkpoint);
+        submitCalls += 1;
+        return submitted;
+      }
+    });
+    const save = () => {
+      throw new Error("independent storage failure");
+    };
 
-    await expect(finishCreate({ service: fixture, wallet: wallet(), draft, record: initialRecord, save, assertIntent: () => undefined, onStep: () => undefined }))
-      .rejects.toThrow(/independent storage failure/i);
+    await expect(
+      finishCreate({
+        service: fixture,
+        wallet: wallet(),
+        draft,
+        record: initialRecord,
+        save,
+        assertIntent: () => undefined,
+        onStep: () => undefined
+      })
+    ).rejects.toThrow(/independent storage failure/i);
     expect(submitCalls).toBe(0);
   });
 
@@ -401,15 +582,19 @@ describe("independent create coordinator recovery boundaries", () => {
     });
     const save = vi.fn();
 
-    await expect(finishCreate({
-      service: fixture,
-      wallet: wallet(),
-      draft,
-      record: initialRecord,
-      save,
-      assertIntent: () => { if (!active) throw new Error("intent retired"); },
-      onStep: () => undefined
-    })).rejects.toThrow(/intent retired/i);
+    await expect(
+      finishCreate({
+        service: fixture,
+        wallet: wallet(),
+        draft,
+        record: initialRecord,
+        save,
+        assertIntent: () => {
+          if (!active) throw new Error("intent retired");
+        },
+        onStep: () => undefined
+      })
+    ).rejects.toThrow(/intent retired/i);
     expect(providerCalls).toBe(0);
   });
 });

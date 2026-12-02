@@ -10,7 +10,9 @@ function membershipSummary(purchases: readonly HistoryItem[], account: AccountRa
   const counts = new Map<string, number>();
   for (const purchase of purchases) {
     const quantity = BigInt(purchase.quantity);
-    const matches = account.snapshot.packs.filter(pack => pack.priceUsdc * quantity === purchase.principal && BigInt(pack.bonusEntries) * quantity === BigInt(purchase.bonusEntries));
+    const matches = account.snapshot.packs.filter(
+      pack => pack.priceUsdc * quantity === purchase.principal && BigInt(pack.bonusEntries) * quantity === BigInt(purchase.bonusEntries)
+    );
     const name = matches.length === 1 ? matches[0].name : "Membership";
     counts.set(name, (counts.get(name) ?? 0) + purchase.quantity);
   }

@@ -47,16 +47,15 @@ describe("bounded legacy bot check-in requests", () => {
     expect(set).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "{",
-    "[]",
-    new Uint8Array([0xc3, 0x28])
-  ])("rejects malformed JSON, non-object JSON and invalid UTF-8 before persistence", async body => {
-    const set = vi.spyOn(MemoryStore.prototype, "set");
-    const response = await POST(request(body));
-    expect(response.status).toBe(401);
-    expect(set).not.toHaveBeenCalled();
-  });
+  it.each(["{", "[]", new Uint8Array([0xc3, 0x28])])(
+    "rejects malformed JSON, non-object JSON and invalid UTF-8 before persistence",
+    async body => {
+      const set = vi.spyOn(MemoryStore.prototype, "set");
+      const response = await POST(request(body));
+      expect(response.status).toBe(401);
+      expect(set).not.toHaveBeenCalled();
+    }
+  );
 
   it.each([
     ["wrong-token", "0x12"],

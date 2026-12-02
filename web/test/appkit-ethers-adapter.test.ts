@@ -85,7 +85,7 @@ describe("pinned UniversalProvider EVM boundary", () => {
 });
 
 function provider(account: string): WalletProvider {
-  return { request: vi.fn(async ({ method }) => method === "eth_accounts" ? [account] : "0xaa36a7") };
+  return { request: vi.fn(async ({ method }) => (method === "eth_accounts" ? [account] : "0xaa36a7")) };
 }
 
 function announce(target: EventTarget, rdns: string, name: string, walletProvider: WalletProvider) {

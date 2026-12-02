@@ -9,9 +9,7 @@ export type NotificationActivity = {
   blockNumber: string;
   logIndex: number;
 };
-export type NotificationReadWatermark =
-  | { kind: "legacy"; identity: string }
-  | { kind: "ordered"; activity: NotificationActivity };
+export type NotificationReadWatermark = { kind: "legacy"; identity: string } | { kind: "ordered"; activity: NotificationActivity };
 const POLL_MS = 60_000;
 const READ_EVENT = "labx-notifications-read";
 
@@ -45,7 +43,8 @@ export function NotificationsBell() {
         const transactionHash = Reflect.get(item, "transactionHash");
         const blockNumber = Reflect.get(item, "blockNumber");
         const logIndex = Reflect.get(item, "logIndex");
-        if (typeof blockHash !== "string" || typeof transactionHash !== "string" || !isBlockNumber(blockNumber) || !isLogIndex(logIndex)) return;
+        if (typeof blockHash !== "string" || typeof transactionHash !== "string" || !isBlockNumber(blockNumber) || !isLogIndex(logIndex))
+          return;
         const activity = { deployment, identity: `${blockHash}:${transactionHash}:${logIndex}`, blockNumber, logIndex };
         const latest = selectLatestActivity(latestRef.current, activity);
         latestRef.current = latest;
@@ -106,7 +105,17 @@ export function NotificationsBell() {
       title="Notifications"
       onClick={markVisibleActivityRead}
     >
-      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg
+        width="21"
+        height="21"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
         <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
         <path d="M10 21h4" />
       </svg>
@@ -124,10 +133,7 @@ export function markNotificationRead(activity: NotificationActivity): void {
   }
 }
 
-export function selectLatestActivity(
-  current: NotificationActivity | null,
-  candidate: NotificationActivity
-): NotificationActivity {
+export function selectLatestActivity(current: NotificationActivity | null, candidate: NotificationActivity): NotificationActivity {
   if (!current || current.deployment !== candidate.deployment) return candidate;
   return compareActivity(candidate, current) >= 0 ? candidate : current;
 }
@@ -157,25 +163,18 @@ export function advanceWatermark(
 ): NotificationReadWatermark {
   if (!current) return { kind: "ordered", activity: candidate };
   if (current.kind === "legacy") {
-    return current.identity === candidate.identity || replaceUnknownLegacy
-      ? { kind: "ordered", activity: candidate }
-      : current;
+    return current.identity === candidate.identity || replaceUnknownLegacy ? { kind: "ordered", activity: candidate } : current;
   }
   if (current.activity.deployment !== candidate.deployment) return current;
-  return compareActivity(candidate, current.activity) >= 0
-    ? { kind: "ordered", activity: candidate }
-    : current;
+  return compareActivity(candidate, current.activity) >= 0 ? { kind: "ordered", activity: candidate } : current;
 }
 
-export function isNotificationUnread(
-  latest: NotificationActivity,
-  watermark: NotificationReadWatermark | null
-): boolean {
+export function isNotificationUnread(latest: NotificationActivity, watermark: NotificationReadWatermark | null): boolean {
   if (!watermark) return true;
   if (watermark.kind === "legacy") return watermark.identity !== latest.identity;
   if (watermark.activity.deployment !== latest.deployment) return true;
   const order = compareActivity(latest, watermark.activity);
-  return order > 0 || order === 0 && latest.identity !== watermark.activity.identity;
+  return order > 0 || (order === 0 && latest.identity !== watermark.activity.identity);
 }
 
 function compareActivity(left: NotificationActivity, right: NotificationActivity): number {
@@ -211,7 +210,11 @@ function storageKey(deployment: string): string {
 
 function readWatermark(deployment: string): NotificationReadWatermark | null {
   let raw: string | null;
-  try { raw = localStorage.getItem(storageKey(deployment)); } catch { return null; }
+  try {
+    raw = localStorage.getItem(storageKey(deployment));
+  } catch {
+    return null;
+  }
   if (raw === null) return null;
   try {
     const value: unknown = JSON.parse(raw);

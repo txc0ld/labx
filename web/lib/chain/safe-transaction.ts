@@ -35,11 +35,13 @@ function object(value: unknown, message = "Invalid Safe Transaction Builder file
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]) {
   const actual = Object.keys(value).sort();
   const expected = [...keys].sort();
-  if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) throw new Error("Safe transaction file contains unsupported fields.");
+  if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index]))
+    throw new Error("Safe transaction file contains unsupported fields.");
 }
 
 function canonicalHex(value: unknown, bytes?: number): Hex {
-  if (typeof value !== "string" || !isHex(value, { strict: true }) || bytes !== undefined && value.length !== 2 + bytes * 2) throw new Error("Safe transaction file contains invalid hex data.");
+  if (typeof value !== "string" || !isHex(value, { strict: true }) || (bytes !== undefined && value.length !== 2 + bytes * 2))
+    throw new Error("Safe transaction file contains invalid hex data.");
   return `0x${value.slice(2).toLowerCase()}`;
 }
 
@@ -48,17 +50,28 @@ function exactCalldata(intent: OwnerExecutionIntent): Hex {
   canonicalHex(intent.action.expectedReviewHash, 32);
   if (intent.action.kind === "approveRaffle") {
     const attestations = intent.action.attestations;
-    if (!attestations.canonicalProvenance || !attestations.transferRestrictions || !attestations.drawFunding) throw new Error("Owner approval attestations are incomplete.");
+    if (!attestations.canonicalProvenance || !attestations.transferRestrictions || !attestations.drawFunding)
+      throw new Error("Owner approval attestations are incomplete.");
   } else if (intent.action.kind !== "revokeRaffleApproval") throw new Error("Unsupported owner action.");
-  return encodeFunctionData({ abi: raffleAbi, functionName: intent.action.kind, args: [intent.action.id, intent.action.expectedReviewHash] });
+  return encodeFunctionData({
+    abi: raffleAbi,
+    functionName: intent.action.kind,
+    args: [intent.action.id, intent.action.expectedReviewHash]
+  });
 }
 
 function validateIntent(intent: OwnerExecutionIntent, manifest: DeploymentManifest): Hex {
   const data = exactCalldata(intent);
-  if (intent.chainId !== manifest.chainId || !sameAddress(intent.to, manifest.address) || intent.value !== 0n
-    || canonicalHex(intent.runtimeCodeHash, 32) !== canonicalHex(manifest.runtimeCodeHash, 32)
-    || !isAddress(intent.from) || /^0x0{40}$/i.test(intent.from)
-    || canonicalHex(intent.data) !== canonicalHex(data)) throw new Error("Owner execution intent does not match this Safe transaction file.");
+  if (
+    intent.chainId !== manifest.chainId ||
+    !sameAddress(intent.to, manifest.address) ||
+    intent.value !== 0n ||
+    canonicalHex(intent.runtimeCodeHash, 32) !== canonicalHex(manifest.runtimeCodeHash, 32) ||
+    !isAddress(intent.from) ||
+    /^0x0{40}$/i.test(intent.from) ||
+    canonicalHex(intent.data) !== canonicalHex(data)
+  )
+    throw new Error("Owner execution intent does not match this Safe transaction file.");
   return data;
 }
 
@@ -79,7 +92,11 @@ export function safeTransactionChecksum(batch: Record<string, unknown>): Hex {
   return keccak256(toBytes(serialized));
 }
 
-export function safeTransactionFile({ intent, manifest, createdAt }: {
+export function safeTransactionFile({
+  intent,
+  manifest,
+  createdAt
+}: {
   intent: OwnerExecutionIntent;
   manifest: DeploymentManifest;
   createdAt: number;
@@ -110,26 +127,45 @@ export function safeTransactionFile({ intent, manifest, createdAt }: {
   return { filename, content: JSON.stringify(batch, null, 2), batch };
 }
 
-export function parseSafeTransactionFile(raw: string, { intent, manifest }: {
-  intent: OwnerExecutionIntent;
-  manifest: DeploymentManifest;
-}): SafeTransactionBatch {
+export function parseSafeTransactionFile(
+  raw: string,
+  {
+    intent,
+    manifest
+  }: {
+    intent: OwnerExecutionIntent;
+    manifest: DeploymentManifest;
+  }
+): SafeTransactionBatch {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 32_768) throw new Error("Invalid Safe Transaction Builder file.");
   const root = object(JSON.parse(raw));
   exactKeys(root, ["version", "chainId", "createdAt", "meta", "transactions"]);
   const meta = object(root.meta);
   exactKeys(meta, ["name", "description", "txBuilderVersion", "createdFromSafeAddress", "createdFromOwnerAddress", "checksum"]);
-  if (!Array.isArray(root.transactions) || root.transactions.length !== 1) throw new Error("Safe transaction file must contain exactly one call.");
+  if (!Array.isArray(root.transactions) || root.transactions.length !== 1)
+    throw new Error("Safe transaction file must contain exactly one call.");
   const transaction = object(root.transactions[0]);
   exactKeys(transaction, ["to", "value", "data"]);
   const expectedData = validateIntent(intent, manifest);
-  if (root.version !== "1.0" || root.chainId !== manifest.chainId.toString()
-    || !Number.isSafeInteger(root.createdAt) || (root.createdAt as number) < 0
-    || typeof meta.name !== "string" || typeof meta.description !== "string" || meta.txBuilderVersion !== "2.0.1"
-    || meta.createdFromOwnerAddress !== "" || typeof meta.createdFromSafeAddress !== "string" || !isAddress(meta.createdFromSafeAddress)
-    || !sameAddress(meta.createdFromSafeAddress, intent.from)
-    || typeof transaction.to !== "string" || !isAddress(transaction.to) || !sameAddress(transaction.to, manifest.address)
-    || transaction.value !== "0" || canonicalHex(transaction.data) !== canonicalHex(expectedData)
-    || canonicalHex(meta.checksum, 32) !== canonicalHex(safeTransactionChecksum(root), 32)) throw new Error("Safe transaction file does not match the reviewed owner call.");
+  if (
+    root.version !== "1.0" ||
+    root.chainId !== manifest.chainId.toString() ||
+    !Number.isSafeInteger(root.createdAt) ||
+    (root.createdAt as number) < 0 ||
+    typeof meta.name !== "string" ||
+    typeof meta.description !== "string" ||
+    meta.txBuilderVersion !== "2.0.1" ||
+    meta.createdFromOwnerAddress !== "" ||
+    typeof meta.createdFromSafeAddress !== "string" ||
+    !isAddress(meta.createdFromSafeAddress) ||
+    !sameAddress(meta.createdFromSafeAddress, intent.from) ||
+    typeof transaction.to !== "string" ||
+    !isAddress(transaction.to) ||
+    !sameAddress(transaction.to, manifest.address) ||
+    transaction.value !== "0" ||
+    canonicalHex(transaction.data) !== canonicalHex(expectedData) ||
+    canonicalHex(meta.checksum, 32) !== canonicalHex(safeTransactionChecksum(root), 32)
+  )
+    throw new Error("Safe transaction file does not match the reviewed owner call.");
   return root as SafeTransactionBatch;
 }

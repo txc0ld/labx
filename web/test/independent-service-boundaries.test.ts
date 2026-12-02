@@ -30,12 +30,7 @@ const commitment: CommitmentInput = {
   privateCommitment: "Private seller material"
 };
 
-async function signed<T>(
-  operation: Parameters<typeof workflowMessage>[0],
-  input: T,
-  account = seller,
-  scoped = context
-) {
+async function signed<T>(operation: Parameters<typeof workflowMessage>[0], input: T, account = seller, scoped = context) {
   return {
     address: account.address,
     input,
@@ -62,14 +57,9 @@ describe("independent authenticated record boundaries", () => {
         throw new Error("durable store unavailable");
       }
     };
-    await expect(
-      saveAuthenticatedCommitment(
-        unavailable,
-        await signed("commitment", commitment),
-        context,
-        verifyMessage
-      )
-    ).rejects.toThrow(/durable store unavailable/);
+    await expect(saveAuthenticatedCommitment(unavailable, await signed("commitment", commitment), context, verifyMessage)).rejects.toThrow(
+      /durable store unavailable/
+    );
 
     const agreement: AgreementRequest = {
       address: seller.address,
@@ -82,19 +72,12 @@ describe("independent authenticated record boundaries", () => {
       signature: "0x"
     };
     agreement.signature = await seller.signMessage({ message: agreementMessage(agreement, context) });
-    await expect(recordAgreement(unavailable, agreement, context, now, verifyMessage)).rejects.toThrow(
-      /durable store unavailable/
-    );
+    await expect(recordAgreement(unavailable, agreement, context, now, verifyMessage)).rejects.toThrow(/durable store unavailable/);
   });
 
   it("keeps private records wallet-bound, integrity-checked and selection-bounded", async () => {
     const store = new MemoryStore();
-    const created = await saveAuthenticatedCommitment(
-      store,
-      await signed("commitment", commitment),
-      context,
-      verifyMessage
-    );
+    const created = await saveAuthenticatedCommitment(store, await signed("commitment", commitment), context, verifyMessage);
     expect(await store.get(`reserve:${created.commit}`)).not.toContain(commitment.privateCommitment);
     await expect(
       recoverAuthenticatedCommitment(
@@ -118,22 +101,15 @@ describe("independent authenticated record boundaries", () => {
     agreement.signature = await seller.signMessage({ message: agreementMessage(agreement, context) });
     const saved = await recordAgreement(store, agreement, context, now, verifyMessage);
     const selection = { raffleIds: [agreement.pieceId], purchases: [] };
-    expect(
-      await privateRecords(store, await signed("private records", selection), context, verifyMessage)
-    ).toMatchObject({ agreements: [{ raffleId: agreement.pieceId, recorded: true }] });
-    expect(
-      await privateRecords(
-        store,
-        await signed("private records", selection, outsider),
-        context,
-        verifyMessage
-      )
-    ).toMatchObject({ agreements: [{ raffleId: agreement.pieceId, recorded: false }] });
+    expect(await privateRecords(store, await signed("private records", selection), context, verifyMessage)).toMatchObject({
+      agreements: [{ raffleId: agreement.pieceId, recorded: true }]
+    });
+    expect(await privateRecords(store, await signed("private records", selection, outsider), context, verifyMessage)).toMatchObject({
+      agreements: [{ raffleId: agreement.pieceId, recorded: false }]
+    });
 
-    await store.set(saved.key, "{\"version\":2}");
-    await expect(
-      privateRecords(store, await signed("private records", selection), context, verifyMessage)
-    ).rejects.toThrow(/invalid/);
+    await store.set(saved.key, '{"version":2}');
+    await expect(privateRecords(store, await signed("private records", selection), context, verifyMessage)).rejects.toThrow(/invalid/);
     expect(() => parseRecordsInput({ raffleIds: Array.from({ length: 31 }, (_, index) => String(index + 1)), purchases: [] })).toThrow(
       /selection/
     );

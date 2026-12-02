@@ -7,7 +7,7 @@ export function observeWalletConnectModal(source: Document | HTMLElement): () =>
   let disposed = false;
 
   function label(control: Element | null | undefined, value: string) {
-    if (!control || control.getAttribute("aria-label")?.trim() && !named.has(control)) return;
+    if (!control || (control.getAttribute("aria-label")?.trim() && !named.has(control))) return;
     if (control.getAttribute("aria-label") !== value) control.setAttribute("aria-label", value);
     named.add(control);
   }
@@ -21,15 +21,29 @@ export function observeWalletConnectModal(source: Document | HTMLElement): () =>
     observe(root);
     if (root instanceof HTMLElement && root.shadowRoot) scan(root.shadowRoot);
     for (const element of root.querySelectorAll("*")) {
-      if (["w3m-header", "wui-icon-button", "wui-certified-switch", "wui-toggle", "w3m-all-wallets-view"].includes(element.localName) && !customElements.get(element.localName) && !pendingDefinitions.has(element.localName)) {
+      if (
+        ["w3m-header", "wui-icon-button", "wui-certified-switch", "wui-toggle", "w3m-all-wallets-view"].includes(element.localName) &&
+        !customElements.get(element.localName) &&
+        !pendingDefinitions.has(element.localName)
+      ) {
         pendingDefinitions.add(element.localName);
-        void customElements.whenDefined(element.localName).then(() => { if (!disposed) scanSource(); });
+        void customElements.whenDefined(element.localName).then(() => {
+          if (!disposed) scanSource();
+        });
       }
-      if (element.matches('[data-testid="w3m-modal-card"][role="alertdialog"], [data-testid="w3m-modal-card"][role="dialog"]')) label(element, "WalletConnect");
+      if (element.matches('[data-testid="w3m-modal-card"][role="alertdialog"], [data-testid="w3m-modal-card"][role="dialog"]'))
+        label(element, "WalletConnect");
       if (element.matches("w3m-header")) {
         for (const host of element.shadowRoot?.querySelectorAll("wui-icon-button") ?? []) {
           const icon = host.getAttribute("icon");
-          const name = icon === "close" ? "Close wallet connection" : icon === "chevronLeft" ? "Back" : icon === "helpCircle" ? "What is a wallet?" : null;
+          const name =
+            icon === "close"
+              ? "Close wallet connection"
+              : icon === "chevronLeft"
+                ? "Back"
+                : icon === "helpCircle"
+                  ? "What is a wallet?"
+                  : null;
           if (name) label(host.shadowRoot?.querySelector("button"), name);
         }
       }

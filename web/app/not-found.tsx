@@ -14,8 +14,12 @@ export default function NotFound() {
       <article className="pearl pad stack">
         <p>The requested page is not available.</p>
         <div className="btn-row">
-          <Link className="btn" href="/">Return to the collection</Link>
-          <Link className="btn btn-dark" href="/discounts">View partner discounts</Link>
+          <Link className="btn" href="/">
+            Return to the collection
+          </Link>
+          <Link className="btn btn-dark" href="/discounts">
+            View partner discounts
+          </Link>
         </div>
       </article>
     </section>

@@ -3,9 +3,15 @@ import { LEGACY_BENCH_KEY, PREFERENCE_KEY, migrateBrowserPreference } from "../l
 
 class MemoryStorage {
   values = new Map<string, string>();
-  getItem(key: string) { return this.values.get(key) ?? null; }
-  setItem(key: string, value: string) { this.values.set(key, value); }
-  removeItem(key: string) { this.values.delete(key); }
+  getItem(key: string) {
+    return this.values.get(key) ?? null;
+  }
+  setItem(key: string, value: string) {
+    this.values.set(key, value);
+  }
+  removeItem(key: string) {
+    this.values.delete(key);
+  }
 }
 
 describe("browser preference migration", () => {
@@ -18,10 +24,16 @@ describe("browser preference migration", () => {
 
   it("moves only a validated legacy email and never preserves runtime records", () => {
     const storage = new MemoryStorage();
-    storage.setItem(LEGACY_BENCH_KEY, JSON.stringify({
-      email: " person@example.com ", wallet: "0x0000000000000000000000000000000000000001",
-      pieces: [{ id: "saved" }], entries: [{ id: "entry" }], agreements: [{ pieceId: "saved" }]
-    }));
+    storage.setItem(
+      LEGACY_BENCH_KEY,
+      JSON.stringify({
+        email: " person@example.com ",
+        wallet: "0x0000000000000000000000000000000000000001",
+        pieces: [{ id: "saved" }],
+        entries: [{ id: "entry" }],
+        agreements: [{ pieceId: "saved" }]
+      })
+    );
     expect(migrateBrowserPreference(storage)).toEqual({ kind: "complete", email: "person@example.com" });
     expect(storage.getItem(LEGACY_BENCH_KEY)).toBeNull();
     expect(JSON.parse(storage.getItem(PREFERENCE_KEY) || "null")).toEqual({ email: "person@example.com" });
@@ -38,7 +50,7 @@ describe("browser preference migration", () => {
 
   it.each(["not json", JSON.stringify({ email: 7 }), JSON.stringify({ email: "not-an-email" })])(
     "discards malformed or invalid legacy data (%s)",
-    (legacy) => {
+    legacy => {
       const storage = new MemoryStorage();
       storage.setItem(LEGACY_BENCH_KEY, legacy);
       expect(migrateBrowserPreference(storage)).toEqual({ kind: "complete", email: "" });
@@ -49,9 +61,15 @@ describe("browser preference migration", () => {
 
   it("does not throw when storage is unavailable", () => {
     const unavailable = {
-      getItem() { throw new Error("blocked"); },
-      setItem() { throw new Error("blocked"); },
-      removeItem() { throw new Error("blocked"); }
+      getItem() {
+        throw new Error("blocked");
+      },
+      setItem() {
+        throw new Error("blocked");
+      },
+      removeItem() {
+        throw new Error("blocked");
+      }
     };
     expect(() => migrateBrowserPreference(unavailable)).not.toThrow();
     expect(migrateBrowserPreference(unavailable)).toEqual({ kind: "storage-unavailable", email: "" });
@@ -59,10 +77,15 @@ describe("browser preference migration", () => {
 
   it("retains the legacy email until the separate preference write succeeds", () => {
     const storage = new MemoryStorage();
-    storage.setItem(LEGACY_BENCH_KEY, JSON.stringify({
-      email: "preserve@example.com", wallet: "0x0000000000000000000000000000000000000001",
-      pieces: [{ id: "saved" }], entries: [{ id: "entry" }]
-    }));
+    storage.setItem(
+      LEGACY_BENCH_KEY,
+      JSON.stringify({
+        email: "preserve@example.com",
+        wallet: "0x0000000000000000000000000000000000000001",
+        pieces: [{ id: "saved" }],
+        entries: [{ id: "entry" }]
+      })
+    );
     const originalSet = storage.setItem.bind(storage);
     let preferenceWritesBlocked = true;
     storage.setItem = (key, value) => {

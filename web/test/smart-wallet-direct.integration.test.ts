@@ -14,10 +14,28 @@ run("direct transactions from EIP-7702 accounts", () => {
     c = await localChain();
     const digest = keccak256("0x1234");
     await c.write(c.nft, "mint", [c.seller, 1n]);
-    await c.write(c.raffle, "createRaffle", [c.nft.address, 1n, (await c.client.getBlock()).timestamp + 86400n, digest, digest, "Delegated seller", [{ name: "Member", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 20 }]], c.seller);
+    await c.write(
+      c.raffle,
+      "createRaffle",
+      [
+        c.nft.address,
+        1n,
+        (await c.client.getBlock()).timestamp + 86400n,
+        digest,
+        digest,
+        "Delegated seller",
+        [{ name: "Member", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 20 }]
+      ],
+      c.seller
+    );
   }, 30_000);
-  beforeEach(async () => { checkpoint = await c.rpc("evm_snapshot"); });
-  afterEach(async () => { vi.restoreAllMocks(); await c.rpc("evm_revert", [checkpoint]); });
+  beforeEach(async () => {
+    checkpoint = await c.rpc("evm_snapshot");
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await c.rpc("evm_revert", [checkpoint]);
+  });
   afterAll(() => c?.close());
 
   async function delegateSeller() {
@@ -33,10 +51,15 @@ run("direct transactions from EIP-7702 accounts", () => {
 
   it.each([false, true])("confirms direct approval and escrow after real authorization, uppercase code: %s", async uppercase => {
     await delegateSeller();
-    const journal = memoryPendingJournal(), service = createRaffleService(c.client, c.manifest, journal);
-    const wallet = c.wallet(c.seller).session; await wallet.connect();
+    const journal = memoryPendingJournal(),
+      service = createRaffleService(c.client, c.manifest, journal);
+    const wallet = c.wallet(c.seller).session;
+    await wallet.connect();
     const firstNonce = await c.client.getTransactionCount({ address: c.seller, blockTag: "pending" });
-    const actions = [{ kind: "approvePrize", id: 1n }, { kind: "escrow", id: 1n }] satisfies WorkflowAction[];
+    const actions = [
+      { kind: "approvePrize", id: 1n },
+      { kind: "escrow", id: 1n }
+    ] satisfies WorkflowAction[];
     for (const [offset, action] of actions.entries()) {
       const prepared = await service.prepare({ action, wallet });
       if (uppercase) vi.spyOn(c.client, "getCode").mockResolvedValueOnce(`0xEF0100${c.nft.address.slice(2).toUpperCase()}`);
@@ -47,36 +70,58 @@ run("direct transactions from EIP-7702 accounts", () => {
       expect(actual.input).toBe(prepared.data);
       expect(actual.value).toBe(prepared.value);
       expect(actual.nonce).toBe(firstNonce + offset);
-      expect(journal.read(c.seller)).toMatchObject({ hash: transaction.hash, nonce: actual.nonce, intentHash: transactionIntent(prepared) });
-      await c.client.waitForTransactionReceipt({ hash: transaction.hash }); await c.mine();
+      expect(journal.read(c.seller)).toMatchObject({
+        hash: transaction.hash,
+        nonce: actual.nonce,
+        intentHash: transactionIntent(prepared)
+      });
+      await c.client.waitForTransactionReceipt({ hash: transaction.hash });
+      await c.mine();
       expect(await service.confirm({ transaction, timeoutMs: 2000 })).toMatchObject({ kind: "confirmed" });
       expect(journal.read(c.seller)).toBeNull();
     }
-    expect(await c.client.readContract({ address: c.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [1n] })).toBe(c.raffle.address);
+    expect(await c.client.readContract({ address: c.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [1n] })).toBe(
+      c.raffle.address
+    );
   });
 
   it.each([undefined, "0x"] satisfies (Hex | undefined)[])("retains empty-code direct submission for %s", async code => {
-    const journal = memoryPendingJournal(), service = createRaffleService(c.client, c.manifest, journal);
-    const wallet = c.wallet(c.seller).session; await wallet.connect();
+    const journal = memoryPendingJournal(),
+      service = createRaffleService(c.client, c.manifest, journal);
+    const wallet = c.wallet(c.seller).session;
+    await wallet.connect();
     const prepared = await service.prepare({ action: { kind: "approvePrize", id: 1n }, wallet });
     vi.spyOn(c.client, "getCode").mockResolvedValueOnce(code);
     const transaction = await service.submit({ prepared, wallet });
-    await c.client.waitForTransactionReceipt({ hash: transaction.hash }); await c.mine();
+    await c.client.waitForTransactionReceipt({ hash: transaction.hash });
+    await c.mine();
     expect(await service.confirm({ transaction, timeoutMs: 2000 })).toMatchObject({ kind: "confirmed" });
     expect(journal.read(c.seller)).toBeNull();
   });
 
   it.each([
-    "0xef0100", `0xef0100${"12".repeat(19)}`, `0xef0100${"12".repeat(21)}`,
-    `0xef0101${"12".repeat(20)}`, `0xef0000${"12".repeat(20)}`, `0xef0100${"gg".repeat(20)}`,
-    `0xef0100${"12".repeat(20)}\n`, `0xef0100${"12".repeat(20)}\r\n`, "0x60006000f3"
+    "0xef0100",
+    `0xef0100${"12".repeat(19)}`,
+    `0xef0100${"12".repeat(21)}`,
+    `0xef0101${"12".repeat(20)}`,
+    `0xef0000${"12".repeat(20)}`,
+    `0xef0100${"gg".repeat(20)}`,
+    `0xef0100${"12".repeat(20)}\n`,
+    `0xef0100${"12".repeat(20)}\r\n`,
+    "0x60006000f3"
   ] satisfies Hex[])("rejects unsupported account code %s before submission side effects", async code => {
-    const journal = memoryPendingJournal(), service = createRaffleService(c.client, c.manifest, journal);
-    const wallet = c.wallet(c.seller).session; await wallet.connect();
+    const journal = memoryPendingJournal(),
+      service = createRaffleService(c.client, c.manifest, journal);
+    const wallet = c.wallet(c.seller).session;
+    await wallet.connect();
     const prepared = await service.prepare({ action: { kind: "approvePrize", id: 1n }, wallet });
     vi.spyOn(c.client, "getCode").mockResolvedValueOnce(code);
-    const nonce = vi.spyOn(c.client, "getTransactionCount"), request = vi.spyOn(wallet, "requestTransaction");
-    const read = vi.spyOn(journal, "read"), acquire = vi.spyOn(journal, "exclusive"), write = vi.spyOn(journal, "write"), remove = vi.spyOn(journal, "remove");
+    const nonce = vi.spyOn(c.client, "getTransactionCount"),
+      request = vi.spyOn(wallet, "requestTransaction");
+    const read = vi.spyOn(journal, "read"),
+      acquire = vi.spyOn(journal, "exclusive"),
+      write = vi.spyOn(journal, "write"),
+      remove = vi.spyOn(journal, "remove");
     await expect(service.submit({ prepared, wallet })).rejects.toThrow(/Direct transactions from contract wallets are unsupported/);
     for (const operation of [nonce, request, read, acquire, write, remove]) expect(operation).not.toHaveBeenCalled();
   });

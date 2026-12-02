@@ -16,7 +16,7 @@ export function LegalNav() {
   return (
     <nav className="legal-nav" aria-label="Legal">
       <ul>
-        {LINKS.map((link) => (
+        {LINKS.map(link => (
           <li key={link.href}>
             <Link href={link.href} aria-current={isCurrentPath(path, link.href) ? "page" : undefined}>
               {link.label}

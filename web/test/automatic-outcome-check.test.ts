@@ -3,7 +3,14 @@ import { encodeFunctionData, erc20Abi, type Address, type Hex } from "viem";
 import { SAVED_HASH_ATTENTION_MS, startSavedHashCheck, type PageVisibility } from "../components/workflow/useTransactionOutcomes";
 import { transactionIntent } from "../lib/chain/pending-journal";
 import type { TransactionOutcome } from "../lib/chain/transaction-outcomes";
-import type { CanonicalReceipt, OutcomeInspection, OutcomeJournal, PendingSettlement, SubmittedAction, WalletSnapshot } from "../lib/chain/types";
+import type {
+  CanonicalReceipt,
+  OutcomeInspection,
+  OutcomeJournal,
+  PendingSettlement,
+  SubmittedAction,
+  WalletSnapshot
+} from "../lib/chain/types";
 import type { WalletSessionPort } from "../lib/chain/ports";
 
 const account: Address = "0x1111111111111111111111111111111111111111";
@@ -17,27 +24,63 @@ const receipt: CanonicalReceipt = { ...submitted, nonce: 4, blockNumber: 20n, st
 const confirmed: OutcomeInspection = { kind: "confirmed", hash, blockNumber: 20n, replacedHash: null, receipt };
 const intent = transactionIntent({ to: usdc, data, value: 0n });
 
-function harness({ inspection = confirmed, journalIntent = intent, outcomes = [] as TransactionOutcome[], saved = { id: "saved", hash, nonce: 4 } as OutcomeJournal | null, settlement = { kind: "waiting" } as PendingSettlement }: { inspection?: OutcomeInspection; journalIntent?: Hex; outcomes?: TransactionOutcome[]; saved?: OutcomeJournal | null; settlement?: PendingSettlement } = {}) {
+function harness({
+  inspection = confirmed,
+  journalIntent = intent,
+  outcomes = [] as TransactionOutcome[],
+  saved = { id: "saved", hash, nonce: 4 } as OutcomeJournal | null,
+  settlement = { kind: "waiting" } as PendingSettlement
+}: {
+  inspection?: OutcomeInspection;
+  journalIntent?: Hex;
+  outcomes?: TransactionOutcome[];
+  saved?: OutcomeJournal | null;
+  settlement?: PendingSettlement;
+} = {}) {
   let journal = saved;
-  let clock = 0, visible = true, onVisible: () => void = () => {};
+  let clock = 0,
+    visible = true,
+    onVisible: () => void = () => {};
   const snapshot: WalletSnapshot = { kind: "connected", account, chainId: 31337, revision: 1 };
-  const forbidden = () => { throw new Error("The automatic check must not open the wallet."); };
+  const forbidden = () => {
+    throw new Error("The automatic check must not open the wallet.");
+  };
   const wallet = {
-    getSnapshot: () => snapshot, subscribe: () => () => {}, refresh: async () => snapshot, disconnect: vi.fn(), assertCurrent: async () => {},
-    connect: vi.fn(forbidden), requestTransaction: vi.fn(forbidden), requestExternalExecution: vi.fn(forbidden), signMessage: vi.fn(forbidden)
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    refresh: async () => snapshot,
+    disconnect: vi.fn(),
+    assertCurrent: async () => {},
+    connect: vi.fn(forbidden),
+    requestTransaction: vi.fn(forbidden),
+    requestExternalExecution: vi.fn(forbidden),
+    signMessage: vi.fn(forbidden)
   } satisfies WalletSessionPort;
   const service = {
     pending: vi.fn(async ({ expectedIntent }: { wallet: WalletSessionPort; expectedIntent?: Hex }) => {
-      if (journal && expectedIntent && expectedIntent !== journalIntent) throw new Error("Recover the unrelated wallet transaction before continuing this creation.");
+      if (journal && expectedIntent && expectedIntent !== journalIntent)
+        throw new Error("Recover the unrelated wallet transaction before continuing this creation.");
       return journal;
     }),
     inspectOutcome: vi.fn(async (_input: { hash: Hex; account: Address; timeoutMs?: number }) => inspection),
-    prepare: vi.fn(forbidden), submit: vi.fn(forbidden), confirm: vi.fn(forbidden), resume: vi.fn(forbidden)
+    prepare: vi.fn(forbidden),
+    submit: vi.fn(forbidden),
+    confirm: vi.fn(forbidden),
+    resume: vi.fn(forbidden)
   };
-  const terminal: TransactionOutcome = { id: hash, account, kind: "terminal", submitted: receipt, confirmation: { kind: "confirmed", hash, blockNumber: 20n, replacedHash: null, receipt } };
+  const terminal: TransactionOutcome = {
+    id: hash,
+    account,
+    kind: "terminal",
+    submitted: receipt,
+    confirmation: { kind: "confirmed", hash, blockNumber: 20n, replacedHash: null, receipt }
+  };
   const owner = {
     getSnapshot: vi.fn(() => outcomes),
-    resume: vi.fn(async (_hash: Hex, _wallet: WalletSessionPort): Promise<TransactionOutcome> => { journal = null; return terminal; }),
+    resume: vi.fn(async (_hash: Hex, _wallet: WalletSessionPort): Promise<TransactionOutcome> => {
+      journal = null;
+      return terminal;
+    }),
     // The account's nonces for a saved hash the chain no longer knows; "spent" and "dropped" clear the record.
     settlePending: vi.fn(async (_input: { wallet: WalletSessionPort; expected: OutcomeJournal; continueUnsent?: boolean }) => {
       if (settlement.kind === "spent" || settlement.kind === "dropped") journal = null;
@@ -46,15 +89,38 @@ function harness({ inspection = confirmed, journalIntent = intent, outcomes = []
     settleUnfinished: vi.fn(async (_account: Address, _wallet: WalletSessionPort) => {}),
     clearedFromNonces: vi.fn((_account: Address, _hash: Hex) => false)
   };
-  const visibility: PageVisibility = { visible: () => visible, onVisible(listener) { onVisible = listener; return () => { onVisible = () => {}; }; } };
-  const onAttention = vi.fn(), onSettled = vi.fn();
+  const visibility: PageVisibility = {
+    visible: () => visible,
+    onVisible(listener) {
+      onVisible = listener;
+      return () => {
+        onVisible = () => {};
+      };
+    }
+  };
+  const onAttention = vi.fn(),
+    onSettled = vi.fn();
   const stop = startSavedHashCheck({ owner, service, wallet, account, hash, onAttention, onSettled, visibility, now: () => clock });
   return {
-    owner, service, wallet, onAttention, onSettled, stop,
-    advanceClock(ms: number) { clock += ms; },
-    hide() { visible = false; },
-    show() { visible = true; onVisible(); },
-    get journal() { return journal; }
+    owner,
+    service,
+    wallet,
+    onAttention,
+    onSettled,
+    stop,
+    advanceClock(ms: number) {
+      clock += ms;
+    },
+    hide() {
+      visible = false;
+    },
+    show() {
+      visible = true;
+      onVisible();
+    },
+    get journal() {
+      return journal;
+    }
   };
 }
 
@@ -70,8 +136,12 @@ function expectReadsOnly(h: ReturnType<typeof harness>) {
 }
 
 describe("automatic check of a saved transaction hash", () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("clears the journal only through the canonical owner check after a confirmed read of the exact hash and intent", async () => {
     const h = harness();
@@ -105,8 +175,19 @@ describe("automatic check of a saved transaction hash", () => {
   });
 
   it.each([
-    ["a reverted receipt", { kind: "reverted", hash, reason: "The transaction reverted.", receipt: { ...receipt, status: "reverted" } } satisfies OutcomeInspection],
-    ["a replaced receipt", { kind: "replaced", hash: otherHash, reason: "Replaced.", receipt: { ...receipt, hash: otherHash } } satisfies OutcomeInspection]
+    [
+      "a reverted receipt",
+      {
+        kind: "reverted",
+        hash,
+        reason: "The transaction reverted.",
+        receipt: { ...receipt, status: "reverted" }
+      } satisfies OutcomeInspection
+    ],
+    [
+      "a replaced receipt",
+      { kind: "replaced", hash: otherHash, reason: "Replaced.", receipt: { ...receipt, hash: otherHash } } satisfies OutcomeInspection
+    ]
   ])("leaves %s to the manual form without clearing anything", async (_name, inspection) => {
     const h = harness({ inspection });
     await vi.advanceTimersByTimeAsync(0);
@@ -139,19 +220,22 @@ describe("automatic check of a saved transaction hash", () => {
     h.stop();
   });
 
-  it.each(["spent", "dropped"] as const)("settles a saved hash the chain no longer knows once the account's nonces show it %s", async kind => {
-    const h = harness({ inspection: { kind: "unknown", hash, reason: "Transaction not found." }, settlement: { kind } });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(h.owner.settlePending).toHaveBeenCalledTimes(1);
-    expect(h.owner.settlePending.mock.calls[0][0].continueUnsent).toBeUndefined();
-    expect(h.journal).toBeNull();
-    // Reported as replaced, so the page that waited on this hash stops waiting and reads the chain again.
-    expect(h.onSettled.mock.calls).toEqual([[true]]);
-    expect(h.onAttention).not.toHaveBeenCalled();
-    expect(h.owner.resume).not.toHaveBeenCalled();
-    expectReadsOnly(h);
-    h.stop();
-  });
+  it.each(["spent", "dropped"] as const)(
+    "settles a saved hash the chain no longer knows once the account's nonces show it %s",
+    async kind => {
+      const h = harness({ inspection: { kind: "unknown", hash, reason: "Transaction not found." }, settlement: { kind } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.owner.settlePending).toHaveBeenCalledTimes(1);
+      expect(h.owner.settlePending.mock.calls[0][0].continueUnsent).toBeUndefined();
+      expect(h.journal).toBeNull();
+      // Reported as replaced, so the page that waited on this hash stops waiting and reads the chain again.
+      expect(h.onSettled.mock.calls).toEqual([[true]]);
+      expect(h.onAttention).not.toHaveBeenCalled();
+      expect(h.owner.resume).not.toHaveBeenCalled();
+      expectReadsOnly(h);
+      h.stop();
+    }
+  );
 
   it("does not inspect or clear when the journal holds a different hash, and reports it settled", async () => {
     const h = harness({ saved: { id: "newer", hash: otherHash, nonce: 5 } });

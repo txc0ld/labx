@@ -1,4 +1,14 @@
-import { encodeFunctionData, keccak256, toBytes, TransactionNotFoundError, TransactionReceiptNotFoundError, WaitForTransactionReceiptTimeoutError, type Address, type Hex, type PublicClient } from "viem";
+import {
+  encodeFunctionData,
+  keccak256,
+  toBytes,
+  TransactionNotFoundError,
+  TransactionReceiptNotFoundError,
+  WaitForTransactionReceiptTimeoutError,
+  type Address,
+  type Hex,
+  type PublicClient
+} from "viem";
 import { raffleAbi } from "../../lib/chain/abi";
 import { memoryPendingJournal, transactionIntent } from "../../lib/chain/pending-journal";
 import { createRaffleService } from "../../lib/chain/service";
@@ -19,7 +29,15 @@ const CODE = "0x6001";
 export const SENT = keccak256(toBytes("replaceable purchase"));
 export const CANCEL = keccak256(toBytes("replaceable purchase cancel"));
 export const SPEED_UP = keccak256(toBytes("replaceable purchase speed-up"));
-export const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 11155111, version: 3, address: CONTRACT, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
+export const manifest: DeploymentManifest = {
+  ...fixtureTrust,
+  chainId: 11155111,
+  version: 3,
+  address: CONTRACT,
+  usdc: USDC,
+  runtimeCodeHash: keccak256(CODE),
+  deploymentBlock: 1n
+};
 const PURCHASE = encodeFunctionData({ abi: raffleAbi, functionName: "buyPack", args: [1n, 0, 1, PUBLISHED_TERMS_HASH] });
 const blockHash = (number: bigint): Hex => `0x${number.toString(16).padStart(64, "0")}`;
 
@@ -35,33 +53,54 @@ export function replaceableSend() {
   const state = { block: 100n, sent: new Map<Hex, Sent>(), pool: new Set<Hex>(), mined: new Map<Hex, bigint>(), lagging: new Set<Hex>() };
   const latestNonce = (at: bigint) => 7 + [...state.mined.values()].filter(block => block <= at).length;
   function transaction(hash: Hex) {
-    const sent = state.sent.get(hash), block = state.mined.get(hash);
-    if (state.lagging.delete(hash) || !sent || block === undefined && !state.pool.has(hash)) throw new TransactionNotFoundError({ hash });
+    const sent = state.sent.get(hash),
+      block = state.mined.get(hash);
+    if (state.lagging.delete(hash) || !sent || (block === undefined && !state.pool.has(hash))) throw new TransactionNotFoundError({ hash });
     return { ...sent, blockNumber: block ?? null, blockHash: block === undefined ? null : blockHash(block) };
   }
   function receipt(hash: Hex) {
-    const sent = state.sent.get(hash), block = state.mined.get(hash);
+    const sent = state.sent.get(hash),
+      block = state.mined.get(hash);
     if (!sent || block === undefined) throw new TransactionReceiptNotFoundError({ hash });
-    return { transactionHash: hash, from: sent.from, blockNumber: block, blockHash: blockHash(block), status: "success" as const, logs: [] };
+    return {
+      transactionHash: hash,
+      from: sent.from,
+      blockNumber: block,
+      blockHash: blockHash(block),
+      status: "success" as const,
+      logs: []
+    };
   }
   const client = {
     async getBlock({ blockNumber }: { blockNumber?: bigint } = {}) {
       const number = blockNumber ?? state.block;
       return { number, hash: blockHash(number), timestamp: 1_800_000_000n + number, baseFeePerGas: 1_000_000_000n };
     },
-    async getBlockNumber() { return state.block; },
-    async getChainId() { return manifest.chainId; },
-    async getCode({ address }: { address: Address }) { return address.toLowerCase() === CONTRACT.toLowerCase() ? CODE : undefined; },
+    async getBlockNumber() {
+      return state.block;
+    },
+    async getChainId() {
+      return manifest.chainId;
+    },
+    async getCode({ address }: { address: Address }) {
+      return address.toLowerCase() === CONTRACT.toLowerCase() ? CODE : undefined;
+    },
     async readContract({ functionName }: { functionName: string }) {
       if (functionName === "contractVersion") return 3n;
       if (functionName === "usdc") return USDC;
       throw new Error(`No ${functionName} read in this test.`);
     },
     async getTransactionCount({ blockTag, blockNumber }: { blockTag?: "latest" | "pending"; blockNumber?: bigint }) {
-      return blockNumber !== undefined ? latestNonce(blockNumber) : latestNonce(state.block) + (blockTag === "pending" ? state.pool.size : 0);
+      return blockNumber !== undefined
+        ? latestNonce(blockNumber)
+        : latestNonce(state.block) + (blockTag === "pending" ? state.pool.size : 0);
     },
-    async getTransaction({ hash }: { hash: Hex }) { return transaction(hash); },
-    async getTransactionReceipt({ hash }: { hash: Hex }) { return receipt(hash); },
+    async getTransaction({ hash }: { hash: Hex }) {
+      return transaction(hash);
+    },
+    async getTransactionReceipt({ hash }: { hash: Hex }) {
+      return receipt(hash);
+    },
     // Resolves once the hash has its second confirmation; otherwise the watch ends pending, as after its one minute.
     async waitForTransactionReceipt({ hash }: { hash: Hex }) {
       const block = state.mined.get(hash);
@@ -73,16 +112,50 @@ export function replaceableSend() {
   state.sent.set(SENT, { hash: SENT, from: BUYER, nonce: 7, to: CONTRACT, input: PURCHASE, value: 0n });
   state.pool.add(SENT);
   const journal = memoryPendingJournal();
-  journal.write(BUYER, { id: "purchase", intentHash: transactionIntent({ to: CONTRACT, data: PURCHASE, value: 0n }), nonce: 7, startedBlock: "99", hash: SENT });
+  journal.write(BUYER, {
+    id: "purchase",
+    intentHash: transactionIntent({ to: CONTRACT, data: PURCHASE, value: 0n }),
+    nonce: 7,
+    startedBlock: "99",
+    hash: SENT
+  });
   const map = new Map<string, string>();
   const checkpoint = `labx:outcome:v1:${manifest.chainId}:${CONTRACT.toLowerCase()}:${manifest.runtimeCodeHash.toLowerCase()}:${BUYER.toLowerCase()}:${SENT}`;
   map.set(checkpoint, SENT);
-  const storage: OutcomeStorage = { get length() { return map.size; }, key: index => [...map.keys()][index] ?? null, getItem: key => map.get(key) ?? null, setItem: (key, value) => { map.set(key, value); }, removeItem: key => { map.delete(key); } };
+  const storage: OutcomeStorage = {
+    get length() {
+      return map.size;
+    },
+    key: index => [...map.keys()][index] ?? null,
+    getItem: key => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: key => {
+      map.delete(key);
+    }
+  };
   const snapshot: WalletSnapshot = { kind: "connected", account: BUYER, chainId: manifest.chainId, revision: 1 };
-  const forbidden = async (): Promise<never> => { throw new Error("Nothing in this test opens the wallet."); };
-  const wallet: WalletSessionPort = { getSnapshot: () => snapshot, subscribe: () => () => {}, connect: forbidden, refresh: async () => snapshot, disconnect: () => {}, assertCurrent: async () => {}, requestTransaction: forbidden, signMessage: forbidden };
+  const forbidden = async (): Promise<never> => {
+    throw new Error("Nothing in this test opens the wallet.");
+  };
+  const wallet: WalletSessionPort = {
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    connect: forbidden,
+    refresh: async () => snapshot,
+    disconnect: () => {},
+    assertCurrent: async () => {},
+    requestTransaction: forbidden,
+    signMessage: forbidden
+  };
   return {
-    client, journal, map, storage, wallet, checkpoint,
+    client,
+    journal,
+    map,
+    storage,
+    wallet,
+    checkpoint,
     service: createRaffleService(client, manifest, journal),
     /** The wallet's cancel: a zero-value self-send takes nonce 7 and gets a second confirmation. */
     cancel() {
@@ -110,6 +183,8 @@ export function replaceableSend() {
       state.block++;
     },
     /** The next read of SENT reaches a node behind the others, which does not know it yet. */
-    lagOnce() { state.lagging.add(SENT); }
+    lagOnce() {
+      state.lagging.add(SENT);
+    }
   };
 }

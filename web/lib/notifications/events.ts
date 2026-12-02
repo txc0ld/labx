@@ -1,11 +1,4 @@
-import {
-  decodeEventLog,
-  isAddress,
-  isHex,
-  parseAbiItem,
-  type Address,
-  type Hex
-} from "viem";
+import { decodeEventLog, isAddress, isHex, parseAbiItem, type Address, type Hex } from "viem";
 import { isPrunedHistoryError } from "../chain/history-rpc";
 import { NETWORKS, type FullHistory } from "../chain/networks";
 import { serverWorkflow } from "../chain/server";
@@ -19,7 +12,9 @@ const MAX_CANONICAL_BLOCKS = 25;
 const MAX_LOG_REQUESTS = 32;
 const READ_DEADLINE_MS = 6_000;
 const MIN_NOTIFICATION_LOG_GAS = 1_125n;
-const createdEvent = parseAbiItem("event RaffleCreated(uint256 indexed id, address indexed seller, address indexed nft, uint256 tokenId, bytes32 reserveCommit)");
+const createdEvent = parseAbiItem(
+  "event RaffleCreated(uint256 indexed id, address indexed seller, address indexed nft, uint256 tokenId, bytes32 reserveCommit)"
+);
 const openedEvent = parseAbiItem("event Opened(uint256 indexed id)");
 const notificationAbi = [createdEvent, openedEvent] as const;
 
@@ -46,10 +41,24 @@ export type VerifiedEventPage = {
 
 export type NotificationChainReader = {
   getChainId(): Promise<number>;
-  getBlock(args: { blockTag: "finalized" } | { blockNumber: bigint }): Promise<{ number: bigint | null; hash: Hex | null; timestamp: bigint; gasLimit?: bigint }>;
-  getLogs(args: { address: Address; events: typeof notificationAbi; fromBlock: bigint; toBlock: bigint; strict: false }): Promise<readonly unknown[]>;
+  getBlock(
+    args: { blockTag: "finalized" } | { blockNumber: bigint }
+  ): Promise<{ number: bigint | null; hash: Hex | null; timestamp: bigint; gasLimit?: bigint }>;
+  getLogs(args: {
+    address: Address;
+    events: typeof notificationAbi;
+    fromBlock: bigint;
+    toBlock: bigint;
+    strict: false;
+  }): Promise<readonly unknown[]>;
   /** The same read from a full-history RPC, for ranges the configured RPC has pruned. */
-  getHistoryLogs?(args: { address: Address; events: typeof notificationAbi; fromBlock: bigint; toBlock: bigint; strict: false }): Promise<readonly unknown[]>;
+  getHistoryLogs?(args: {
+    address: Address;
+    events: typeof notificationAbi;
+    fromBlock: bigint;
+    toBlock: bigint;
+    strict: false;
+  }): Promise<readonly unknown[]>;
 };
 export type NotificationWorkflow = {
   context: { chainId: number; contract: Address; origin: string };
@@ -59,15 +68,21 @@ export type NotificationWorkflow = {
 };
 
 export class NotificationRangeTooDenseError extends Error {
-  constructor() { super("Notification event range is too dense."); }
+  constructor() {
+    super("Notification event range is too dense.");
+  }
 }
 
 export class NotificationReadBudgetError extends Error {
-  constructor() { super("Notification RPC read budget was exhausted."); }
+  constructor() {
+    super("Notification RPC read budget was exhausted.");
+  }
 }
 
 export class NotificationRpcTimeoutError extends Error {
-  constructor() { super("Notification RPC read timed out."); }
+  constructor() {
+    super("Notification RPC read timed out.");
+  }
 }
 
 export type NotificationReadBudget = { remaining: number; deadline: number };
@@ -94,14 +109,27 @@ export function parseNotificationEvent(value: unknown): NotificationEvent {
   const href = Reflect.get(value, "href");
   const idValid = typeof raffleId === "string" && /^[1-9]\d{0,77}$/.test(raffleId);
   const blockValid = typeof blockNumber === "string" && /^(0|[1-9]\d{0,77})$/.test(blockNumber);
-  const timeValid = typeof occurredAt === "string" && !Number.isNaN(Date.parse(occurredAt)) && new Date(occurredAt).toISOString() === occurredAt;
-  const draft = kind === "draft-created" && eventName === "RaffleCreated" && label === "Draft awaiting review" && idValid && href === `/review/${raffleId}`;
+  const timeValid =
+    typeof occurredAt === "string" && !Number.isNaN(Date.parse(occurredAt)) && new Date(occurredAt).toISOString() === occurredAt;
+  const draft =
+    kind === "draft-created" &&
+    eventName === "RaffleCreated" &&
+    label === "Draft awaiting review" &&
+    idValid &&
+    href === `/review/${raffleId}`;
   const opened = kind === "sales-opened" && eventName === "Opened" && label === "Raffle live" && idValid && href === `/piece/${raffleId}`;
   if (
-    (!draft && !opened) || !blockValid || !isHash(blockHash) || !isHash(transactionHash)
-    || !Number.isSafeInteger(transactionIndex) || transactionIndex < 0
-    || !Number.isSafeInteger(logIndex) || logIndex < 0 || !timeValid
-  ) throw new Error("Notification event record is invalid.");
+    (!draft && !opened) ||
+    !blockValid ||
+    !isHash(blockHash) ||
+    !isHash(transactionHash) ||
+    !Number.isSafeInteger(transactionIndex) ||
+    transactionIndex < 0 ||
+    !Number.isSafeInteger(logIndex) ||
+    logIndex < 0 ||
+    !timeValid
+  )
+    throw new Error("Notification event record is invalid.");
   return draft
     ? { kind, eventName, label, raffleId, blockNumber, blockHash, transactionHash, transactionIndex, logIndex, occurredAt, href }
     : { kind, eventName, label, raffleId, blockNumber, blockHash, transactionHash, transactionIndex, logIndex, occurredAt, href };
@@ -130,19 +158,28 @@ export async function readFinalizedEvents(args: {
   const budget = args.budget ?? createNotificationReadBudget();
   const workflow = await rpcRead(budget, args.workflow ?? defaultWorkflow);
   requireApprovedWorkflow(workflow);
-  if (!args.head && await rpcRead(budget, () => workflow.client.getChainId()) !== workflow.manifest.chainId) throw new Error("Notification RPC network is invalid.");
+  if (!args.head && (await rpcRead(budget, () => workflow.client.getChainId())) !== workflow.manifest.chainId)
+    throw new Error("Notification RPC network is invalid.");
   if (
-    args.fromBlock < workflow.manifest.deploymentBlock
-    || args.toBlock < args.fromBlock
-    || args.toBlock - args.fromBlock + 1n > MAX_BLOCK_RANGE
-  ) throw new Error("Notification block range is invalid or too large.");
+    args.fromBlock < workflow.manifest.deploymentBlock ||
+    args.toBlock < args.fromBlock ||
+    args.toBlock - args.fromBlock + 1n > MAX_BLOCK_RANGE
+  )
+    throw new Error("Notification block range is invalid or too large.");
 
-  const finalized = args.head ?? await readBlock(workflow.client, { blockTag: "finalized" }, budget);
+  const finalized = args.head ?? (await readBlock(workflow.client, { blockTag: "finalized" }, budget));
   if (args.toBlock > finalized.number) {
     throw new Error("Notification range is not finalized.");
   }
 
-  const rawLogs = await fetchLogs(workflow.client, workflow.manifest.address, args.fromBlock, args.toBlock, budget, NETWORKS[workflow.manifest.chainId].history);
+  const rawLogs = await fetchLogs(
+    workflow.client,
+    workflow.manifest.address,
+    args.fromBlock,
+    args.toBlock,
+    budget,
+    NETWORKS[workflow.manifest.chainId].history
+  );
   if (rawLogs.length > MAX_LOGS_PER_RANGE) {
     if (args.fromBlock !== args.toBlock) throw new NotificationRangeTooDenseError();
   }
@@ -179,7 +216,7 @@ export async function readFinalizedEvents(args: {
     if (!canonical || canonical.number !== args.fromBlock || canonical.gasLimit === undefined || canonical.gasLimit <= 0n) {
       throw new Error("Notification block gas limit is unavailable.");
     }
-    const maximumLogs = 5n * canonical.gasLimit / (4n * MIN_NOTIFICATION_LOG_GAS);
+    const maximumLogs = (5n * canonical.gasLimit) / (4n * MIN_NOTIFICATION_LOG_GAS);
     if (BigInt(rawLogs.length) > maximumLogs) throw new Error("Notification block log count exceeds its canonical gas bound.");
     singleBlock = { number: canonical.number, hash: canonical.hash, gasLimit: canonical.gasLimit };
   }
@@ -198,16 +235,21 @@ export async function readFinalizedEvents(args: {
 }
 
 /** Checks that `finalized` is still the canonical block at its height and that the finalized head has not moved below it. */
-export async function verifyFinalizedHead(client: NotificationChainReader, finalized: BlockRef, budget: NotificationReadBudget): Promise<BlockRef & { gasLimit?: bigint }> {
+export async function verifyFinalizedHead(
+  client: NotificationChainReader,
+  finalized: BlockRef,
+  budget: NotificationReadBudget
+): Promise<BlockRef & { gasLimit?: bigint }> {
   const pinnedFinalized = await readBlock(client, { blockNumber: finalized.number }, budget);
   if (!sameHex(pinnedFinalized.hash, finalized.hash)) {
     throw new Error("The pinned finalized head changed during the notification read.");
   }
   const recheckedFinalized = await readBlock(client, { blockTag: "finalized" }, budget);
   if (
-    recheckedFinalized.number < finalized.number
-    || recheckedFinalized.number === finalized.number && !sameHex(recheckedFinalized.hash, finalized.hash)
-  ) throw new Error("The pinned finalized head changed during the notification read.");
+    recheckedFinalized.number < finalized.number ||
+    (recheckedFinalized.number === finalized.number && !sameHex(recheckedFinalized.hash, finalized.hash))
+  )
+    throw new Error("The pinned finalized head changed during the notification read.");
   return pinnedFinalized;
 }
 
@@ -228,9 +270,10 @@ export function adaptNotificationWorkflow(workflow: Awaited<ReturnType<typeof se
     client: {
       getChainId: () => workflow.client.getChainId(),
       async getBlock(args) {
-        const block = "blockTag" in args
-          ? await workflow.client.getBlock({ blockTag: args.blockTag })
-          : await workflow.client.getBlock({ blockNumber: args.blockNumber });
+        const block =
+          "blockTag" in args
+            ? await workflow.client.getBlock({ blockTag: args.blockTag })
+            : await workflow.client.getBlock({ blockNumber: args.blockNumber });
         return { number: block.number, hash: block.hash, timestamp: block.timestamp, gasLimit: block.gasLimit };
       },
       async getLogs(args) {
@@ -242,10 +285,8 @@ export function adaptNotificationWorkflow(workflow: Awaited<ReturnType<typeof se
 }
 
 function requireApprovedWorkflow(workflow: NotificationWorkflow): void {
-  if (
-    workflow.context.chainId !== workflow.manifest.chainId
-    || !sameAddress(workflow.context.contract, workflow.manifest.address)
-  ) throw new Error("Notification deployment context is invalid.");
+  if (workflow.context.chainId !== workflow.manifest.chainId || !sameAddress(workflow.context.contract, workflow.manifest.address))
+    throw new Error("Notification deployment context is invalid.");
 }
 
 async function fetchLogs(
@@ -295,15 +336,24 @@ function parseRawLog(value: unknown): RawLog {
   const data = Reflect.get(value, "data");
   const topics = Reflect.get(value, "topics");
   if (
-    typeof address !== "string" || !isAddress(address)
-    || typeof blockNumber !== "bigint" || blockNumber < 0n
-    || !isHash(blockHash) || !isHash(transactionHash)
-    || !Number.isSafeInteger(transactionIndex) || transactionIndex < 0
-    || !Number.isSafeInteger(logIndex) || logIndex < 0
-    || removed !== false
-    || typeof data !== "string" || !isHex(data, { strict: true })
-    || !Array.isArray(topics) || topics.length === 0 || topics.some(topic => !isHash(topic))
-  ) throw new Error("Notification log metadata is incomplete.");
+    typeof address !== "string" ||
+    !isAddress(address) ||
+    typeof blockNumber !== "bigint" ||
+    blockNumber < 0n ||
+    !isHash(blockHash) ||
+    !isHash(transactionHash) ||
+    !Number.isSafeInteger(transactionIndex) ||
+    transactionIndex < 0 ||
+    !Number.isSafeInteger(logIndex) ||
+    logIndex < 0 ||
+    removed !== false ||
+    typeof data !== "string" ||
+    !isHex(data, { strict: true }) ||
+    !Array.isArray(topics) ||
+    topics.length === 0 ||
+    topics.some(topic => !isHash(topic))
+  )
+    throw new Error("Notification log metadata is incomplete.");
   const [firstTopic, ...remainingTopics] = topics;
   if (!firstTopic) throw new Error("Notification log metadata is incomplete.");
   return {
@@ -335,13 +385,18 @@ async function readBlock(
   args: { blockTag: "finalized" } | { blockNumber: bigint },
   budget: NotificationReadBudget
 ): Promise<BlockRef & { gasLimit?: bigint }> {
-  const block = await rpcRead(budget, () => "blockTag" in args
-    ? client.getBlock({ blockTag: args.blockTag })
-    : client.getBlock({ blockNumber: args.blockNumber }));
+  const block = await rpcRead(budget, () =>
+    "blockTag" in args ? client.getBlock({ blockTag: args.blockTag }) : client.getBlock({ blockNumber: args.blockNumber })
+  );
   if (block.number === null || block.hash === null || block.timestamp < 0n) throw new Error("Notification block metadata is incomplete.");
   if ("blockNumber" in args && block.number !== args.blockNumber) throw new Error("Notification block number is invalid.");
   if (block.gasLimit !== undefined && block.gasLimit <= 0n) throw new Error("Notification block gas limit is invalid.");
-  return { number: block.number, hash: block.hash, timestamp: block.timestamp, ...(block.gasLimit === undefined ? {} : { gasLimit: block.gasLimit }) };
+  return {
+    number: block.number,
+    hash: block.hash,
+    timestamp: block.timestamp,
+    ...(block.gasLimit === undefined ? {} : { gasLimit: block.gasLimit })
+  };
 }
 
 async function rpcRead<T>(budget: NotificationReadBudget, operation: () => Promise<T>): Promise<T> {
@@ -353,7 +408,9 @@ async function rpcRead<T>(budget: NotificationReadBudget, operation: () => Promi
   try {
     const result = await Promise.race([
       operation(),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new NotificationRpcTimeoutError()), remainingMs); })
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new NotificationRpcTimeoutError()), remainingMs);
+      })
     ]);
     if (Date.now() >= budget.deadline) throw new NotificationRpcTimeoutError();
     return result;

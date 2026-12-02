@@ -17,7 +17,7 @@ export const SELLER_ACTION_KINDS = [
   "abortDrawing",
   "reclaimPrize"
 ] as const satisfies readonly ActionKind[];
-export type SellerActionKind = typeof SELLER_ACTION_KINDS[number];
+export type SellerActionKind = (typeof SELLER_ACTION_KINDS)[number];
 export type SellerActionAvailability = ActionAvailability & { kind: SellerActionKind };
 
 const SELLER_ACTIONS = new Set<ActionKind>(SELLER_ACTION_KINDS);
@@ -47,7 +47,7 @@ const DRAW_KINDS = new Set<SellerActionKind>(["close", "snapshot", "requestRando
 /** Why sales ended without any possible draw, or null while a draw can still happen. */
 export function drawBlocker(snapshot: RaffleSnapshot): string | null {
   const { raffle, block } = snapshot;
-  if (raffle.phase !== 1 && raffle.phase !== 2 || block.timestamp < raffle.salesEnd) return null;
+  if ((raffle.phase !== 1 && raffle.phase !== 2) || block.timestamp < raffle.salesEnd) return null;
   if (snapshot.lotCount === 0n) return "No memberships were sold.";
   if (raffle.snapshotted && raffle.snapshotTotal === 0n) return "No entries were counted.";
   if (block.timestamp >= raffle.salesEnd + snapshot.drawStartGrace) return "The draw didn’t start in time.";
@@ -113,18 +113,28 @@ const RUNNER_STEPS: Partial<Record<SellerActionKind, (snapshot: RaffleSnapshot) 
 /** What a seller step does, in the words its card uses. */
 export function sellerStepText(snapshot: RaffleSnapshot, kind: SellerActionKind): string {
   switch (kind) {
-    case "close": return "Sales have ended. Close sales so entries can be counted.";
-    case "snapshot": return "Locks in every purchase for the draw.";
-    case "requestRandomness": return "Picks a random winner. The result usually takes a few minutes.";
-    case "reveal": return "Sign to load your saved draw setup, then confirm it. This lets you finish now instead of waiting 7 days.";
-    case "settle": return "Finishes the raffle so you can claim your sales and the winner can claim the NFT.";
-    case "claimProceeds": return "The raffle is complete. Your share of the sales is ready.";
+    case "close":
+      return "Sales have ended. Close sales so entries can be counted.";
+    case "snapshot":
+      return "Locks in every purchase for the draw.";
+    case "requestRandomness":
+      return "Picks a random winner. The result usually takes a few minutes.";
+    case "reveal":
+      return "Sign to load your saved draw setup, then confirm it. This lets you finish now instead of waiting 7 days.";
+    case "settle":
+      return "Finishes the raffle so you can claim your sales and the winner can claim the NFT.";
+    case "claimProceeds":
+      return "The raffle is complete. Your share of the sales is ready.";
     case "cancel":
-      if (snapshot.raffle.phase === 0) return snapshot.raffle.escrowed ? "Cancels this draft. You can then reclaim your NFT." : "Cancels this draft.";
+      if (snapshot.raffle.phase === 0)
+        return snapshot.raffle.escrowed ? "Cancels this draft. You can then reclaim your NFT." : "Cancels this draft.";
       return snapshot.lotCount === 0n ? "Ends sales now. You can then reclaim your NFT." : REFUNDS;
-    case "abortDrawing": return REFUNDS;
-    case "reclaimPrize": return RECLAIM_GUIDANCE;
-    default: return "";
+    case "abortDrawing":
+      return REFUNDS;
+    case "reclaimPrize":
+      return RECLAIM_GUIDANCE;
+    default:
+      return "";
   }
 }
 
@@ -139,13 +149,19 @@ export function purchasesToCount({ raffle, lotCount }: RaffleSnapshot): string {
  * block time. revealedAt is the block time of the draw confirmation, from its Revealed event, or a later time when that event
  * cannot be read; without it, finishing a confirmed draw is timed from the draw.
  */
-export function sellerNextStep(snapshot: RaffleSnapshot, actions: readonly SellerActionAvailability[], runner = false, revealedAt?: bigint): SellerNextStep {
+export function sellerNextStep(
+  snapshot: RaffleSnapshot,
+  actions: readonly SellerActionAvailability[],
+  runner = false,
+  revealedAt?: bigint
+): SellerNextStep {
   const next = manualNextStep(snapshot, actions);
   if (!runner || next.kind !== "action") return next;
   const automatic = RUNNER_STEPS[next.action.kind]?.(snapshot);
   if (!automatic) return next;
   // The page cannot see whether the runner is healthy, so an overdue step goes back to the seller.
-  if (snapshot.block.timestamp >= runnerDueAt(snapshot, next.action.kind, revealedAt) + RUNNER_LATE_AFTER) return { kind: "action", action: next.action, message: RUNNER_LATE };
+  if (snapshot.block.timestamp >= runnerDueAt(snapshot, next.action.kind, revealedAt) + RUNNER_LATE_AFTER)
+    return { kind: "action", action: next.action, message: RUNNER_LATE };
   return { kind: "automatic", action: next.action, ...automatic };
 }
 
@@ -166,38 +182,71 @@ function manualNextStep(snapshot: RaffleSnapshot, actions: readonly SellerAction
     const cancel = enabled("cancel");
     if (!cancel) return waiting("Draw cannot start", blocker);
     return cancelReclaimsPrize(snapshot)
-      ? { kind: "action", action: { ...cancel, label: CANCEL_AND_RECLAIM }, message: `${blocker} Cancel the raffle and get your NFT back. Your wallet asks you to confirm twice.` }
+      ? {
+          kind: "action",
+          action: { ...cancel, label: CANCEL_AND_RECLAIM },
+          message: `${blocker} Cancel the raffle and get your NFT back. Your wallet asks you to confirm twice.`
+        }
       : { kind: "action", action: cancel, message: cancelGuidance(snapshot, blocker) };
   }
   switch (raffle.phase) {
     case 0: {
       const cancel = expiredLockedDraft(snapshot) ? enabled("cancel") : undefined;
-      if (cancel) return { kind: "action", action: { ...cancel, label: CANCEL_AND_RECLAIM }, message: "The sales deadline passed before listing. Cancel the draft and get your NFT back. Your wallet asks you to confirm twice. To keep the raffle, set a new deadline in Edit draft instead." };
-      if (block.timestamp >= raffle.salesEnd) return waiting("Sales deadline passed", "Set a new deadline in Edit draft. LABx will review the change.");
+      if (cancel)
+        return {
+          kind: "action",
+          action: { ...cancel, label: CANCEL_AND_RECLAIM },
+          message:
+            "The sales deadline passed before listing. Cancel the draft and get your NFT back. Your wallet asks you to confirm twice. To keep the raffle, set a new deadline in Edit draft instead."
+        };
+      if (block.timestamp >= raffle.salesEnd)
+        return waiting("Sales deadline passed", "Set a new deadline in Edit draft. LABx will review the change.");
       if (!raffle.escrowed) return next(["approvePrize", "escrow"], "NFT not locked yet", "Refresh to check the NFT in your wallet.");
-      if (snapshot.admission.status !== "approved") return waiting("Waiting for LABx review", snapshot.admission.status === "changed" ? "Your NFT is locked in. LABx needs to review this raffle again before you can list it." : "Your NFT is locked in. Once LABx approves, you can list it here.");
+      if (snapshot.admission.status !== "approved")
+        return waiting(
+          "Waiting for LABx review",
+          snapshot.admission.status === "changed"
+            ? "Your NFT is locked in. LABx needs to review this raffle again before you can list it."
+            : "Your NFT is locked in. Once LABx approves, you can list it here."
+        );
       if (snapshot.paused) return waiting("Listing paused", "Your raffle is approved. You can list it when LABx resumes listings.");
       return next(["open"], "Listing unavailable", "Refresh to check the listing requirements.");
     }
     case 1:
-      if (block.timestamp < raffle.salesEnd) return snapshot.paused ? waiting("Sales paused", "LABx has paused new sales for now.") : waiting("Your raffle is live", "Buyers can join until sales end. This page moves to the next step when they do.");
+      if (block.timestamp < raffle.salesEnd)
+        return snapshot.paused
+          ? waiting("Sales paused", "LABx has paused new sales for now.")
+          : waiting("Your raffle is live", "Buyers can join until sales end. This page moves to the next step when they do.");
       return next(["close"], "Sales have ended", "Refresh to close sales.");
     case 2:
-      return next(raffle.snapshotted ? ["requestRandomness"] : ["snapshot"], "Draw not ready", "Check Draw details. Other options are under Advanced.");
+      return next(
+        raffle.snapshotted ? ["requestRandomness"] : ["snapshot"],
+        "Draw not ready",
+        "Check Draw details. Other options are under Advanced."
+      );
     case 3: {
       const abort = block.timestamp >= raffle.vrfRequestedAt + snapshot.randomnessGrace ? enabled("abortDrawing") : undefined;
       if (abort) return { kind: "action", action: abort, message: `The draw didn’t return a result in time. ${REFUNDS}` };
       return waiting("Drawing a winner", "This usually takes a few minutes. This page updates on its own.");
     }
     case 4:
-      return next(["settle", "reveal"], "Waiting to finish", "You can finish the raffle after confirming the draw, or 7 days after the draw.");
+      return next(
+        ["settle", "reveal"],
+        "Waiting to finish",
+        "You can finish the raffle after confirming the draw, or 7 days after the draw."
+      );
     case 5:
       if (raffle.principalEscrow === 0n) return waiting("Raffle complete", "Your sales have been paid to your wallet.");
       return next(["claimProceeds"], "Raffle complete", "Your sales have been paid to your wallet.");
     case 6: {
       const refundNote = snapshot.lotCount > 0n ? "Buyers can claim refunds of the membership price." : "No memberships were sold.";
       const reclaim = raffle.escrowed ? enabled("reclaimPrize") : undefined;
-      if (reclaim) return { kind: "action", action: reclaim, message: snapshot.lotCount > 0n ? `${RECLAIM_GUIDANCE} ${refundNote}` : RECLAIM_GUIDANCE };
+      if (reclaim)
+        return {
+          kind: "action",
+          action: reclaim,
+          message: snapshot.lotCount > 0n ? `${RECLAIM_GUIDANCE} ${refundNote}` : RECLAIM_GUIDANCE
+        };
       return waiting("Raffle cancelled", refundNote);
     }
     default:
@@ -206,12 +255,18 @@ function manualNextStep(snapshot: RaffleSnapshot, actions: readonly SellerAction
 }
 
 /** Enabled seller actions other than the next step, in portal order. Draw controls are dropped once no draw can happen, and Confirm the draw waits until a winner is drawn. */
-export function sellerSecondaryActions(snapshot: RaffleSnapshot, actions: readonly SellerActionAvailability[], next: SellerNextStep): readonly SellerActionAvailability[] {
+export function sellerSecondaryActions(
+  snapshot: RaffleSnapshot,
+  actions: readonly SellerActionAvailability[],
+  next: SellerNextStep
+): readonly SellerActionAvailability[] {
   const primary = next.kind === "waiting" ? null : next.action.kind;
   const blocked = drawBlocker(snapshot) !== null;
   const beforeDraw = snapshot.raffle.phase < 4;
   return SELLER_ACTION_KINDS.flatMap(kind => {
     const item = actions.find(candidate => candidate.kind === kind && candidate.enabled);
-    return item && kind !== "updateDraft" && kind !== primary && !(blocked && DRAW_KINDS.has(kind)) && !(beforeDraw && kind === "reveal") ? [item] : [];
+    return item && kind !== "updateDraft" && kind !== primary && !(blocked && DRAW_KINDS.has(kind)) && !(beforeDraw && kind === "reveal")
+      ? [item]
+      : [];
   });
 }

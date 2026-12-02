@@ -26,15 +26,31 @@ const input: CommitmentInput = {
 };
 
 function requestIdentity(scope: WorkflowContext, account = seller.address, value = input) {
-  return keccak256(toBytes(JSON.stringify([
-    scope.chainId,
-    scope.contract.toLowerCase(),
-    account.toLowerCase(),
-    { ...value, nft: value.nft, tokenId: BigInt(value.tokenId).toString(), publicSummary: value.publicSummary.trim(), privateCommitment: value.privateCommitment.trim() }
-  ])));
+  return keccak256(
+    toBytes(
+      JSON.stringify([
+        scope.chainId,
+        scope.contract.toLowerCase(),
+        account.toLowerCase(),
+        {
+          ...value,
+          nft: value.nft,
+          tokenId: BigInt(value.tokenId).toString(),
+          publicSummary: value.publicSummary.trim(),
+          privateCommitment: value.privateCommitment.trim()
+        }
+      ])
+    )
+  );
 }
 
-async function signed<T>(operation: Parameters<typeof workflowMessage>[0], value: T, account = seller, scope = context, deadline = String(now / 1000 + 120)) {
+async function signed<T>(
+  operation: Parameters<typeof workflowMessage>[0],
+  value: T,
+  account = seller,
+  scope = context,
+  deadline = String(now / 1000 + 120)
+) {
   return {
     address: account.address,
     input: value,
@@ -76,12 +92,9 @@ describe("independent lost preparation response recovery", () => {
     await saveAuthenticatedCommitment(store, await signed("commitment", input), context, verifyMessage);
     const attackerInput = recovery();
 
-    await expect(recoverAuthenticatedPreparation(
-      store,
-      await signed("preparation recovery", attackerInput, stranger),
-      context,
-      verifyMessage
-    )).rejects.toThrow(/integrity|does not belong/i);
+    await expect(
+      recoverAuthenticatedPreparation(store, await signed("preparation recovery", attackerInput, stranger), context, verifyMessage)
+    ).rejects.toThrow(/integrity|does not belong/i);
   });
 
   it("rejects signatures bound to another operation, origin, deployment, NFT, token or deadline", async () => {
@@ -93,16 +106,24 @@ describe("independent lost preparation response recovery", () => {
     await expect(recoverAuthenticatedPreparation(store, wrongOperation, context, verifyMessage)).rejects.toThrow(/authorization/i);
 
     const otherOrigin = { ...context, origin: "https://other.example" };
-    await expect(recoverAuthenticatedPreparation(store, await signed("preparation recovery", exact, seller, otherOrigin), context, verifyMessage)).rejects.toThrow(/authorization/i);
+    await expect(
+      recoverAuthenticatedPreparation(store, await signed("preparation recovery", exact, seller, otherOrigin), context, verifyMessage)
+    ).rejects.toThrow(/authorization/i);
 
     const otherDeployment = { ...context, contract: "0x3333333333333333333333333333333333333333" as const };
-    await expect(recoverAuthenticatedPreparation(store, await signed("preparation recovery", exact, seller, otherDeployment), otherDeployment, verifyMessage)).rejects.toThrow(/does not belong/i);
+    await expect(
+      recoverAuthenticatedPreparation(
+        store,
+        await signed("preparation recovery", exact, seller, otherDeployment),
+        otherDeployment,
+        verifyMessage
+      )
+    ).rejects.toThrow(/does not belong/i);
 
-    for (const changed of [
-      recovery({ nft: "0x4444444444444444444444444444444444444444" }),
-      recovery({ tokenId: "982451654" })
-    ]) {
-      await expect(recoverAuthenticatedPreparation(store, await signed("preparation recovery", changed), context, verifyMessage)).rejects.toThrow(/does not belong/i);
+    for (const changed of [recovery({ nft: "0x4444444444444444444444444444444444444444" }), recovery({ tokenId: "982451654" })]) {
+      await expect(
+        recoverAuthenticatedPreparation(store, await signed("preparation recovery", changed), context, verifyMessage)
+      ).rejects.toThrow(/does not belong/i);
     }
 
     const expired = await signed("preparation recovery", exact, seller, context, "1");
@@ -117,20 +138,19 @@ describe("independent lost preparation response recovery", () => {
     expect(raw).not.toContain(input.privateCommitment);
 
     const missingIdentity = `0x${"ab".repeat(32)}` as Hex;
-    await expect(recoverAuthenticatedPreparation(
-      store,
-      await signed("preparation recovery", recovery({ requestIdentity: missingIdentity })),
-      context,
-      verifyMessage
-    )).rejects.toThrow(WorkflowMissing);
+    await expect(
+      recoverAuthenticatedPreparation(
+        store,
+        await signed("preparation recovery", recovery({ requestIdentity: missingIdentity })),
+        context,
+        verifyMessage
+      )
+    ).rejects.toThrow(WorkflowMissing);
 
     if (raw === null) throw new Error("Fixture preparation record missing.");
     await store.set(`reserve:${created.commit}`, JSON.stringify({ ...JSON.parse(raw), tokenId: "7" }));
-    await expect(recoverAuthenticatedPreparation(
-      store,
-      await signed("preparation recovery", recovery()),
-      context,
-      verifyMessage
-    )).rejects.toThrow(/integrity|does not belong/i);
+    await expect(
+      recoverAuthenticatedPreparation(store, await signed("preparation recovery", recovery()), context, verifyMessage)
+    ).rejects.toThrow(/integrity|does not belong/i);
   });
 });
