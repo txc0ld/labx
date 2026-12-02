@@ -13,11 +13,23 @@ export type RunnerAction =
 
 /** The single permissionless draw step the runner may send for this raffle now, or null. */
 export function nextRunnerAction(snapshot: RaffleSnapshot, runner: Address): RunnerAction | null {
-  const r = snapshot.raffle, id = snapshot.id;
+  const r = snapshot.raffle,
+    id = snapshot.id;
   const beforeDrawDeadline = snapshot.block.timestamp < r.salesEnd + snapshot.drawStartGrace;
-  const enabled = new Set(availableActions(snapshot, {
-    account: runner, snapshot, principal: 0n, fee: 0n, usdcBalance: 0n, usdcAllowance: 0n, nftOwner: null, nftApproved: false
-  }).filter(action => action.enabled).map(action => action.kind));
+  const enabled = new Set(
+    availableActions(snapshot, {
+      account: runner,
+      snapshot,
+      principal: 0n,
+      fee: 0n,
+      usdcBalance: 0n,
+      usdcAllowance: 0n,
+      nftOwner: null,
+      nftApproved: false
+    })
+      .filter(action => action.enabled)
+      .map(action => action.kind)
+  );
   if (r.phase === 1 && enabled.has("close") && snapshot.lotCount > 0n && beforeDrawDeadline) return { kind: "close", id };
   if (r.phase === 2 && enabled.has("snapshot") && beforeDrawDeadline) return { kind: "snapshot", id, maxSteps: SNAPSHOT_BATCH };
   if (r.phase === 2 && enabled.has("requestRandomness")) return { kind: "requestRandomness", id };
@@ -43,10 +55,17 @@ export function finalPhase(r: Raffle): boolean {
  * Up to `limit` raffle ids, in order: the `open` raffles listed below the low-water mark, ascending, then every raffle
  * from the mark up. The window starts at the first id at or after `cursor` and wraps past the newest raffle back to the first id.
  */
-export function scanWindow(cursor: bigint, lowWater: bigint, open: readonly bigint[], nextId: bigint, limit: number): { ids: bigint[]; nextCursor: bigint } {
-  const listedCount = BigInt(open.length), size = listedCount + (nextId > lowWater ? nextId - lowWater : 0n);
+export function scanWindow(
+  cursor: bigint,
+  lowWater: bigint,
+  open: readonly bigint[],
+  nextId: bigint,
+  limit: number
+): { ids: bigint[]; nextCursor: bigint } {
+  const listedCount = BigInt(open.length),
+    size = listedCount + (nextId > lowWater ? nextId - lowWater : 0n);
   if (size === 0n) return { ids: [], nextCursor: lowWater };
-  const idAt = (position: bigint) => position < listedCount ? open[Number(position)] : lowWater + position - listedCount;
+  const idAt = (position: bigint) => (position < listedCount ? open[Number(position)] : lowWater + position - listedCount);
   const first = open.findIndex(id => id >= cursor);
   const position = first >= 0 ? BigInt(first) : listedCount + (cursor > lowWater ? cursor - lowWater : 0n);
   const start = position < size ? position : 0n;
@@ -58,7 +77,14 @@ export function scanWindow(cursor: bigint, lowWater: bigint, open: readonly bigi
 /** Raffle reads the scan keeps in flight at once. */
 export const SCAN_CONCURRENCY = 8;
 
-export type ScanResult = { candidates: bigint[]; nextCursor: bigint; lowWater: bigint; open: bigint[]; stop: "deadline" | "interrupted" | null; readCount: number };
+export type ScanResult = {
+  candidates: bigint[];
+  nextCursor: bigint;
+  lowWater: bigint;
+  open: bigint[];
+  stop: "deadline" | "interrupted" | null;
+  readCount: number;
+};
 
 /**
  * Reads up to `limit` raffles from `cursor` in scanWindow order, at most SCAN_CONCURRENCY at a time, and keeps the ids
@@ -69,20 +95,44 @@ export type ScanResult = { candidates: bigint[]; nextCursor: bigint; lowWater: b
  * `final` only on its way to one that does, and lists it in `open`, unless the list would then hold more than `limit`
  * raffles, where the mark stops instead. A listed raffle leaves the list once it is counted and passes `final`.
  */
-export async function scanRaffles<T>({ cursor, lowWater, open, nextId, limit, timeoutMs, read, keep, final }: {
-  cursor: bigint; lowWater: bigint; open: readonly bigint[]; nextId: bigint; limit: number; timeoutMs: number;
-  read: (id: bigint) => Promise<T>; keep: (raffle: T) => boolean; final: (raffle: T) => boolean;
+export async function scanRaffles<T>({
+  cursor,
+  lowWater,
+  open,
+  nextId,
+  limit,
+  timeoutMs,
+  read,
+  keep,
+  final
+}: {
+  cursor: bigint;
+  lowWater: bigint;
+  open: readonly bigint[];
+  nextId: bigint;
+  limit: number;
+  timeoutMs: number;
+  read: (id: bigint) => Promise<T>;
+  keep: (raffle: T) => boolean;
+  final: (raffle: T) => boolean;
 }): Promise<ScanResult> {
   // A mark above the raffle count was not saved for these raffles, so the scan starts over from the first one.
   const saved = lowWater >= 1n && lowWater <= nextId;
-  const from = saved ? lowWater : 1n, listed = saved ? open : [];
+  const from = saved ? lowWater : 1n,
+    listed = saved ? open : [];
   const { ids, nextCursor } = scanWindow(cursor, from, listed, nextId, limit);
   const results: ({ raffle: T } | "failed")[] = [];
-  let started = 0, halted = false;
+  let started = 0,
+    halted = false;
   async function worker() {
     while (!halted && started < ids.length) {
       const index = started++;
-      try { results[index] = { raffle: await read(ids[index]) }; } catch { results[index] = "failed"; halted = true; }
+      try {
+        results[index] = { raffle: await read(ids[index]) };
+      } catch {
+        results[index] = "failed";
+        halted = true;
+      }
     }
   }
   await within(Promise.all(Array.from({ length: Math.min(SCAN_CONCURRENCY, ids.length) }, worker)), timeoutMs).catch(() => {});
@@ -93,14 +143,19 @@ export async function scanRaffles<T>({ cursor, lowWater, open, nextId, limit, ti
   const candidates = counted.filter(item => keep(item.raffle)).map(item => item.id);
   const isFinal = new Map(counted.map(item => [item.id, final(item.raffle)]));
   const stillOpen = listed.filter(id => !isFinal.get(id));
-  let mark = from, passed: bigint[] = [];
+  let mark = from,
+    passed: bigint[] = [];
   for (let id = from; isFinal.has(id); id++) {
     if (!isFinal.get(id)) passed.push(id);
-    else if (passed.length === 0 || stillOpen.length + passed.length <= limit) { stillOpen.push(...passed); passed = []; mark = id + 1n; }
-    else break;
+    else if (passed.length === 0 || stillOpen.length + passed.length <= limit) {
+      stillOpen.push(...passed);
+      passed = [];
+      mark = id + 1n;
+    } else break;
   }
   if (done === ids.length) return { candidates, nextCursor, lowWater: mark, open: stillOpen, stop: null, readCount: done };
-  if (results[done] === "failed") return { candidates, nextCursor: ids[done + 1] ?? nextCursor, lowWater: mark, open: stillOpen, stop: "interrupted", readCount: done };
+  if (results[done] === "failed")
+    return { candidates, nextCursor: ids[done + 1] ?? nextCursor, lowWater: mark, open: stillOpen, stop: "interrupted", readCount: done };
   return { candidates, nextCursor: ids[done], lowWater: mark, open: stillOpen, stop: "deadline", readCount: done };
 }
 
@@ -110,5 +165,6 @@ export function assertRunnerCall(prepared: PreparedAction, action: RunnerAction,
   if (!sameAddress(prepared.to, contract) || prepared.value !== 0n || call.functionName !== action.kind || call.args?.[0] !== action.id) {
     throw new Error("The draw runner refused an unexpected transaction.");
   }
-  if (action.kind === "snapshot" && call.args?.[1] !== action.maxSteps) throw new Error("The draw runner refused an unexpected transaction.");
+  if (action.kind === "snapshot" && call.args?.[1] !== action.maxSteps)
+    throw new Error("The draw runner refused an unexpected transaction.");
 }

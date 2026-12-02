@@ -8,8 +8,16 @@ import { vi } from "vitest";
 
 type Listener = { type: string; callback: (event: FakeEvent) => void; capture: boolean };
 export type FakeEvent = {
-  type: string; target: FakeNode | null; currentTarget: FakeNode | null; bubbles: boolean; cancelable: boolean; defaultPrevented: boolean;
-  timeStamp: number; button: number; preventDefault(): void; stopPropagation(): void;
+  type: string;
+  target: FakeNode | null;
+  currentTarget: FakeNode | null;
+  bubbles: boolean;
+  cancelable: boolean;
+  defaultPrevented: boolean;
+  timeStamp: number;
+  button: number;
+  preventDefault(): void;
+  stopPropagation(): void;
 };
 
 function capture(options?: boolean | { capture?: boolean }) {
@@ -20,10 +28,20 @@ export class FakeNode {
   parentNode: FakeNode | null = null;
   childNodes: FakeNode[] = [];
   private listeners: Listener[] = [];
-  constructor(public ownerDocument: FakeDocument | null, readonly nodeType: number, readonly nodeName: string) {}
-  get firstChild() { return this.childNodes[0] ?? null; }
-  get lastChild() { return this.childNodes[this.childNodes.length - 1] ?? null; }
-  appendChild<T extends FakeNode>(child: T) { return this.insertBefore(child, null); }
+  constructor(
+    public ownerDocument: FakeDocument | null,
+    readonly nodeType: number,
+    readonly nodeName: string
+  ) {}
+  get firstChild() {
+    return this.childNodes[0] ?? null;
+  }
+  get lastChild() {
+    return this.childNodes[this.childNodes.length - 1] ?? null;
+  }
+  appendChild<T extends FakeNode>(child: T) {
+    return this.insertBefore(child, null);
+  }
   insertBefore<T extends FakeNode>(child: T, before: FakeNode | null) {
     child.parentNode?.removeChild(child);
     const index = before ? this.childNodes.indexOf(before) : -1;
@@ -36,7 +54,9 @@ export class FakeNode {
     child.parentNode = null;
     return child;
   }
-  get textContent(): string { return this.childNodes.map(child => child.textContent).join(""); }
+  get textContent(): string {
+    return this.childNodes.map(child => child.textContent).join("");
+  }
   set textContent(text: string) {
     for (const child of this.childNodes) child.parentNode = null;
     this.childNodes = [];
@@ -50,13 +70,17 @@ export class FakeNode {
   }
   /** Runs the capture listeners from the top of the tree down to this node, then the bubble listeners back up. */
   dispatchEvent(event: FakeEvent) {
-    const path: FakeNode[] = [];
-    for (let current: FakeNode | null = this; current; current = current.parentNode) path.push(current);
+    const path: FakeNode[] = [this];
+    for (let current = this.parentNode; current; current = current.parentNode) path.push(current);
     event.target = this;
-    for (const [phase, nodes] of [[true, [...path].reverse()], [false, path]] as const) {
+    for (const [phase, nodes] of [
+      [true, [...path].reverse()],
+      [false, path]
+    ] as const) {
       for (const node of nodes) {
         event.currentTarget = node;
-        for (const item of node.listeners.filter(listener => listener.type === event.type && listener.capture === phase)) item.callback.call(node, event);
+        for (const item of node.listeners.filter(listener => listener.type === event.type && listener.capture === phase))
+          item.callback.call(node, event);
       }
     }
     return !event.defaultPrevented;
@@ -64,8 +88,15 @@ export class FakeNode {
 }
 
 export class FakeText extends FakeNode {
-  constructor(ownerDocument: FakeDocument | null, public nodeValue: string) { super(ownerDocument, 3, "#text"); }
-  get textContent() { return this.nodeValue; }
+  constructor(
+    ownerDocument: FakeDocument | null,
+    public nodeValue: string
+  ) {
+    super(ownerDocument, 3, "#text");
+  }
+  get textContent() {
+    return this.nodeValue;
+  }
 }
 
 export class FakeElement extends FakeNode {
@@ -74,13 +105,21 @@ export class FakeElement extends FakeNode {
   readonly attributes = new Map<string, string>();
   /** React writes inline styles as properties. */
   readonly style: Record<string, unknown> = {};
-  constructor(ownerDocument: FakeDocument | null, tag: string, readonly namespaceURI = "http://www.w3.org/1999/xhtml") {
+  constructor(
+    ownerDocument: FakeDocument | null,
+    tag: string,
+    readonly namespaceURI = "http://www.w3.org/1999/xhtml"
+  ) {
     super(ownerDocument, 1, tag.toUpperCase());
     this.tagName = tag.toUpperCase();
     this.localName = tag.toLowerCase();
   }
-  setAttribute(name: string, value: unknown) { this.attributes.set(name, String(value)); }
-  removeAttribute(name: string) { this.attributes.delete(name); }
+  setAttribute(name: string, value: unknown) {
+    this.attributes.set(name, String(value));
+  }
+  removeAttribute(name: string) {
+    this.attributes.delete(name);
+  }
 }
 
 export class FakeDocument extends FakeNode {
@@ -92,10 +131,16 @@ export class FakeDocument extends FakeNode {
     this.documentElement = this.appendChild(new FakeElement(this, "html"));
     this.body = this.documentElement.appendChild(new FakeElement(this, "body"));
   }
-  createElement(tag: string) { return new FakeElement(this, tag); }
+  createElement(tag: string) {
+    return new FakeElement(this, tag);
+  }
   /** React creates SVG elements, such as lucide-react's icons, in the SVG namespace. */
-  createElementNS(namespace: string, tag: string) { return new FakeElement(this, tag, namespace); }
-  createTextNode(text: string) { return new FakeText(this, text); }
+  createElementNS(namespace: string, tag: string) {
+    return new FakeElement(this, tag, namespace);
+  }
+  createTextNode(text: string) {
+    return new FakeText(this, text);
+  }
 }
 
 export type FakeWindow = ReturnType<typeof fakeWindow>;
@@ -107,8 +152,12 @@ function fakeWindow(document: FakeDocument, origin: string) {
     location: { origin },
     localStorage: {
       getItem: (key: string) => stored.get(key) ?? null,
-      setItem: (key: string, value: string) => { stored.set(key, String(value)); },
-      removeItem: (key: string) => { stored.delete(key); }
+      setItem: (key: string, value: string) => {
+        stored.set(key, String(value));
+      },
+      removeItem: (key: string) => {
+        stored.delete(key);
+      }
     },
     // React DOM looks for focus inside iframes when it commits.
     HTMLIFrameElement: class {},
@@ -122,7 +171,9 @@ class IdleIntersectionObserver {
   observe() {}
   unobserve() {}
   disconnect() {}
-  takeRecords() { return []; }
+  takeRecords() {
+    return [];
+  }
 }
 
 /**
@@ -144,7 +195,7 @@ export function installFakeDom(origin = "https://labx.test") {
 }
 
 function elements(root: FakeNode): FakeElement[] {
-  return root.childNodes.flatMap(child => child instanceof FakeElement ? [child, ...elements(child)] : []);
+  return root.childNodes.flatMap(child => (child instanceof FakeElement ? [child, ...elements(child)] : []));
 }
 
 /** The elements under `root` with this tag whose text is exactly `text`. */
@@ -157,7 +208,17 @@ export function click(root: FakeNode, name: string) {
   const [button, ...others] = byText(root, "button", name);
   if (!button || others.length) throw new Error(`Expected one "${name}" button, found ${others.length + (button ? 1 : 0)}.`);
   button.dispatchEvent({
-    type: "click", target: null, currentTarget: null, bubbles: true, cancelable: true, defaultPrevented: false, timeStamp: Date.now(), button: 0,
-    preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}
+    type: "click",
+    target: null,
+    currentTarget: null,
+    bubbles: true,
+    cancelable: true,
+    defaultPrevented: false,
+    timeStamp: Date.now(),
+    button: 0,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    stopPropagation() {}
   });
 }

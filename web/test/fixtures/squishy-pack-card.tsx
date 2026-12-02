@@ -11,5 +11,17 @@ type SquishyPackCardProps = {
 };
 
 export function SquishyPackCard({ pack, feeUsdc, selected, disabled, onSelect }: SquishyPackCardProps) {
-  return <MembershipPackCard name={pack.name} price={String(pack.priceUsdc)} bonusEntries={pack.bonusEntries} remaining={pack.remaining} feeLabel={`${feeUsdc} USDC fee`} value={pack.name} selected={selected} disabled={disabled} onSelect={() => onSelect(pack.name)} />;
+  return (
+    <MembershipPackCard
+      name={pack.name}
+      price={String(pack.priceUsdc)}
+      bonusEntries={pack.bonusEntries}
+      remaining={pack.remaining}
+      feeLabel={`${feeUsdc} USDC fee`}
+      value={pack.name}
+      selected={selected}
+      disabled={disabled}
+      onSelect={() => onSelect(pack.name)}
+    />
+  );
 }

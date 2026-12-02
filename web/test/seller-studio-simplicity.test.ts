@@ -97,33 +97,65 @@ describe("Create progress", () => {
     reserveNonce: hash("progress-nonce"),
     reserveCommit: hash("progress-commit"),
     title: "Progress raffle",
-    packs: standardMembershipPacks((_tier, index) => ({ priceUsdc: 1_000_000n * BigInt(index + 1), bonusEntries: index + 1, maxSupply: 10 }))
+    packs: standardMembershipPacks((_tier, index) => ({
+      priceUsdc: 1_000_000n * BigInt(index + 1),
+      bonusEntries: index + 1,
+      maxSupply: 10
+    }))
   };
 
   function harness() {
     const state = { escrowed: false, approved: false, nonce: 0 };
     // Each send is mined in its own block, from block 10.
-    const snapshot = () => ({
-      id: 9n,
-      block: { number: 9n + BigInt(state.nonce), hash: hash(`block-${state.nonce}`), timestamp: 1_800_000_000n + BigInt(state.nonce) },
-      packs: draft.packs,
-      raffle: { seller, nft, tokenId: draft.tokenId, salesEnd: draft.salesEnd, reserveNonce: draft.reserveNonce, reserveCommit: draft.reserveCommit, title: draft.title, phase: 0, escrowed: state.escrowed }
-    }) as unknown as RaffleSnapshot;
-    const expected = (action: WorkflowAction) => action.kind === "createDraft"
-      ? { to: raffle, data: encodeDraft(draft) }
-      : action.kind === "approvePrize"
-        ? { to: nft, data: encodeFunctionData({ abi: erc721Abi, functionName: "approve", args: [raffle, draft.tokenId] }) }
-        : { to: raffle, data: encodeFunctionData({ abi: raffleAbi, functionName: "escrow", args: [9n] }) };
+    const snapshot = () =>
+      ({
+        id: 9n,
+        block: { number: 9n + BigInt(state.nonce), hash: hash(`block-${state.nonce}`), timestamp: 1_800_000_000n + BigInt(state.nonce) },
+        packs: draft.packs,
+        raffle: {
+          seller,
+          nft,
+          tokenId: draft.tokenId,
+          salesEnd: draft.salesEnd,
+          reserveNonce: draft.reserveNonce,
+          reserveCommit: draft.reserveCommit,
+          title: draft.title,
+          phase: 0,
+          escrowed: state.escrowed
+        }
+      }) as unknown as RaffleSnapshot;
+    const expected = (action: WorkflowAction) =>
+      action.kind === "createDraft"
+        ? { to: raffle, data: encodeDraft(draft) }
+        : action.kind === "approvePrize"
+          ? { to: nft, data: encodeFunctionData({ abi: erc721Abi, functionName: "approve", args: [raffle, draft.tokenId] }) }
+          : { to: raffle, data: encodeFunctionData({ abi: raffleAbi, functionName: "escrow", args: [9n] }) };
     let receipt: CanonicalReceipt | null = null;
     const service = {
       manifest: { chainId: 31337, address: raffle },
       pending: async () => null,
       prepare: async ({ action }: { action: WorkflowAction }) => ({ action }),
-      submit: async ({ prepared, beforeRequest }: { prepared: { action: WorkflowAction }; beforeRequest?: (checkpoint: unknown) => void }) => {
+      submit: async ({
+        prepared,
+        beforeRequest
+      }: {
+        prepared: { action: WorkflowAction };
+        beforeRequest?: (checkpoint: unknown) => void;
+      }) => {
         const call = expected(prepared.action);
         const nonce = state.nonce++;
         beforeRequest?.({ id: `progress-${nonce}`, intentHash: transactionIntent({ ...call, value: 0n }), nonce, startedBlock: "1" });
-        receipt = { hash: hash(`progress-${nonce}`) as Hex, account: seller, chainId: 31337, to: call.to, data: call.data, value: 0n, nonce, blockNumber: 10n + BigInt(nonce), status: "success" };
+        receipt = {
+          hash: hash(`progress-${nonce}`) as Hex,
+          account: seller,
+          chainId: 31337,
+          to: call.to,
+          data: call.data,
+          value: 0n,
+          nonce,
+          blockNumber: 10n + BigInt(nonce),
+          status: "success"
+        };
         if (prepared.action.kind === "approvePrize") state.approved = true;
         if (prepared.action.kind === "escrow") state.escrowed = true;
         return { hash: receipt.hash, account: seller, chainId: 31337, to: call.to, data: call.data, value: 0n };
@@ -134,7 +166,16 @@ describe("Create progress", () => {
         return { kind: "confirmed", hash: receipt.hash, blockNumber: receipt.blockNumber, replacedHash: null, receipt };
       },
       resolveCreatedDraft: async () => snapshot(),
-      readAccount: async () => ({ account: seller, snapshot: snapshot(), principal: 0n, fee: 0n, usdcBalance: 0n, usdcAllowance: 0n, nftOwner: state.escrowed ? raffle : seller, nftApproved: state.approved })
+      readAccount: async () => ({
+        account: seller,
+        snapshot: snapshot(),
+        principal: 0n,
+        fee: 0n,
+        usdcBalance: 0n,
+        usdcAllowance: 0n,
+        nftOwner: state.escrowed ? raffle : seller,
+        nftApproved: state.approved
+      })
     } as unknown as RaffleService;
     const connected = { kind: "connected" as const, account: seller, chainId: 31337, revision: 1 };
     const wallet = {
@@ -146,9 +187,25 @@ describe("Create progress", () => {
 
   it("numbers every wallet prompt that Create reports, with the NFT's token ID", async () => {
     const { service, wallet } = harness();
-    let record: Extract<CreateRecord, { kind: "draft" }> = { kind: "draft", data: encodeDraft(draft), creationHash: null, id: null, pending: null };
+    let record: Extract<CreateRecord, { kind: "draft" }> = {
+      kind: "draft",
+      data: encodeDraft(draft),
+      creationHash: null,
+      id: null,
+      pending: null
+    };
     const shown: string[] = [CREATE_STEPS.saveSetup];
-    await finishCreate({ service, wallet, draft, record, save: next => { record = next; }, assertIntent: () => undefined, onStep: step => shown.push(createStepMessage(step, draft.tokenId)) });
+    await finishCreate({
+      service,
+      wallet,
+      draft,
+      record,
+      save: next => {
+        record = next;
+      },
+      assertIntent: () => undefined,
+      onStep: step => shown.push(createStepMessage(step, draft.tokenId))
+    });
     expect(shown).toEqual([
       "Step 1 of 4: sign in your wallet to save your raffle setup.",
       "Step 2 of 4: confirm in your wallet to create the raffle.",
@@ -176,19 +233,67 @@ const TIER_PACKS = [
   { name: "Gold", priceUsdc: 100_000_000n, bonusEntries: 10, maxSupply: 10, sold: 0, active: true }
 ];
 
-function raffleSnapshot(input: { phase: number; escrowed?: boolean; salesEnd?: bigint; drawnAt?: bigint; admission?: "pending" | "approved" | "opened"; lotCount?: bigint; principalEscrow?: bigint; winner?: Address; revealed?: boolean; snapshotted?: boolean; snapshotTotal?: bigint; packs?: typeof TIER_PACKS }): RaffleSnapshot {
+function raffleSnapshot(input: {
+  phase: number;
+  escrowed?: boolean;
+  salesEnd?: bigint;
+  drawnAt?: bigint;
+  admission?: "pending" | "approved" | "opened";
+  lotCount?: bigint;
+  principalEscrow?: bigint;
+  winner?: Address;
+  revealed?: boolean;
+  snapshotted?: boolean;
+  snapshotTotal?: bigint;
+  packs?: typeof TIER_PACKS;
+}): RaffleSnapshot {
   return {
     id: 7n,
     block: { number: 50n, hash: zeroHash, timestamp: NOW },
     raffle: {
-      seller: SELLER, nft: zeroAddress, tokenId: 7n, salesEnd: input.salesEnd ?? NOW + 3_600n, createdAt: 1n, drawnAt: input.drawnAt ?? 0n, vrfRequestedAt: 0n,
-      phase: input.phase, escrowed: input.escrowed ?? true, snapshotted: input.snapshotted ?? false, revealed: input.revealed ?? false,
-      reserveNonce: zeroHash, reserveCommit: zeroHash, publicHash: zeroHash, lotCursor: 0n, snapshotTotal: input.snapshotTotal ?? 0n,
-      principalEscrow: input.principalEscrow ?? 0n, feeEscrow: 0n, vrfRequestId: 0n, randomWord: 0n, winner: input.winner ?? zeroAddress, packCount: 2, title: "Copper Moon"
+      seller: SELLER,
+      nft: zeroAddress,
+      tokenId: 7n,
+      salesEnd: input.salesEnd ?? NOW + 3_600n,
+      createdAt: 1n,
+      drawnAt: input.drawnAt ?? 0n,
+      vrfRequestedAt: 0n,
+      phase: input.phase,
+      escrowed: input.escrowed ?? true,
+      snapshotted: input.snapshotted ?? false,
+      revealed: input.revealed ?? false,
+      reserveNonce: zeroHash,
+      reserveCommit: zeroHash,
+      publicHash: zeroHash,
+      lotCursor: 0n,
+      snapshotTotal: input.snapshotTotal ?? 0n,
+      principalEscrow: input.principalEscrow ?? 0n,
+      feeEscrow: 0n,
+      vrfRequestId: 0n,
+      randomWord: 0n,
+      winner: input.winner ?? zeroAddress,
+      packCount: 2,
+      title: "Copper Moon"
     },
-    admission: { status: input.admission ?? "opened", reviewHash: zeroHash, record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: true } },
+    admission: {
+      status: input.admission ?? "opened",
+      reviewHash: zeroHash,
+      record: { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: true }
+    },
     packs: input.packs ?? TIER_PACKS,
-    policy: { treasury: zeroAddress, termsHash: PUBLISHED_TERMS_HASH, coordinator: zeroAddress, keyHash: zeroHash, subscriptionId: 1n, callbackGasLimit: 500_000, requestConfirmations: 3, nativePayment: true, buyerFeeBps: 200, sellerFeeBps: 200, minBuyerFeeUsdc: 2_500_000n },
+    policy: {
+      treasury: zeroAddress,
+      termsHash: PUBLISHED_TERMS_HASH,
+      coordinator: zeroAddress,
+      keyHash: zeroHash,
+      subscriptionId: 1n,
+      callbackGasLimit: 500_000,
+      requestConfirmations: 3,
+      nativePayment: true,
+      buyerFeeBps: 200,
+      sellerFeeBps: 200,
+      minBuyerFeeUsdc: 2_500_000n
+    },
     accounting: { grossPrincipal: 0n, buyerFees: 0n },
     lotCount: input.lotCount ?? 0n,
     paused: false,
@@ -202,20 +307,41 @@ function raffleSnapshot(input: { phase: number; escrowed?: boolean; salesEnd?: b
 
 describe("Studio card next step", () => {
   it("names the step the raffle page will offer", () => {
-    expect(cardNextStep(raffleSnapshot({ phase: 0, escrowed: false }), SELLER)).toEqual({ label: "Finish creating", status: "Prize not locked yet" });
+    expect(cardNextStep(raffleSnapshot({ phase: 0, escrowed: false }), SELLER)).toEqual({
+      label: "Finish creating",
+      status: "Prize not locked yet"
+    });
     expect(cardNextStep(raffleSnapshot({ phase: 0, admission: "pending" }), SELLER)).toMatchObject({ label: "View" });
-    expect(cardNextStep(raffleSnapshot({ phase: 0, admission: "approved" }), SELLER)).toEqual({ label: "List", status: "Approved by LABx" });
+    expect(cardNextStep(raffleSnapshot({ phase: 0, admission: "approved" }), SELLER)).toEqual({
+      label: "List",
+      status: "Approved by LABx"
+    });
     expect(cardNextStep(raffleSnapshot({ phase: 1 }), SELLER)).toMatchObject({ label: "View" });
-    expect(cardNextStep(raffleSnapshot({ phase: 1, salesEnd: NOW, lotCount: 3n }), SELLER)).toEqual({ label: "Close sales", status: "Sales ended" });
-    expect(cardNextStep(raffleSnapshot({ phase: 2, salesEnd: NOW, lotCount: 3n }), SELLER)).toEqual({ label: "Count entries", status: "Sales closed" });
-    expect(cardNextStep(raffleSnapshot({ phase: 2, salesEnd: NOW, lotCount: 3n, snapshotted: true, snapshotTotal: 3n }), SELLER)).toEqual({ label: "Start draw", status: "Entries counted" });
-    expect(cardNextStep(raffleSnapshot({ phase: 5, principalEscrow: 78_400_000n }), SELLER)).toEqual({ label: "Claim 78.40 USDC", status: "Raffle complete" });
+    expect(cardNextStep(raffleSnapshot({ phase: 1, salesEnd: NOW, lotCount: 3n }), SELLER)).toEqual({
+      label: "Close sales",
+      status: "Sales ended"
+    });
+    expect(cardNextStep(raffleSnapshot({ phase: 2, salesEnd: NOW, lotCount: 3n }), SELLER)).toEqual({
+      label: "Count entries",
+      status: "Sales closed"
+    });
+    expect(cardNextStep(raffleSnapshot({ phase: 2, salesEnd: NOW, lotCount: 3n, snapshotted: true, snapshotTotal: 3n }), SELLER)).toEqual({
+      label: "Start draw",
+      status: "Entries counted"
+    });
+    expect(cardNextStep(raffleSnapshot({ phase: 5, principalEscrow: 78_400_000n }), SELLER)).toEqual({
+      label: "Claim 78.40 USDC",
+      status: "Raffle complete"
+    });
     expect(cardNextStep(raffleSnapshot({ phase: 5 }), SELLER)).toMatchObject({ label: "View" });
   });
 
   it("offers Cancel and get NFT back for an unsold raffle and Enable refunds once memberships sold", () => {
     const expired = NOW - 604_800n;
-    expect(cardNextStep(raffleSnapshot({ phase: 1, salesEnd: expired }), SELLER)).toEqual({ label: "Cancel and get NFT back", status: "No memberships were sold." });
+    expect(cardNextStep(raffleSnapshot({ phase: 1, salesEnd: expired }), SELLER)).toEqual({
+      label: "Cancel and get NFT back",
+      status: "No memberships were sold."
+    });
     expect(cardNextStep(raffleSnapshot({ phase: 1, salesEnd: expired, lotCount: 2n }), SELLER)).toMatchObject({ label: "Enable refunds" });
     expect(cardNextStep(raffleSnapshot({ phase: 6 }), SELLER)).toEqual({ label: "Reclaim NFT", status: "Raffle cancelled" });
   });
@@ -231,23 +357,46 @@ describe("Studio card next step", () => {
     const starting = raffleSnapshot({ phase: 2, salesEnd: NOW, lotCount: 3n, snapshotted: true, snapshotTotal: 3n });
     const finishing = raffleSnapshot({ phase: 4, salesEnd: NOW - 60n, drawnAt: NOW - 30n, lotCount: 3n, revealed: true });
     for (const value of [closing, counting, starting]) expect(cardNextStep(value, SELLER, true)).toEqual({ label: "View", status: draw });
-    expect(cardNextStep(finishing, SELLER, true)).toEqual({ label: "View", status: "LABx finishes the raffle automatically. This usually takes a few minutes." });
+    expect(cardNextStep(finishing, SELLER, true)).toEqual({
+      label: "View",
+      status: "LABx finishes the raffle automatically. This usually takes a few minutes."
+    });
     expect(cardNextStep(finishing, SELLER, false)).toEqual({ label: "Finish raffle", status: "Draw confirmed" });
     const unconfirmed = raffleSnapshot({ phase: 4, salesEnd: NOW - 60n, lotCount: 3n });
-    expect(cardNextStep({ ...unconfirmed, raffle: { ...unconfirmed.raffle, drawnAt: NOW } }, SELLER, true)).toEqual({ label: "Confirm the draw", status: "Winner drawn" });
-    expect(cardNextStep(raffleSnapshot({ phase: 5, principalEscrow: 78_400_000n }), SELLER, true)).toEqual({ label: "Claim 78.40 USDC", status: "Raffle complete" });
+    expect(cardNextStep({ ...unconfirmed, raffle: { ...unconfirmed.raffle, drawnAt: NOW } }, SELLER, true)).toEqual({
+      label: "Confirm the draw",
+      status: "Winner drawn"
+    });
+    expect(cardNextStep(raffleSnapshot({ phase: 5, principalEscrow: 78_400_000n }), SELLER, true)).toEqual({
+      label: "Claim 78.40 USDC",
+      status: "Raffle complete"
+    });
     expect(cardNextStep(raffleSnapshot({ phase: 6 }), SELLER, true)).toEqual({ label: "Reclaim NFT", status: "Raffle cancelled" });
-    expect(cardNextStep(raffleSnapshot({ phase: 1, salesEnd: NOW - 604_800n }), SELLER, true)).toMatchObject({ label: "Cancel and get NFT back" });
+    expect(cardNextStep(raffleSnapshot({ phase: 1, salesEnd: NOW - 604_800n }), SELLER, true)).toMatchObject({
+      label: "Cancel and get NFT back"
+    });
   });
 
   it("puts an overdue runner step back on the card once it is 30 minutes late by block time", () => {
     const due = NOW - 1_800n;
     expect(cardNextStep(raffleSnapshot({ phase: 1, salesEnd: due + 1n, lotCount: 3n }), SELLER, true)).toMatchObject({ label: "View" });
-    expect(cardNextStep(raffleSnapshot({ phase: 1, salesEnd: due, lotCount: 3n }), SELLER, true)).toEqual({ label: "Close sales", status: "Sales ended" });
-    expect(cardNextStep(raffleSnapshot({ phase: 2, salesEnd: due, lotCount: 3n }), SELLER, true)).toEqual({ label: "Count entries", status: "Sales closed" });
-    expect(cardNextStep(raffleSnapshot({ phase: 2, salesEnd: due, lotCount: 3n, snapshotted: true, snapshotTotal: 3n }), SELLER, true)).toEqual({ label: "Start draw", status: "Entries counted" });
-    expect(cardNextStep(raffleSnapshot({ phase: 4, salesEnd: due - 60n, drawnAt: due + 1n, lotCount: 3n, revealed: true }), SELLER, true)).toMatchObject({ label: "View" });
-    expect(cardNextStep(raffleSnapshot({ phase: 4, salesEnd: due - 60n, drawnAt: due, lotCount: 3n, revealed: true }), SELLER, true)).toEqual({ label: "Finish raffle", status: "Draw confirmed" });
+    expect(cardNextStep(raffleSnapshot({ phase: 1, salesEnd: due, lotCount: 3n }), SELLER, true)).toEqual({
+      label: "Close sales",
+      status: "Sales ended"
+    });
+    expect(cardNextStep(raffleSnapshot({ phase: 2, salesEnd: due, lotCount: 3n }), SELLER, true)).toEqual({
+      label: "Count entries",
+      status: "Sales closed"
+    });
+    expect(
+      cardNextStep(raffleSnapshot({ phase: 2, salesEnd: due, lotCount: 3n, snapshotted: true, snapshotTotal: 3n }), SELLER, true)
+    ).toEqual({ label: "Start draw", status: "Entries counted" });
+    expect(
+      cardNextStep(raffleSnapshot({ phase: 4, salesEnd: due - 60n, drawnAt: due + 1n, lotCount: 3n, revealed: true }), SELLER, true)
+    ).toMatchObject({ label: "View" });
+    expect(
+      cardNextStep(raffleSnapshot({ phase: 4, salesEnd: due - 60n, drawnAt: due, lotCount: 3n, revealed: true }), SELLER, true)
+    ).toEqual({ label: "Finish raffle", status: "Draw confirmed" });
   });
 
   it("times the card's finish step from the draw confirmation, like the raffle page", () => {
@@ -269,48 +418,92 @@ describe("Studio card next step", () => {
       expect(cardNextStep(closing, SELLER)).toEqual({ label: "Close sales", status: "Sales ended" });
       vi.stubEnv("NEXT_PUBLIC_LABX_DRAW_RUNNER", "1");
       expect(cardNextStep(closing, SELLER)).toMatchObject({ label: "View" });
-    } finally { vi.unstubAllEnvs(); }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
 describe("Guide selling steps", () => {
-  afterEach(() => { vi.unstubAllEnvs(); });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 
   it("leave the draw steps to LABx when the draw runner is on", () => {
     vi.stubEnv("NEXT_PUBLIC_LABX_DRAW_RUNNER", "1");
     const markup = renderToStaticMarkup(createElement(JourneyOverview));
     expect(markup).toContain("<strong>Draw</strong><p>After sales end, the draw runs. When a winner is drawn, confirm the draw.</p>");
-    expect(markup).toContain("<strong>Claim</strong><p>When the raffle finishes, claim your sales after the 2% seller fee. If a raffle is cancelled, reclaim your NFT.</p>");
+    expect(markup).toContain(
+      "<strong>Claim</strong><p>When the raffle finishes, claim your sales after the 2% seller fee. If a raffle is cancelled, reclaim your NFT.</p>"
+    );
   });
 
   it("name every draw step the seller runs when the draw runner is off", () => {
     vi.stubEnv("NEXT_PUBLIC_LABX_DRAW_RUNNER", undefined);
     const markup = renderToStaticMarkup(createElement(JourneyOverview));
-    expect(markup).toContain("<strong>Draw</strong><p>After sales end, close sales, count entries and start the draw. When a winner is drawn, confirm the draw and finish the raffle.</p>");
-    expect(markup).toContain("<strong>Claim</strong><p>Once you finish the raffle, claim your sales after the 2% seller fee. If a raffle is cancelled, reclaim your NFT.</p>");
+    expect(markup).toContain(
+      "<strong>Draw</strong><p>After sales end, close sales, count entries and start the draw. When a winner is drawn, confirm the draw and finish the raffle.</p>"
+    );
+    expect(markup).toContain(
+      "<strong>Claim</strong><p>Once you finish the raffle, claim your sales after the 2% seller fee. If a raffle is cancelled, reclaim your NFT.</p>"
+    );
     expect(markup).not.toContain("the draw runs");
   });
 });
 
 describe("Profile raffle rows", () => {
   const purchase = (quantity: number, principal: bigint, bonusEntries: number, blockNumber = 10n): HistoryItem => ({
-    raffleId: 7n, event: "PackPurchased", transactionHash: zeroHash, logIndex: 0, blockNumber, account: BUYER, principal, fee: 2_500_000n, quantity, bonusEntries
+    raffleId: 7n,
+    event: "PackPurchased",
+    transactionHash: zeroHash,
+    logIndex: 0,
+    blockNumber,
+    account: BUYER,
+    principal,
+    fee: 2_500_000n,
+    quantity,
+    bonusEntries
   });
-  const account = (snapshot: RaffleSnapshot, principal = 0n): AccountRaffleState => ({ account: BUYER, snapshot, principal, fee: 0n, usdcBalance: 0n, usdcAllowance: 0n, nftOwner: null, nftApproved: false });
+  const account = (snapshot: RaffleSnapshot, principal = 0n): AccountRaffleState => ({
+    account: BUYER,
+    snapshot,
+    principal,
+    fee: 0n,
+    usdcBalance: 0n,
+    usdcAllowance: 0n,
+    nftOwner: null,
+    nftApproved: false
+  });
 
   it("names tiers from the published packs and offers the winner's claim", () => {
-    const row = buyerRaffleRow([purchase(1, 100_000_000n, 10), purchase(4, 50_000_000n, 4, 11n)], account(raffleSnapshot({ phase: 5, winner: BUYER })));
-    expect(row).toEqual({ id: 7n, title: "Copper Moon", status: "You won", memberships: "Gold × 1 · Entry × 4", entries: 14, action: "Claim your NFT" });
+    const row = buyerRaffleRow(
+      [purchase(1, 100_000_000n, 10), purchase(4, 50_000_000n, 4, 11n)],
+      account(raffleSnapshot({ phase: 5, winner: BUYER }))
+    );
+    expect(row).toEqual({
+      id: 7n,
+      title: "Copper Moon",
+      status: "You won",
+      memberships: "Gold × 1 · Entry × 4",
+      entries: 14,
+      action: "Claim your NFT"
+    });
   });
 
   it("offers the refund amount for a cancelled raffle and no action once refunded", () => {
     const cancelled = raffleSnapshot({ phase: 6, escrowed: false });
-    expect(buyerRaffleRow([purchase(2, 25_000_000n, 2)], account(cancelled, 25_000_000n))).toMatchObject({ status: "Cancelled", memberships: "Entry × 2", action: "Claim 25.00 USDC refund" });
+    expect(buyerRaffleRow([purchase(2, 25_000_000n, 2)], account(cancelled, 25_000_000n))).toMatchObject({
+      status: "Cancelled",
+      memberships: "Entry × 2",
+      action: "Claim 25.00 USDC refund"
+    });
     expect(buyerRaffleRow([purchase(2, 25_000_000n, 2)], account(cancelled, 0n))).toMatchObject({ action: null });
   });
 
   it("does not guess a tier when two packs share a price and bonus entries", () => {
     const twins = [TIER_PACKS[0], { ...TIER_PACKS[0], name: "Bronze" }];
-    expect(buyerRaffleRow([purchase(1, 12_500_000n, 1)], account(raffleSnapshot({ phase: 1, packs: twins }))).memberships).toBe("Membership × 1");
+    expect(buyerRaffleRow([purchase(1, 12_500_000n, 1)], account(raffleSnapshot({ phase: 1, packs: twins }))).memberships).toBe(
+      "Membership × 1"
+    );
   });
 });

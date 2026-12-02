@@ -10,21 +10,40 @@ import { WorkflowMissing, WorkflowRefusal, workflowFailure, type WorkflowStage }
  * viem also reports a node's internal error (-32603) as a revert, so that stays an outage.
  */
 function missingToken(error: unknown) {
-  return error instanceof BaseError && error.walk(cause => cause instanceof ContractFunctionRevertedError || cause instanceof ContractFunctionZeroDataError) !== null
-    && error.walk(cause => cause instanceof InternalRpcError) === null;
+  return (
+    error instanceof BaseError &&
+    error.walk(cause => cause instanceof ContractFunctionRevertedError || cause instanceof ContractFunctionZeroDataError) !== null &&
+    error.walk(cause => cause instanceof InternalRpcError) === null
+  );
 }
 export async function POST(request: Request) {
   let stage: WorkflowStage = "request";
   try {
-    const body = parseEnvelope(await workflowRequestBody(request)), input = parseCommitmentInput(body.input);
+    const body = parseEnvelope(await workflowRequestBody(request)),
+      input = parseCommitmentInput(body.input);
     stage = "deployment";
     const { context, client, block } = await serverWorkflow(refuseUnsigned("commitment", { ...body, input }));
     stage = "records";
-    const result = await saveAuthenticatedCommitment(activeStore(), { ...body, input }, context, signatureVerifier(client), async signed => {
-      const owner = await client.readContract({ address: signed.nft, abi: erc721Abi, functionName: "ownerOf", args: [BigInt(signed.tokenId)], blockNumber: block.number })
-        .catch((error: unknown) => { throw missingToken(error) ? new WorkflowMissing("No such NFT.") : error; });
-      if (!sameAddress(owner, body.address)) throw new WorkflowRefusal("The connected seller must own the NFT.");
-    });
+    const result = await saveAuthenticatedCommitment(
+      activeStore(),
+      { ...body, input },
+      context,
+      signatureVerifier(client),
+      async signed => {
+        const owner = await client
+          .readContract({
+            address: signed.nft,
+            abi: erc721Abi,
+            functionName: "ownerOf",
+            args: [BigInt(signed.tokenId)],
+            blockNumber: block.number
+          })
+          .catch((error: unknown) => {
+            throw missingToken(error) ? new WorkflowMissing("No such NFT.") : error;
+          });
+        if (!sameAddress(owner, body.address)) throw new WorkflowRefusal("The connected seller must own the NFT.");
+      }
+    );
     return Response.json({ ok: true, ...result }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return workflowFailure("reserve", stage, error, {

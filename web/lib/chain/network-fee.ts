@@ -1,4 +1,15 @@
-import { BaseError, formatEther, HttpRequestError, LimitExceededRpcError, SocketClosedError, TimeoutError, WebSocketRequestError, type Address, type Hex, type PublicClient } from "viem";
+import {
+  BaseError,
+  formatEther,
+  HttpRequestError,
+  LimitExceededRpcError,
+  SocketClosedError,
+  TimeoutError,
+  WebSocketRequestError,
+  type Address,
+  type Hex,
+  type PublicClient
+} from "viem";
 import { feeCurrency } from "./networks";
 import { NotSentError } from "./submission-errors";
 
@@ -22,7 +33,7 @@ export async function suggestFees(client: Pick<FeeClient, "getBlock" | "estimate
 /** An ETH amount rounded up to two significant digits, as in "0.00097". */
 export function aboutEth(wei: bigint): string {
   const scale = 10n ** BigInt(Math.max(0, wei.toString().length - 2));
-  return formatEther((wei + scale - 1n) / scale * scale);
+  return formatEther(((wei + scale - 1n) / scale) * scale);
 }
 
 /**
@@ -30,10 +41,15 @@ export function aboutEth(wei: bigint): string {
  * imported the block yet, as a load-balanced backend one block behind answers.
  */
 function unanswered(error: unknown) {
-  const noVerdict = (cause: unknown) => cause instanceof TimeoutError || cause instanceof SocketClosedError || cause instanceof WebSocketRequestError || cause instanceof LimitExceededRpcError
-    || cause instanceof HttpRequestError && (cause.status === undefined || cause.status === 408 || cause.status === 429 || cause.status >= 500)
-    || cause instanceof BaseError && /header not found|unknown block|block not found|missing trie node/i.test(cause.details);
-  return noVerdict(error) || error instanceof BaseError && error.walk(noVerdict) !== null;
+  const noVerdict = (cause: unknown) =>
+    cause instanceof TimeoutError ||
+    cause instanceof SocketClosedError ||
+    cause instanceof WebSocketRequestError ||
+    cause instanceof LimitExceededRpcError ||
+    (cause instanceof HttpRequestError &&
+      (cause.status === undefined || cause.status === 408 || cause.status === 429 || cause.status >= 500)) ||
+    (cause instanceof BaseError && /header not found|unknown block|block not found|missing trie node/i.test(cause.details));
+  return noVerdict(error) || (error instanceof BaseError && error.walk(noVerdict) !== null);
 }
 
 /**
@@ -41,16 +57,25 @@ function unanswered(error: unknown) {
  * request or pending record when gas × 1.5 × maxFeePerGas + value is more than the account's ETH there. Wallets set their
  * own gas limit about 1.5 times their estimate and need the balance to cover that limit. Returns the fees to suggest.
  */
-export async function checkNetworkFee(client: FeeClient, chainId: number, transaction: { account: Address; to: Address; data: Hex; value: bigint; blockNumber: bigint }): Promise<FeeSuggestion> {
+export async function checkNetworkFee(
+  client: FeeClient,
+  chainId: number,
+  transaction: { account: Address; to: Address; data: Hex; value: bigint; blockNumber: bigint }
+): Promise<FeeSuggestion> {
   const { account, to, data, value, blockNumber } = transaction;
   const [fees, balance] = await Promise.all([suggestFees(client), client.getBalance({ address: account, blockNumber })]);
   const currency = feeCurrency(chainId);
   const gas = await client.estimateGas({ account, to, data, value, blockNumber }).catch((error: unknown) => {
-    if (balance < value || /insufficient funds/i.test(error instanceof Error ? error.message : "")) throw new NotSentError(`Your wallet doesn't have enough ${currency} for this payment and the network fee.`);
-    if (unanswered(error)) throw new NotSentError("The network couldn't check this transaction right now, so your wallet wasn't opened. Try again in a moment.");
+    if (balance < value || /insufficient funds/i.test(error instanceof Error ? error.message : ""))
+      throw new NotSentError(`Your wallet doesn't have enough ${currency} for this payment and the network fee.`);
+    if (unanswered(error))
+      throw new NotSentError("The network couldn't check this transaction right now, so your wallet wasn't opened. Try again in a moment.");
     throw new NotSentError("This transaction would fail on the network right now, so your wallet wasn't opened. Refresh and try again.");
   });
-  const needed = gas * 3n / 2n * fees.maxFeePerGas + value;
-  if (balance < needed) throw new NotSentError(`Your wallet needs about ${aboutEth(needed)} ${currency} for ${value > 0n ? "this payment and " : ""}the network fee.`);
+  const needed = ((gas * 3n) / 2n) * fees.maxFeePerGas + value;
+  if (balance < needed)
+    throw new NotSentError(
+      `Your wallet needs about ${aboutEth(needed)} ${currency} for ${value > 0n ? "this payment and " : ""}the network fee.`
+    );
   return fees;
 }

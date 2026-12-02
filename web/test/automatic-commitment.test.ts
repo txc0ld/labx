@@ -32,7 +32,11 @@ describe("automatic seller commitment preparation", () => {
     vi.stubGlobal("crypto", undefined);
     expect(() => prepareAutomaticCommitment(NFT, 1n)).toThrow(/secure random/i);
 
-    vi.stubGlobal("crypto", { getRandomValues: () => { throw new Error("entropy unavailable"); } });
+    vi.stubGlobal("crypto", {
+      getRandomValues: () => {
+        throw new Error("entropy unavailable");
+      }
+    });
     expect(() => prepareAutomaticCommitment(NFT, 1n)).toThrow(/secure random/i);
   });
 });

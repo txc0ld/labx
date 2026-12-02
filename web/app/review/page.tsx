@@ -8,7 +8,9 @@ export default function ReviewQueuePage() {
     <section className="section stack page-frame">
       <p className="kicker">LABx owner review</p>
       <h1 className="page-title">Review the exact draft before approval.</h1>
-      <p className="lede">Each approval binds one draft revision, NFT identity, custody check and opening policy. Draft changes require a new review.</p>
+      <p className="lede">
+        Each approval binds one draft revision, NFT identity, custody check and opening policy. Draft changes require a new review.
+      </p>
       <LiveOwnerReviewQueue />
     </section>
   );

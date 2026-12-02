@@ -11,7 +11,9 @@ const attestations = { canonicalProvenance: true, transferRestrictions: true, dr
 run("independent admission execution verification", () => {
   let chain: LocalChain;
 
-  beforeAll(async () => { chain = await localChain(); }, 30_000);
+  beforeAll(async () => {
+    chain = await localChain();
+  }, 30_000);
   afterAll(() => chain?.close());
 
   async function draft() {
@@ -25,15 +27,20 @@ run("independent admission execution verification", () => {
       functionName: "hashCommitment",
       args: [nonce, chain.nft.address, id, nonce, nonce, nonce]
     });
-    await chain.write(chain.raffle, "createRaffle", [
-      chain.nft.address,
-      id,
-      now + 86_400n,
-      nonce,
-      commitment,
-      "Independent admission",
-      [{ name: "Entry", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 100 }]
-    ], chain.seller);
+    await chain.write(
+      chain.raffle,
+      "createRaffle",
+      [
+        chain.nft.address,
+        id,
+        now + 86_400n,
+        nonce,
+        commitment,
+        "Independent admission",
+        [{ name: "Entry", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 100 }]
+      ],
+      chain.seller
+    );
     await chain.write(chain.nft, "approve", [chain.raffle.address, id], chain.seller);
     await chain.write(chain.raffle, "escrow", [id], chain.seller);
     return id;
@@ -42,10 +49,12 @@ run("independent admission execution verification", () => {
   it("treats a completed Safe approval as stale after an owner away-and-back cycle", async () => {
     const safe = await chain.deploy("Mocks.sol", "OwnerExecutorFixture");
     await chain.write(chain.raffle, "transferOwnership", [safe.address]);
-    await chain.write(safe, "execute", [
-      chain.raffle.address,
-      encodeFunctionData({ abi: raffleAbi, functionName: "acceptOwnership" })
-    ], chain.stranger);
+    await chain.write(
+      safe,
+      "execute",
+      [chain.raffle.address, encodeFunctionData({ abi: raffleAbi, functionName: "acceptOwnership" })],
+      chain.stranger
+    );
 
     chain.service = createRaffleService(chain.client, { ...chain.manifest, expectedOwner: safe.address });
     const id = await draft();
@@ -59,27 +68,35 @@ run("independent admission execution verification", () => {
     const intent = await chain.service.exportOwnerExecution({ prepared, wallet });
     const approval = await chain.write(safe, "execute", [intent.to, intent.data], chain.stranger);
 
-    await chain.write(safe, "execute", [
-      chain.raffle.address,
-      encodeFunctionData({ abi: raffleAbi, functionName: "transferOwnership", args: [chain.operator] })
-    ], chain.stranger);
+    await chain.write(
+      safe,
+      "execute",
+      [chain.raffle.address, encodeFunctionData({ abi: raffleAbi, functionName: "transferOwnership", args: [chain.operator] })],
+      chain.stranger
+    );
     await chain.write(chain.raffle, "acceptOwnership");
     await chain.write(chain.raffle, "transferOwnership", [safe.address]);
-    await chain.write(safe, "execute", [
-      chain.raffle.address,
-      encodeFunctionData({ abi: raffleAbi, functionName: "acceptOwnership" })
-    ], chain.stranger);
+    await chain.write(
+      safe,
+      "execute",
+      [chain.raffle.address, encodeFunctionData({ abi: raffleAbi, functionName: "acceptOwnership" })],
+      chain.stranger
+    );
 
     const transaction = await chain.client.getTransaction({ hash: approval.transactionHash });
     expect(transaction.from.toLowerCase()).toBe(chain.stranger.toLowerCase());
     expect(transaction.to?.toLowerCase()).toBe(safe.address.toLowerCase());
-    await expect(chain.service.confirmOwnerExecution({ intent, hash: approval.transactionHash, timeoutMs: 2_000 }))
-      .resolves.toMatchObject({ kind: "executed", state: "stale" });
+    await expect(chain.service.confirmOwnerExecution({ intent, hash: approval.transactionHash, timeoutMs: 2_000 })).resolves.toMatchObject({
+      kind: "executed",
+      state: "stale"
+    });
 
-    await chain.write(safe, "execute", [
-      chain.raffle.address,
-      encodeFunctionData({ abi: raffleAbi, functionName: "transferOwnership", args: [chain.operator] })
-    ], chain.stranger);
+    await chain.write(
+      safe,
+      "execute",
+      [chain.raffle.address, encodeFunctionData({ abi: raffleAbi, functionName: "transferOwnership", args: [chain.operator] })],
+      chain.stranger
+    );
     await chain.write(chain.raffle, "acceptOwnership");
   });
 
@@ -103,8 +120,9 @@ run("independent admission execution verification", () => {
     };
     const wait = vi.spyOn(chain.client, "waitForTransactionReceipt").mockResolvedValue(wrongAddressReceipt);
     try {
-      await expect(chain.service.confirmOwnerExecution({ intent, hash: receipt.transactionHash, timeoutMs: 2_000 }))
-        .rejects.toThrow(/no matching raffle approval event/i);
+      await expect(chain.service.confirmOwnerExecution({ intent, hash: receipt.transactionHash, timeoutMs: 2_000 })).rejects.toThrow(
+        /no matching raffle approval event/i
+      );
     } finally {
       wait.mockRestore();
     }

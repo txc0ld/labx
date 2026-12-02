@@ -26,50 +26,91 @@ import { MemoryStore } from "../../lib/store";
 import { createReserve } from "../../lib/reserve";
 import type { Store } from "../../lib/points";
 
-const context: WorkflowContext = { origin: "https://labx.example", chainId: 11155111, contract: "0x1111111111111111111111111111111111111111", termsHash: PUBLISHED_TERMS_HASH, termsVersion: TERMS_VERSION };
-const seller = privateKeyToAccount(generatePrivateKey()), other = privateKeyToAccount(generatePrivateKey());
+const context: WorkflowContext = {
+  origin: "https://labx.example",
+  chainId: 11155111,
+  contract: "0x1111111111111111111111111111111111111111",
+  termsHash: PUBLISHED_TERMS_HASH,
+  termsVersion: TERMS_VERSION
+};
+const seller = privateKeyToAccount(generatePrivateKey()),
+  other = privateKeyToAccount(generatePrivateKey());
 const RETRY = "The draw setup couldn't be loaded right now. Try again in a minute.";
 /** The reserveCommit of a Drawn raffle whose setup this deployment's store never saved. */
 const NEVER_SAVED = keccak256(toBytes("never saved"));
 
 const brokenStore: Store = {
-  get: async () => { throw new Error("connect ECONNREFUSED 10.0.0.7:5432"); },
-  set: async () => { throw new Error("connect ECONNREFUSED 10.0.0.7:5432"); },
-  setIfAbsent: async () => { throw new Error("connect ECONNREFUSED 10.0.0.7:5432"); }
+  get: async () => {
+    throw new Error("connect ECONNREFUSED 10.0.0.7:5432");
+  },
+  set: async () => {
+    throw new Error("connect ECONNREFUSED 10.0.0.7:5432");
+  },
+  setIfAbsent: async () => {
+    throw new Error("connect ECONNREFUSED 10.0.0.7:5432");
+  }
 };
 
 /** The deployment's node. A plain seller signature is checked locally; any other signature is put to the node, which finds it is not the seller's. */
-const node = createPublicClient({ ccipRead: false, transport: custom({
-  async request({ method, params }: { method: string; params: [{ to?: Address }] }) {
-    if (method !== "eth_call") throw new Error(`Unexpected ${method}`);
-    if (!params[0].to) return "0x00";
-    return encodeAbiParameters([{ type: "address" }], [seller.address]);
-  }
-}, { retryCount: 0 }) });
+const node = createPublicClient({
+  ccipRead: false,
+  transport: custom(
+    {
+      async request({ method, params }: { method: string; params: [{ to?: Address }] }) {
+        if (method !== "eth_call") throw new Error(`Unexpected ${method}`);
+        if (!params[0].to) return "0x00";
+        return encodeAbiParameters([{ type: "address" }], [seller.address]);
+      }
+    },
+    { retryCount: 0 }
+  )
+});
 
 let log: MockInstance;
-beforeEach(() => { log = vi.spyOn(console, "error").mockImplementation(() => {}); });
-afterEach(() => { vi.restoreAllMocks(); vi.doUnmock("@/lib/chain/server"); vi.doUnmock("@/lib/store"); vi.resetModules(); });
+beforeEach(() => {
+  log = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.doUnmock("@/lib/chain/server");
+  vi.doUnmock("@/lib/store");
+  vi.resetModules();
+});
 
 /** Confirm the draw's server step: the signed request the browser's recoverCommitment sends to /api/reserve/reveal. */
 async function confirmTheDraw(commit: Hex, store: Store, signer: PrivateKeyAccount = seller) {
   vi.doMock("@/lib/chain/server", async original => ({
-    ...await original<typeof import("../../lib/chain/server")>(),
+    ...(await original<typeof import("../../lib/chain/server")>()),
     serverWorkflow: async () => ({ context, block: { number: 1n }, client: node })
   }));
   vi.doMock("@/lib/store", () => ({ activeStore: () => store }));
   const { POST } = await import("../../app/api/reserve/reveal/route");
-  const input = { commit }, deadline = String(Math.floor(Date.now() / 1000) + 120);
+  const input = { commit },
+    deadline = String(Math.floor(Date.now() / 1000) + 120);
   const signature = await signer.signMessage({ message: workflowMessage("commitment recovery", context, seller.address, input, deadline) });
   const body = JSON.stringify({ address: seller.address, input, deadline, signature });
-  const response = await POST(new Request("https://labx.example/api/reserve/reveal", { method: "POST", body, headers: { "content-length": String(body.length) } }));
-  return { status: response.status, body: await response.json() as { ok: boolean; error?: string; commit?: Hex; seller?: Address }, logs: log.mock.calls };
+  const response = await POST(
+    new Request("https://labx.example/api/reserve/reveal", { method: "POST", body, headers: { "content-length": String(body.length) } })
+  );
+  return {
+    status: response.status,
+    body: (await response.json()) as { ok: boolean; error?: string; commit?: Hex; seller?: Address },
+    logs: log.mock.calls
+  };
 }
 
 describe("POST /api/reserve/reveal for a commitment the server never saved (AA-35)", () => {
   it("control: returns a draw setup the server saved to the seller who signed", async () => {
     const store = new MemoryStore();
-    const { commit } = await createReserve(store, { seller: seller.address, nft: "0x2222222222222222222222222222222222222222", tokenId: "1", publicSummary: "Escrowed NFT prize.", privateCommitment: "Private draw note", chainId: 11155111n, labx: context.contract });
+    const { commit } = await createReserve(store, {
+      seller: seller.address,
+      nft: "0x2222222222222222222222222222222222222222",
+      tokenId: "1",
+      publicSummary: "Escrowed NFT prize.",
+      privateCommitment: "Private draw note",
+      chainId: 11155111n,
+      labx: context.contract
+    });
     const result = await confirmTheDraw(commit, store);
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({ ok: true, commit, seller: seller.address });

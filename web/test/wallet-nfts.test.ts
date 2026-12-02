@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { MAX_RESPONSE_BYTES, canApplyWalletNftSelection, mergeWalletNftItems, nftTitle, shouldAutofillWalletNftTitle, type WalletNft } from "../lib/wallet-nfts-shared";
+import {
+  MAX_RESPONSE_BYTES,
+  canApplyWalletNftSelection,
+  mergeWalletNftItems,
+  nftTitle,
+  shouldAutofillWalletNftTitle,
+  type WalletNft
+} from "../lib/wallet-nfts-shared";
 import { createWalletNftHandler, normalizeWalletNftPage } from "../lib/wallet-nfts-server";
 import { safeArtworkUrl } from "../lib/chain/metadata";
 import { fetchWalletNfts } from "../lib/wallet-nfts";
@@ -18,13 +25,15 @@ function upstream(body: unknown, headers?: HeadersInit) {
 
 function page(overrides: Record<string, unknown> = {}) {
   return {
-    ownedNfts: [{
-      contract: { address: CONTRACT, name: "Collection" },
-      tokenId: "0x01",
-      tokenType: "ERC721",
-      name: "Token one",
-      image: { cachedUrl: "https://cdn.example/token.png" }
-    }],
+    ownedNfts: [
+      {
+        contract: { address: CONTRACT, name: "Collection" },
+        tokenId: "0x01",
+        tokenType: "ERC721",
+        name: "Token one",
+        image: { cachedUrl: "https://cdn.example/token.png" }
+      }
+    ],
     pageKey: "next page/+?",
     ...overrides
   };
@@ -33,17 +42,45 @@ function page(overrides: Record<string, unknown> = {}) {
 describe("wallet NFT inventory boundary", () => {
   it("rejects a delayed ownership result after the existing NFT becomes immutable", () => {
     const captured = { capturedSelectionGeneration: 4, capturedNftEditGeneration: 2 };
-    expect(canApplyWalletNftSelection({ ...captured, currentSelectionGeneration: 4, currentNftEditGeneration: 2, sameService: true, identityLocked: false })).toBe(true);
-    expect(canApplyWalletNftSelection({ ...captured, currentSelectionGeneration: 5, currentNftEditGeneration: 2, sameService: true, identityLocked: true })).toBe(false);
-    expect(canApplyWalletNftSelection({ ...captured, currentSelectionGeneration: 4, currentNftEditGeneration: 2, sameService: true, identityLocked: true })).toBe(false);
+    expect(
+      canApplyWalletNftSelection({
+        ...captured,
+        currentSelectionGeneration: 4,
+        currentNftEditGeneration: 2,
+        sameService: true,
+        identityLocked: false
+      })
+    ).toBe(true);
+    expect(
+      canApplyWalletNftSelection({
+        ...captured,
+        currentSelectionGeneration: 5,
+        currentNftEditGeneration: 2,
+        sameService: true,
+        identityLocked: true
+      })
+    ).toBe(false);
+    expect(
+      canApplyWalletNftSelection({
+        ...captured,
+        currentSelectionGeneration: 4,
+        currentNftEditGeneration: 2,
+        sameService: true,
+        identityLocked: true
+      })
+    ).toBe(false);
   });
 
   it("autofills only an unchanged blank or tracked automatic title", () => {
     expect(shouldAutofillWalletNftTitle({ currentTitle: "", trackedAutomaticTitle: null, titleUnchanged: true })).toBe(true);
-    expect(shouldAutofillWalletNftTitle({ currentTitle: "First NFT", trackedAutomaticTitle: "First NFT", titleUnchanged: true })).toBe(true);
+    expect(shouldAutofillWalletNftTitle({ currentTitle: "First NFT", trackedAutomaticTitle: "First NFT", titleUnchanged: true })).toBe(
+      true
+    );
     expect(shouldAutofillWalletNftTitle({ currentTitle: "Seller title", trackedAutomaticTitle: null, titleUnchanged: true })).toBe(false);
     expect(shouldAutofillWalletNftTitle({ currentTitle: "", trackedAutomaticTitle: null, titleUnchanged: false })).toBe(false);
-    expect(shouldAutofillWalletNftTitle({ currentTitle: "Typed while checking", trackedAutomaticTitle: null, titleUnchanged: false })).toBe(false);
+    expect(shouldAutofillWalletNftTitle({ currentTitle: "Typed while checking", trackedAutomaticTitle: null, titleUnchanged: false })).toBe(
+      false
+    );
   });
 
   it("replaces rows on refresh and appends only a requested next page", () => {
@@ -57,9 +94,16 @@ describe("wallet NFT inventory boundary", () => {
 
   it("uses the fixed Sepolia endpoint and request policy, then returns only normalized fields", async () => {
     const fetcher: typeof fetch = async (input, init) => {
-      expect(String(input)).toBe(`https://eth-sepolia.g.alchemy.com/nft/v3/getNFTsForOwner?owner=${OWNER}&withMetadata=true&pageSize=24&tokenUriTimeoutInMs=0&pageKey=opaque+%2F%2B`);
+      expect(String(input)).toBe(
+        `https://eth-sepolia.g.alchemy.com/nft/v3/getNFTsForOwner?owner=${OWNER}&withMetadata=true&pageSize=24&tokenUriTimeoutInMs=0&pageKey=opaque+%2F%2B`
+      );
       expect(String(input)).not.toContain(API_KEY);
-      expect(init).toMatchObject({ method: "GET", redirect: "error", credentials: "omit", headers: { Accept: "application/json", Authorization: `Bearer ${API_KEY}` } });
+      expect(init).toMatchObject({
+        method: "GET",
+        redirect: "error",
+        credentials: "omit",
+        headers: { Accept: "application/json", Authorization: `Bearer ${API_KEY}` }
+      });
       return upstream(page());
     };
     const handle = createWalletNftHandler({ apiKey: API_KEY, fetcher });
@@ -90,18 +134,26 @@ describe("wallet NFT inventory boundary", () => {
   });
 
   it("filters invalid, contradictory, duplicate and spam records while normalizing uint256 and text", () => {
-    const normalized = normalizeWalletNftPage(page({
-      ownedNfts: [
-        { contract: { address: CONTRACT, name: "Clean\u0000 collection" }, tokenId: "0x0a", tokenType: "ERC721", name: "Named\u0085\u202eNFT", image: { thumbnailUrl: "https://cdn.example/a.png" } },
-        { contract: { address: CONTRACT }, tokenId: "10", tokenType: "ERC721" },
-        { contract: { address: CONTRACT }, tokenId: "11", tokenType: "ERC1155" },
-        { contract: { address: CONTRACT, tokenType: "ERC1155" }, tokenId: "12", tokenType: "ERC721" },
-        { contract: { address: CONTRACT, isSpam: true }, tokenId: "13", tokenType: "ERC721" },
-        { contract: { address: "bad" }, tokenId: "14", tokenType: "ERC721" },
-        { contract: { address: CONTRACT }, tokenId: (2n ** 256n).toString(), tokenType: "ERC721" }
-      ],
-      pageKey: null
-    }));
+    const normalized = normalizeWalletNftPage(
+      page({
+        ownedNfts: [
+          {
+            contract: { address: CONTRACT, name: "Clean\u0000 collection" },
+            tokenId: "0x0a",
+            tokenType: "ERC721",
+            name: "Named\u0085\u202eNFT",
+            image: { thumbnailUrl: "https://cdn.example/a.png" }
+          },
+          { contract: { address: CONTRACT }, tokenId: "10", tokenType: "ERC721" },
+          { contract: { address: CONTRACT }, tokenId: "11", tokenType: "ERC1155" },
+          { contract: { address: CONTRACT, tokenType: "ERC1155" }, tokenId: "12", tokenType: "ERC721" },
+          { contract: { address: CONTRACT, isSpam: true }, tokenId: "13", tokenType: "ERC721" },
+          { contract: { address: "bad" }, tokenId: "14", tokenType: "ERC721" },
+          { contract: { address: CONTRACT }, tokenId: (2n ** 256n).toString(), tokenType: "ERC721" }
+        ],
+        pageKey: null
+      })
+    );
     expect(normalized).toEqual({
       items: [{ contract: CONTRACT, tokenId: "10", name: "Named NFT", collection: "Clean collection", image: "https://cdn.example/a.png" }],
       nextCursor: null,
@@ -113,17 +165,28 @@ describe("wallet NFT inventory boundary", () => {
 
   it("drops invalid normalized artwork without dropping its NFT", () => {
     const tooLongAfterEncoding = `https://cdn.example/${"😀".repeat(500)}`;
-    const normalized = normalizeWalletNftPage(page({ ownedNfts: [{
-      contract: { address: CONTRACT, name: "Collection" }, tokenId: "1", tokenType: "ERC721", name: "Still listed", image: { cachedUrl: tooLongAfterEncoding }
-    }], pageKey: null }));
+    const normalized = normalizeWalletNftPage(
+      page({
+        ownedNfts: [
+          {
+            contract: { address: CONTRACT, name: "Collection" },
+            tokenId: "1",
+            tokenType: "ERC721",
+            name: "Still listed",
+            image: { cachedUrl: tooLongAfterEncoding }
+          }
+        ],
+        pageKey: null
+      })
+    );
     expect(normalized.items).toEqual([{ contract: CONTRACT, tokenId: "1", name: "Still listed", collection: "Collection", image: null }]);
     expect(safeArtworkUrl("ipfs://cid/../secret.png")).toBeNull();
     expect(safeArtworkUrl("ipfs://cid/./image.png")).toBeNull();
   });
 
   it("drops previews deterministically until the complete server envelope fits the client boundary", async () => {
-    const escapedText = "\\\"".repeat(80);
-    const cursor = "\\\"".repeat(1_024);
+    const escapedText = '\\"'.repeat(80);
+    const cursor = '\\"'.repeat(1_024);
     const image = `https://cdn.example/${"a".repeat(2_028)}`;
     const ownedNfts = Array.from({ length: 24 }, (_, index) => ({
       contract: { address: CONTRACT, name: escapedText },
@@ -173,8 +236,12 @@ describe("wallet NFT inventory boundary", () => {
   it("cancels a streamed body once it exceeds two MiB", async () => {
     let cancelled = false;
     const body = new ReadableStream<Uint8Array>({
-      start(controller) { controller.enqueue(new Uint8Array(2 * 1_024 * 1_024 + 1)); },
-      cancel() { cancelled = true; }
+      start(controller) {
+        controller.enqueue(new Uint8Array(2 * 1_024 * 1_024 + 1));
+      },
+      cancel() {
+        cancelled = true;
+      }
     });
     const fetcher: typeof fetch = async () => new Response(body, { headers: { "Content-Type": "application/json" } });
     const response = await createWalletNftHandler({ apiKey: API_KEY, fetcher })(request(`owner=${OWNER}`));
@@ -187,7 +254,14 @@ describe("wallet NFT inventory boundary", () => {
     { status: 200, contentType: "text/html" }
   ])("cancels an early rejected upstream body for status $status and $contentType", async ({ status, contentType }) => {
     let cancelled = false;
-    const body = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode("provider body")); }, cancel() { cancelled = true; } });
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("provider body"));
+      },
+      cancel() {
+        cancelled = true;
+      }
+    });
     const fetcher: typeof fetch = async () => new Response(body, { status, headers: { "Content-Type": contentType } });
     const response = await createWalletNftHandler({ apiKey: API_KEY, fetcher })(request(`owner=${OWNER}`));
     expect(response.status).toBe(502);
@@ -212,7 +286,9 @@ describe("wallet NFT inventory boundary", () => {
     let calls = 0;
     const fetcher: typeof fetch = async (_input, init) => {
       calls += 1;
-      return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true }));
+      return new Promise<Response>((_resolve, reject) =>
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true })
+      );
     };
     const handle = createWalletNftHandler({ apiKey: API_KEY, fetcher, timeoutMs: 5 });
     const first = await handle(request(`owner=${OWNER}`));
@@ -227,7 +303,9 @@ describe("wallet NFT inventory boundary", () => {
     let calls = 0;
     const fetcher: typeof fetch = async () => {
       calls += 1;
-      await new Promise<void>(resolve => { release = resolve; });
+      await new Promise<void>(resolve => {
+        release = resolve;
+      });
       return upstream(page({ pageKey: null }));
     };
     const handle = createWalletNftHandler({ apiKey: API_KEY, fetcher, now: () => current });

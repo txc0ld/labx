@@ -90,12 +90,42 @@ describe("Safe Transaction Builder handoff", () => {
   });
 
   it.each([
-    ["chain", (batch: Record<string, unknown>) => { batch.chainId = "1"; }],
-    ["Safe", (batch: Record<string, unknown>) => { (batch.meta as Record<string, unknown>).createdFromSafeAddress = zeroAddress; }],
-    ["target", (batch: Record<string, unknown>) => { ((batch.transactions as Record<string, unknown>[])[0]).to = SAFE; }],
-    ["value", (batch: Record<string, unknown>) => { ((batch.transactions as Record<string, unknown>[])[0]).value = "1"; }],
-    ["calldata", (batch: Record<string, unknown>) => { ((batch.transactions as Record<string, unknown>[])[0]).data = "0x1234"; }],
-    ["checksum", (batch: Record<string, unknown>) => { (batch.meta as Record<string, unknown>).checksum = zeroHash; }]
+    [
+      "chain",
+      (batch: Record<string, unknown>) => {
+        batch.chainId = "1";
+      }
+    ],
+    [
+      "Safe",
+      (batch: Record<string, unknown>) => {
+        (batch.meta as Record<string, unknown>).createdFromSafeAddress = zeroAddress;
+      }
+    ],
+    [
+      "target",
+      (batch: Record<string, unknown>) => {
+        (batch.transactions as Record<string, unknown>[])[0].to = SAFE;
+      }
+    ],
+    [
+      "value",
+      (batch: Record<string, unknown>) => {
+        (batch.transactions as Record<string, unknown>[])[0].value = "1";
+      }
+    ],
+    [
+      "calldata",
+      (batch: Record<string, unknown>) => {
+        (batch.transactions as Record<string, unknown>[])[0].data = "0x1234";
+      }
+    ],
+    [
+      "checksum",
+      (batch: Record<string, unknown>) => {
+        (batch.meta as Record<string, unknown>).checksum = zeroHash;
+      }
+    ]
   ])("rejects an altered %s instead of authorizing arbitrary Safe data", (_field, alter) => {
     const file = safeTransactionFile({ intent, manifest, createdAt: 1_800_000_000_000 });
     const parsed = JSON.parse(file.content) as Record<string, unknown>;

@@ -30,7 +30,7 @@ const globalStore = globalThis as unknown as {
 };
 
 function serializeFileWrite<T>(file: string, write: () => Promise<T>): Promise<T> {
-  const writes = globalStore.__labxFileWrites ??= new Map();
+  const writes = (globalStore.__labxFileWrites ??= new Map());
   const pending = (writes.get(file) ?? Promise.resolve()).catch(() => {}).then(write);
   writes.set(file, pending);
   return pending.finally(() => {
@@ -104,7 +104,7 @@ async function readAll(file: string): Promise<Record<string, string>> {
   } catch {
     throw new Error("Store contains invalid data.");
   }
-  if (!all || typeof all !== "object" || Array.isArray(all) || Object.values(all).some((value) => typeof value !== "string")) {
+  if (!all || typeof all !== "object" || Array.isArray(all) || Object.values(all).some(value => typeof value !== "string")) {
     throw new Error("Store contains invalid data.");
   }
   return all as Record<string, string>;
@@ -147,11 +147,7 @@ export function neonStore(databaseUrl: string): Store {
   return {
     async get(key) {
       try {
-        const rows: unknown = await neonRequest(
-          sql,
-          "SELECT value FROM public.labx_store WHERE key = $1",
-          [key]
-        );
+        const rows: unknown = await neonRequest(sql, "SELECT value FROM public.labx_store WHERE key = $1", [key]);
         if (!Array.isArray(rows) || rows.length > 1) throw new Error("Invalid storage result.");
         if (rows.length === 0) return null;
         const row = rows[0];
@@ -189,7 +185,10 @@ ORDER BY entry.key
 RETURNING key`,
           [JSON.stringify(values)]
         );
-        requireExactAcknowledgement(rows, pairs.map(([key]) => key));
+        requireExactAcknowledgement(
+          rows,
+          pairs.map(([key]) => key)
+        );
         return true;
       } catch (error) {
         if (isExpectedPrimaryKeyConflict(error)) return false;
@@ -211,23 +210,20 @@ function checkedDatabaseUrl(databaseUrl: string): string {
   try {
     const parsed = new URL(databaseUrl);
     if (
-      (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:")
-      || !parsed.username
-      || !parsed.hostname
-      || parsed.pathname.length < 2
-      || parsed.searchParams.get("sslmode") === "disable"
-    ) throw new Error("Invalid database configuration.");
+      (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") ||
+      !parsed.username ||
+      !parsed.hostname ||
+      parsed.pathname.length < 2 ||
+      parsed.searchParams.get("sslmode") === "disable"
+    )
+      throw new Error("Invalid database configuration.");
     return databaseUrl;
   } catch {
     throw new Error("Neon storage is not configured.");
   }
 }
 
-async function neonRequest(
-  sql: NeonQueryFunction<false, false>,
-  statement: string,
-  params: unknown[]
-): Promise<unknown> {
+async function neonRequest(sql: NeonQueryFunction<false, false>, statement: string, params: unknown[]): Promise<unknown> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), STORE_TIMEOUT_MS);
   try {
@@ -239,12 +235,12 @@ async function neonRequest(
 
 function isSingleTextField(row: unknown, field: string): row is Record<string, string> {
   return Boolean(
-    row
-    && typeof row === "object"
-    && !Array.isArray(row)
-    && Object.keys(row).length === 1
-    && Object.hasOwn(row, field)
-    && typeof Reflect.get(row, field) === "string"
+    row &&
+      typeof row === "object" &&
+      !Array.isArray(row) &&
+      Object.keys(row).length === 1 &&
+      Object.hasOwn(row, field) &&
+      typeof Reflect.get(row, field) === "string"
   );
 }
 
@@ -256,17 +252,19 @@ function requireExactAcknowledgement(rows: unknown, expectedKeys: string[]): voi
     returnedKeys.push(row.key);
   }
   const returned = new Set(returnedKeys);
-  if (returned.size !== expectedKeys.length || expectedKeys.some((key) => !returned.has(key))) {
+  if (returned.size !== expectedKeys.length || expectedKeys.some(key => !returned.has(key))) {
     throw new Error("Invalid storage acknowledgement.");
   }
 }
 
 function isExpectedPrimaryKeyConflict(error: unknown): boolean {
-  return error instanceof NeonDbError
-    && error.code === "23505"
-    && error.schema === "public"
-    && error.table === NEON_TABLE
-    && error.constraint === NEON_PRIMARY_KEY;
+  return (
+    error instanceof NeonDbError &&
+    error.code === "23505" &&
+    error.schema === "public" &&
+    error.table === NEON_TABLE &&
+    error.constraint === NEON_PRIMARY_KEY
+  );
 }
 
 export function upstashStore(url: string, token: string): Store {

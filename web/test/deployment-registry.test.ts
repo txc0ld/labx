@@ -25,7 +25,7 @@ const verifiedManifest = {
     nativePayment: true,
     buyerFeeBps: 200,
     sellerFeeBps: 200,
-    minBuyerFeeUsdc: 2500000n,
+    minBuyerFeeUsdc: 2500000n
   }
 } satisfies DeploymentManifest;
 // Mainnet deployment of 7 Nov 2026 from main 972f46c, checked by `mainnet-deploy.sh verify`; ownership offered to the Safe.
@@ -49,10 +49,14 @@ const verifiedMainnetManifest = {
     nativePayment: true,
     buyerFeeBps: 200,
     sellerFeeBps: 200,
-    minBuyerFeeUsdc: 2500000n,
+    minBuyerFeeUsdc: 2500000n
   }
 } satisfies DeploymentManifest;
-const checkedBlock = { number: 11865827n, hash: "0x11cb316da9f58a5df51f07170704c2f17586032127a50b5535164fe0904c04fd", timestamp: 1791410352n } satisfies BlockRef;
+const checkedBlock = {
+  number: 11865827n,
+  hash: "0x11cb316da9f58a5df51f07170704c2f17586032127a50b5535164fe0904c04fd",
+  timestamp: 1791410352n
+} satisfies BlockRef;
 
 beforeEach(() => {
   vi.resetModules();
@@ -60,9 +64,18 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_RAFFLE_ADDRESS", undefined);
   vi.stubEnv("NEXT_PUBLIC_RPC_URL", "http://127.0.0.1:1");
   vi.stubEnv("NEXT_PUBLIC_LOCAL_RAFFLE_MANIFEST", undefined);
-  vi.stubGlobal("window", { location: { hostname: "labx.example", origin: "https://labx.example" }, addEventListener: vi.fn(), removeEventListener: vi.fn(), localStorage: { getItem: () => null } });
+  vi.stubGlobal("window", {
+    location: { hostname: "labx.example", origin: "https://labx.example" },
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    localStorage: { getItem: () => null }
+  });
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 describe("verified Sepolia and mainnet deployment registration", () => {
   it("registers only the canonical v3 runtime, creation block, Safe authority and complete opening policy", () => {
@@ -89,7 +102,9 @@ describe("verified Sepolia and mainnet deployment registration", () => {
     vi.stubEnv("NEXT_PUBLIC_CHAIN_ID", "1");
     vi.stubEnv("NEXT_PUBLIC_RAFFLE_ADDRESS", verifiedMainnetManifest.address);
     const deployment = await import("../lib/chain/deployment");
-    const attest = vi.spyOn(deployment, "attestDeployment").mockResolvedValue({ kind: "verified", manifest: verifiedMainnetManifest, block: checkedBlock });
+    const attest = vi
+      .spyOn(deployment, "attestDeployment")
+      .mockResolvedValue({ kind: "verified", manifest: verifiedMainnetManifest, block: checkedBlock });
     const { configuredBrowserService } = await import("../lib/chain/browser");
     const browser = configuredBrowserService();
     expect(browser.kind).toBe("configured");
@@ -98,28 +113,43 @@ describe("verified Sepolia and mainnet deployment registration", () => {
     const { serverWorkflow } = await import("../lib/chain/server");
     const server = await serverWorkflow();
     expect(server.manifest).toEqual(verifiedMainnetManifest);
-    expect(server.context).toMatchObject({ chainId: 1, contract: verifiedMainnetManifest.address, termsHash: verifiedMainnetManifest.expectedPolicy.termsHash });
+    expect(server.context).toMatchObject({
+      chainId: 1,
+      contract: verifiedMainnetManifest.address,
+      termsHash: verifiedMainnetManifest.expectedPolicy.termsHash
+    });
     expect(attest).toHaveBeenCalledExactlyOnceWith(expect.any(Object), verifiedMainnetManifest);
   });
 
-  it.each([verifiedManifest.address, verifiedManifest.address.toLowerCase()])("selects %s consistently in production browser and server configuration", async selected => {
-    vi.stubEnv("NEXT_PUBLIC_RAFFLE_ADDRESS", selected);
-    const deployment = await import("../lib/chain/deployment");
-    const attest = vi.spyOn(deployment, "attestDeployment").mockResolvedValue({ kind: "verified", manifest: verifiedManifest, block: checkedBlock });
-    const { configuredBrowserService } = await import("../lib/chain/browser");
-    const browser = configuredBrowserService();
-    expect(browser.kind).toBe("configured");
-    if (browser.kind !== "configured") throw new Error(browser.reason);
-    expect(browser.service.manifest).toEqual(verifiedManifest);
-    expect(browser.wallet.getSnapshot().kind).toBe("disconnected");
-    const { serverWorkflow } = await import("../lib/chain/server");
-    const server = await serverWorkflow();
-    expect(server.manifest).toEqual(browser.service.manifest);
-    expect(server.context).toMatchObject({ chainId: 11155111, contract: verifiedManifest.address, termsHash: PUBLISHED_TERMS_HASH });
-    expect(attest).toHaveBeenCalledExactlyOnceWith(expect.any(Object), verifiedManifest);
-  });
+  it.each([verifiedManifest.address, verifiedManifest.address.toLowerCase()])(
+    "selects %s consistently in production browser and server configuration",
+    async selected => {
+      vi.stubEnv("NEXT_PUBLIC_RAFFLE_ADDRESS", selected);
+      const deployment = await import("../lib/chain/deployment");
+      const attest = vi
+        .spyOn(deployment, "attestDeployment")
+        .mockResolvedValue({ kind: "verified", manifest: verifiedManifest, block: checkedBlock });
+      const { configuredBrowserService } = await import("../lib/chain/browser");
+      const browser = configuredBrowserService();
+      expect(browser.kind).toBe("configured");
+      if (browser.kind !== "configured") throw new Error(browser.reason);
+      expect(browser.service.manifest).toEqual(verifiedManifest);
+      expect(browser.wallet.getSnapshot().kind).toBe("disconnected");
+      const { serverWorkflow } = await import("../lib/chain/server");
+      const server = await serverWorkflow();
+      expect(server.manifest).toEqual(browser.service.manifest);
+      expect(server.context).toMatchObject({ chainId: 11155111, contract: verifiedManifest.address, termsHash: PUBLISHED_TERMS_HASH });
+      expect(attest).toHaveBeenCalledExactlyOnceWith(expect.any(Object), verifiedManifest);
+    }
+  );
 
-  it.each([undefined, LEGACY_RAFFLE, "0xef27306567a5ADA354fe9403008D041d0b468213", verifiedManifest.expectedOwner, "0x1111111111111111111111111111111111111111"])("leaves unregistered selection %s unavailable in browser and server", async selected => {
+  it.each([
+    undefined,
+    LEGACY_RAFFLE,
+    "0xef27306567a5ADA354fe9403008D041d0b468213",
+    verifiedManifest.expectedOwner,
+    "0x1111111111111111111111111111111111111111"
+  ])("leaves unregistered selection %s unavailable in browser and server", async selected => {
     vi.stubEnv("NEXT_PUBLIC_RAFFLE_ADDRESS", selected);
     const deployment = await import("../lib/chain/deployment");
     const attest = vi.spyOn(deployment, "attestDeployment");
@@ -130,35 +160,45 @@ describe("verified Sepolia and mainnet deployment registration", () => {
     expect(attest).not.toHaveBeenCalled();
   });
 
-  it.each(["expected", "wrong-owner", "pending-owner", "wrong-approver", "wrong-policy"])("applies the registered Safe and pinned policy to membership trust: %s", async scenario => {
-    const deployment = await import("../lib/chain/deployment");
-    const [manifest] = deployment.APPROVED_DEPLOYMENTS;
-    if (!manifest) throw new Error("Verified deployment missing.");
-    vi.spyOn(deployment, "blockRef").mockResolvedValue(checkedBlock);
-    vi.spyOn(deployment, "attestDeployment").mockResolvedValue({ kind: "verified", manifest, block: checkedBlock });
-    const client = createPublicClient({ transport: http("http://127.0.0.1:1") });
-    vi.spyOn(client, "getChainId").mockResolvedValue(11155111);
-    const other = "0x1111111111111111111111111111111111111111";
-    vi.spyOn(client, "readContract").mockImplementation(async input => {
-      switch (input.functionName) {
-        case "owner": return scenario === "wrong-owner" ? other : verifiedManifest.expectedOwner;
-        case "pendingOwner": return scenario === "pending-owner" ? other : zeroAddress;
-        case "getRaffleAdmission": return { approvedAtOpening: true, approvedBy: scenario === "wrong-approver" ? other : verifiedManifest.expectedOwner };
-        case "getRafflePolicy": return { ...verifiedManifest.expectedPolicy, nativePayment: scenario !== "wrong-policy" };
-        default: throw new Error(`Unexpected read: ${input.functionName}`);
-      }
-    });
-    const { createReader } = await import("../lib/chain/reader");
-    const trust = createReader(client, manifest).assertActionTrust({ kind: "membership", id: 1n });
-    if (scenario === "expected") await expect(trust).resolves.toBeUndefined();
-    else await expect(trust).rejects.toThrow(/owner differs|pending ownership|not opened with approval|policy does not match/);
-  });
+  it.each(["expected", "wrong-owner", "pending-owner", "wrong-approver", "wrong-policy"])(
+    "applies the registered Safe and pinned policy to membership trust: %s",
+    async scenario => {
+      const deployment = await import("../lib/chain/deployment");
+      const [manifest] = deployment.APPROVED_DEPLOYMENTS;
+      if (!manifest) throw new Error("Verified deployment missing.");
+      vi.spyOn(deployment, "blockRef").mockResolvedValue(checkedBlock);
+      vi.spyOn(deployment, "attestDeployment").mockResolvedValue({ kind: "verified", manifest, block: checkedBlock });
+      const client = createPublicClient({ transport: http("http://127.0.0.1:1") });
+      vi.spyOn(client, "getChainId").mockResolvedValue(11155111);
+      const other = "0x1111111111111111111111111111111111111111";
+      vi.spyOn(client, "readContract").mockImplementation(async input => {
+        switch (input.functionName) {
+          case "owner":
+            return scenario === "wrong-owner" ? other : verifiedManifest.expectedOwner;
+          case "pendingOwner":
+            return scenario === "pending-owner" ? other : zeroAddress;
+          case "getRaffleAdmission":
+            return { approvedAtOpening: true, approvedBy: scenario === "wrong-approver" ? other : verifiedManifest.expectedOwner };
+          case "getRafflePolicy":
+            return { ...verifiedManifest.expectedPolicy, nativePayment: scenario !== "wrong-policy" };
+          default:
+            throw new Error(`Unexpected read: ${input.functionName}`);
+        }
+      });
+      const { createReader } = await import("../lib/chain/reader");
+      const trust = createReader(client, manifest).assertActionTrust({ kind: "membership", id: 1n });
+      if (scenario === "expected") await expect(trust).resolves.toBeUndefined();
+      else await expect(trust).rejects.toThrow(/owner differs|pending ownership|not opened with approval|policy does not match/);
+    }
+  );
 
   it("retains runtime attestation after selecting the registered deployment and ignores production local overrides", async () => {
     vi.stubEnv("NEXT_PUBLIC_RAFFLE_ADDRESS", verifiedManifest.address);
     vi.stubEnv("NEXT_PUBLIC_LOCAL_RAFFLE_MANIFEST", "invalid local override");
     const deployment = await import("../lib/chain/deployment");
-    const attest = vi.spyOn(deployment, "attestDeployment").mockResolvedValue({ kind: "mismatch", reason: "Contract bytecode does not match the reviewed deployment." });
+    const attest = vi
+      .spyOn(deployment, "attestDeployment")
+      .mockResolvedValue({ kind: "mismatch", reason: "Contract bytecode does not match the reviewed deployment." });
     const { configuredBrowserService } = await import("../lib/chain/browser");
     const browser = configuredBrowserService();
     expect(browser.kind).toBe("configured");

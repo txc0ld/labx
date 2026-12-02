@@ -42,10 +42,14 @@ forge test --fuzz-runs 1024
 ```bash
 cd web
 npm ci
+npm run format:check
+npm run lint
+npm run typecheck
 npm test
-npx tsc --noEmit
 npm run build
 ```
+
+`npm run format` rewrites files to the Prettier style that `format:check` enforces.
 
 The default web suite does not start Anvil. Build the contracts first, then run the opt-in chain suite:
 

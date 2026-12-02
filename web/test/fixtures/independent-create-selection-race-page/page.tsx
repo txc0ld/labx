@@ -32,10 +32,17 @@ function walletFixture(): WalletSessionPort {
     refresh: async () => snapshot,
     disconnect: () => undefined,
     assertCurrent: async expected => {
-      if (expected.kind !== "connected" || expected.account !== SELLER || expected.chainId !== 11155111 || expected.revision !== 1) throw new Error("stale wallet");
+      if (expected.kind !== "connected" || expected.account !== SELLER || expected.chainId !== 11155111 || expected.revision !== 1)
+        throw new Error("stale wallet");
     },
-    requestTransaction: async () => { window.__independentSendCalls = (window.__independentSendCalls ?? 0) + 1; throw new Error("unexpected transaction"); },
-    signMessage: async () => { window.__independentSignCalls = (window.__independentSignCalls ?? 0) + 1; throw new Error("unexpected signature"); }
+    requestTransaction: async () => {
+      window.__independentSendCalls = (window.__independentSendCalls ?? 0) + 1;
+      throw new Error("unexpected transaction");
+    },
+    signMessage: async () => {
+      window.__independentSignCalls = (window.__independentSignCalls ?? 0) + 1;
+      throw new Error("unexpected signature");
+    }
   };
 }
 
@@ -44,30 +51,40 @@ export default function IndependentCreateSelectionRacePage() {
   const ownerRelease = useRef<(() => void) | null>(null);
   const preparationRelease = useRef<(() => void) | null>(null);
   const pendingRelease = useRef<(() => void) | null>(null);
-  const service = useMemo(() => ({
-    manifest: {
-      chainId: 11155111,
-      address: "0x2222222222222222222222222222222222222222",
-      runtimeCodeHash: `0x${"a".repeat(64)}`
-    },
-    pending: async () => {
-      if (window.__independentDeferPending) {
-        window.__independentPendingCheckStarted = true;
-        await new Promise<void>(resolve => { pendingRelease.current = resolve; });
-      }
-      return null;
-    },
-    readNftOwner: async () => {
-      await new Promise<void>(resolve => { ownerRelease.current = resolve; });
-      return { owner: SELLER, block: { number: 1n, hash: `0x${"b".repeat(64)}`, timestamp: 1n } };
-    }
-  }) as unknown as RaffleService, []);
+  const service = useMemo(
+    () =>
+      ({
+        manifest: {
+          chainId: 11155111,
+          address: "0x2222222222222222222222222222222222222222",
+          runtimeCodeHash: `0x${"a".repeat(64)}`
+        },
+        pending: async () => {
+          if (window.__independentDeferPending) {
+            window.__independentPendingCheckStarted = true;
+            await new Promise<void>(resolve => {
+              pendingRelease.current = resolve;
+            });
+          }
+          return null;
+        },
+        readNftOwner: async () => {
+          await new Promise<void>(resolve => {
+            ownerRelease.current = resolve;
+          });
+          return { owner: SELLER, block: { number: 1n, hash: `0x${"b".repeat(64)}`, timestamp: 1n } };
+        }
+      }) as unknown as RaffleService,
+    []
+  );
   const saveCommitment: SaveCommitment = async (input, options) => {
     window.__independentSaveCalls = (window.__independentSaveCalls ?? 0) + 1;
     window.__independentSignCalls = (window.__independentSignCalls ?? 0) + 1;
     options?.beforeRequest?.(`0x${"e".repeat(64)}`);
     window.__independentPreparationStarted = true;
-    await new Promise<void>(resolve => { preparationRelease.current = resolve; });
+    await new Promise<void>(resolve => {
+      preparationRelease.current = resolve;
+    });
     if (window.__independentFailPreparation) throw new Error("independent preparation response lost");
     options?.assertIntent();
     return {
@@ -101,5 +118,11 @@ export default function IndependentCreateSelectionRacePage() {
       delete window.__independentSendCalls;
     };
   }, []);
-  return <main className="section"><section aria-label="Create selection race"><SellerDraftForm service={service} wallet={wallet} saveCommitment={saveCommitment} /></section></main>;
+  return (
+    <main className="section">
+      <section aria-label="Create selection race">
+        <SellerDraftForm service={service} wallet={wallet} saveCommitment={saveCommitment} />
+      </section>
+    </main>
+  );
 }

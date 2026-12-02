@@ -21,7 +21,7 @@ export function MotionOrchestrator() {
       mutations?.disconnect();
       mutations = null;
       delete root.dataset.motion;
-      surfaces.forEach((surface) => delete surface.dataset.inView);
+      surfaces.forEach(surface => delete surface.dataset.inView);
     };
 
     const start = () => {
@@ -39,8 +39,8 @@ export function MotionOrchestrator() {
         observer?.observe(surface);
       };
       observer = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
+        entries => {
+          entries.forEach(entry => {
             if (!entry.isIntersecting) return;
             if (!(entry.target instanceof HTMLElement)) return;
             entry.target.dataset.inView = "true";
@@ -51,9 +51,9 @@ export function MotionOrchestrator() {
       );
       surfaces.forEach(reveal);
       root.dataset.motion = "enabled";
-      mutations = new MutationObserver((records) => {
-        records.forEach((record) => {
-          record.addedNodes.forEach((node) => {
+      mutations = new MutationObserver(records => {
+        records.forEach(record => {
+          record.addedNodes.forEach(node => {
             if (!(node instanceof HTMLElement)) return;
             if (node.matches("[data-reveal]")) reveal(node);
             node.querySelectorAll<HTMLElement>("[data-reveal]").forEach(reveal);

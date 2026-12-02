@@ -28,15 +28,19 @@ export function WalletConnectionControls({ wallet }: { wallet: WalletSessionPort
     const frame = requestAnimationFrame(() => {
       if (initiator.current !== trigger || wallet.getConnectionStatus?.().kind === "pending") return;
       initiator.current = null;
-      const target = trigger.isConnected && !trigger.disabled ? trigger : controls.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+      const target =
+        trigger.isConnected && !trigger.disabled ? trigger : controls.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
       target?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [status, wallet]);
-  useEffect(() => () => {
-    const owner = pendingOwner.current;
-    if (owner) wallet.cancelConnection?.(owner);
-  }, [wallet]);
+  useEffect(
+    () => () => {
+      const owner = pendingOwner.current;
+      if (owner) wallet.cancelConnection?.(owner);
+    },
+    [wallet]
+  );
   async function connect(connector: WalletConnector, trigger: HTMLButtonElement) {
     const owner = {};
     pendingOwner.current = owner;
@@ -46,29 +50,68 @@ export function WalletConnectionControls({ wallet }: { wallet: WalletSessionPort
       const connection = wallet.connect({ connector, owner });
       initiatedStatus.current = wallet.getConnectionStatus?.();
       await connection;
+    } catch {
+      if (!wallet.getConnectionStatus) setFallbackError("Wallet connection failed. Please retry.");
+    } finally {
+      if (pendingOwner.current === owner) pendingOwner.current = null;
     }
-    catch { if (!wallet.getConnectionStatus) setFallbackError("Wallet connection failed. Please retry."); }
-    finally { if (pendingOwner.current === owner) pendingOwner.current = null; }
   }
   const options = wallet.connectionOptions ?? fallbackOptions;
   const error = status.kind === "error" ? status.message : fallbackError;
   return (
     <div className="stack" ref={controls}>
       <div className="btn-row">
-        {snapshot.kind === "connected" ? <button className="btn btn-dark" type="button" onClick={() => wallet.disconnect()}>Disconnect wallet</button> : options.map(option => (
-          <button className="btn" key={option.connector} type="button" disabled={Boolean(option.unavailable) || status.kind === "pending" && status.connector === option.connector} title={option.unavailable ?? undefined} onClick={event => void connect(option.connector, event.currentTarget)}>
-            {status.kind === "pending" && status.connector === option.connector ? "Opening wallet…" : option.label}
+        {snapshot.kind === "connected" ? (
+          <button className="btn btn-dark" type="button" onClick={() => wallet.disconnect()}>
+            Disconnect wallet
           </button>
-        ))}
-        {status.kind === "pending" ? <button className="btn btn-dark" type="button" onClick={() => {
-          const owner = pendingOwner.current;
-          if (owner && wallet.cancelConnection) wallet.cancelConnection(owner);
-          else wallet.disconnect();
-        }}>Cancel connection</button> : null}
+        ) : (
+          options.map(option => (
+            <button
+              className="btn"
+              key={option.connector}
+              type="button"
+              disabled={Boolean(option.unavailable) || (status.kind === "pending" && status.connector === option.connector)}
+              title={option.unavailable ?? undefined}
+              onClick={event => void connect(option.connector, event.currentTarget)}
+            >
+              {status.kind === "pending" && status.connector === option.connector ? "Opening wallet…" : option.label}
+            </button>
+          ))
+        )}
+        {status.kind === "pending" ? (
+          <button
+            className="btn btn-dark"
+            type="button"
+            onClick={() => {
+              const owner = pendingOwner.current;
+              if (owner && wallet.cancelConnection) wallet.cancelConnection(owner);
+              else wallet.disconnect();
+            }}
+          >
+            Cancel connection
+          </button>
+        ) : null}
       </div>
-      {status.kind === "pending" ? <p role="status">Choose an installed wallet or scan the QR code, then approve {NETWORKS[configuredChainId()].name} in that wallet.</p> : null}
-      {snapshot.kind === "disconnected" ? options.filter(option => option.unavailable).map(option => <p className="muted" key={option.connector}>{option.unavailable}</p>) : null}
-      {error ? <p className="notice error" role="alert">{error}</p> : null}
+      {status.kind === "pending" ? (
+        <p role="status">
+          Choose an installed wallet or scan the QR code, then approve {NETWORKS[configuredChainId()].name} in that wallet.
+        </p>
+      ) : null}
+      {snapshot.kind === "disconnected"
+        ? options
+            .filter(option => option.unavailable)
+            .map(option => (
+              <p className="muted" key={option.connector}>
+                {option.unavailable}
+              </p>
+            ))
+        : null}
+      {error ? (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

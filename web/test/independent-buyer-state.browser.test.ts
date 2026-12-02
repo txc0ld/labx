@@ -38,7 +38,7 @@ run("independent buyer state journeys", () => {
       packs
     };
     await act({ kind: "createDraft", draft }, seller);
-    const id = await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" }) - 1n;
+    const id = (await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" })) - 1n;
     await act({ kind: "approvePrize", id }, seller);
     await act({ kind: "escrow", id }, seller);
     await chain.admit(id);
@@ -64,12 +64,24 @@ run("independent buyer state journeys", () => {
     await chain.write(chain.usdc, "mint", [chain.buyer, 2_000_000_000n]);
     await chain.write(chain.usdc, "mint", [chain.stranger, 2_000_000_000n]);
     await chain.write(chain.usdc, "mint", [chain.treasury, 2_000_000_000n]);
-    expect(await createOpenRaffle(951n, "Independent selection raffle", standardMembershipPacks((_tier, index) => ({
-      priceUsdc: [11_000_000n, 27_000_000n, 43_000_000n, 55_000_000n, 70_000_000n][index] ?? 11_000_000n,
-      bonusEntries: [1, 4, 9, 12, 15][index] ?? 1,
-      maxSupply: 20
-    })))).toBe(1n);
-    expect(await createOpenRaffle(952n, "Independent delayed confirmation", standardMembershipPacks(() => ({ priceUsdc: 12_000_000n, bonusEntries: 1, maxSupply: 20 })))).toBe(2n);
+    expect(
+      await createOpenRaffle(
+        951n,
+        "Independent selection raffle",
+        standardMembershipPacks((_tier, index) => ({
+          priceUsdc: [11_000_000n, 27_000_000n, 43_000_000n, 55_000_000n, 70_000_000n][index] ?? 11_000_000n,
+          bonusEntries: [1, 4, 9, 12, 15][index] ?? 1,
+          maxSupply: 20
+        }))
+      )
+    ).toBe(1n);
+    expect(
+      await createOpenRaffle(
+        952n,
+        "Independent delayed confirmation",
+        standardMembershipPacks(() => ({ priceUsdc: 12_000_000n, bonusEntries: 1, maxSupply: 20 }))
+      )
+    ).toBe(2n);
     fixture = await browserChain(chain, chain.buyer);
   }, 60_000);
 
@@ -112,16 +124,28 @@ run("independent buyer state journeys", () => {
     const snapshot = await service.readRaffle({ id: 1n });
     expect(snapshot.packs.map(pack => pack.sold)).toEqual([0, 0, 2, 0, 0]);
     expect(await service.readAccount({ id: 1n, account: chain.buyer })).toMatchObject({ principal: 86_000_000n, fee: 2_500_000n });
-    expect(await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "allowance", args: [chain.buyer, chain.raffle.address] })).toBe(0n);
+    expect(
+      await chain.client.readContract({
+        address: chain.usdc.address,
+        abi: erc20Abi,
+        functionName: "allowance",
+        args: [chain.buyer, chain.raffle.address]
+      })
+    ).toBe(0n);
 
-    const purchaseEvents = (await chain.client.getLogs({ address: chain.raffle.address, fromBlock: chain.manifest.deploymentBlock }))
-      .flatMap(log => {
-        try {
-          const event = decodeEventLog({ abi: raffleAbi, data: log.data, topics: log.topics, strict: true });
-          return event.eventName === "PackPurchased" ? [event.args] : [];
-        } catch { return []; }
-      });
-    expect(purchaseEvents).toContainEqual(expect.objectContaining({ id: 1n, buyer: chain.buyer, packId: 2, qty: 2, principal: 86_000_000n, fee: 2_500_000n }));
+    const purchaseEvents = (
+      await chain.client.getLogs({ address: chain.raffle.address, fromBlock: chain.manifest.deploymentBlock })
+    ).flatMap(log => {
+      try {
+        const event = decodeEventLog({ abi: raffleAbi, data: log.data, topics: log.topics, strict: true });
+        return event.eventName === "PackPurchased" ? [event.args] : [];
+      } catch {
+        return [];
+      }
+    });
+    expect(purchaseEvents).toContainEqual(
+      expect.objectContaining({ id: 1n, buyer: chain.buyer, packId: 2, qty: 2, principal: 86_000_000n, fee: 2_500_000n })
+    );
   }, 90_000);
 
   it("does not show a delayed approval confirmation under a replacement wallet", async () => {
@@ -136,7 +160,9 @@ run("independent buyer state journeys", () => {
     await fixture.page.route(`${chain.url}/`, async route => {
       const body: unknown = route.request().postDataJSON();
       const requests = Array.isArray(body) ? body : [body];
-      const holdsReceipt = requests.some(value => typeof value === "object" && value !== null && "method" in value && value.method === "eth_getTransactionReceipt");
+      const holdsReceipt = requests.some(
+        value => typeof value === "object" && value !== null && "method" in value && value.method === "eth_getTransactionReceipt"
+      );
       if (holding && holdsReceipt) {
         held.push(route);
         return;
@@ -150,13 +176,18 @@ run("independent buyer state journeys", () => {
     holding = false;
     await Promise.all(held.splice(0).map(route => route.continue()));
     await fixture.page.unroute(`${chain.url}/`);
-    await expect.poll(() => fixture.page.locator(".wallet-identity").innerText(), { timeout: 10_000 })
+    await expect
+      .poll(() => fixture.page.locator(".wallet-identity").innerText(), { timeout: 10_000 })
       .toContain(`${chain.treasury.slice(0, 6)}…${chain.treasury.slice(-4)}`);
     await fixture.page.waitForTimeout(250);
 
-    expect(await fixture.page.locator(".buyer-flow .transaction-state", { hasText: /Done\.|Confirmed|Opening your purchase/ }).count()).toBe(0);
+    expect(
+      await fixture.page.locator(".buyer-flow .transaction-state", { hasText: /Done\.|Confirmed|Opening your purchase/ }).count()
+    ).toBe(0);
     expect(await fixture.page.locator(".buyer-flow [role=alert]").allInnerTexts()).toEqual([]);
-    await fixture.page.getByText("You switched wallets, so tick the box again.", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+    await fixture.page
+      .getByText("You switched wallets, so tick the box again.", { exact: true })
+      .waitFor({ state: "visible", timeout: 10_000 });
     await fixture.page.getByRole("button", { name: /^Buy for [\d.,]+ USDC$/ }).waitFor({ state: "visible", timeout: 10_000 });
     // The stranger's approval never opens a purchase for the replacement wallet.
     await fixture.page.waitForTimeout(1_000);

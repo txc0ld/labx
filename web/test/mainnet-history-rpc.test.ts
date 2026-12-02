@@ -22,24 +22,50 @@ type Refusal = "jsonrpc-403" | "text-403" | "forbidden-403" | "sepolia-pruned" |
 let refusal: Refusal = "jsonrpc-403";
 const calls: string[] = [];
 const blockHash = (number: bigint) => keccak256(toBytes(`mainnet-block-${number}`));
-const log = { address: LABX, topics: [keccak256(toBytes("Opened(uint256)"))], data: "0x", blockNumber: numberToHex(OLD), blockHash: blockHash(OLD), transactionHash: keccak256(toBytes("tx")), transactionIndex: "0x0", logIndex: "0x0", removed: false };
+const log = {
+  address: LABX,
+  topics: [keccak256(toBytes("Opened(uint256)"))],
+  data: "0x",
+  blockNumber: numberToHex(OLD),
+  blockHash: blockHash(OLD),
+  transactionHash: keccak256(toBytes("tx")),
+  transactionIndex: "0x0",
+  logIndex: "0x0",
+  removed: false
+};
 
 /** Writes one JSON-RPC answer: a result, or a refusal in the shape publicnode or another node gives it. */
 function answer(response: import("node:http").ServerResponse, id: number, result: unknown, refused: Refusal | null) {
-  const json = (status: number, body: object) => { response.statusCode = status; response.setHeader("content-type", "application/json"); response.end(JSON.stringify(body)); };
+  const json = (status: number, body: object) => {
+    response.statusCode = status;
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify(body));
+  };
   switch (refused) {
-    case null: return json(200, { jsonrpc: "2.0", id, result });
-    case "jsonrpc-403": return json(403, { jsonrpc: "2.0", id, error: { code: -32000, message: ARCHIVE_REFUSAL } });
-    case "text-403": response.statusCode = 403; response.setHeader("content-type", "text/plain"); return response.end(ARCHIVE_REFUSAL);
-    case "forbidden-403": response.statusCode = 403; response.setHeader("content-type", "text/plain"); return response.end("Forbidden");
-    case "sepolia-pruned": return json(200, { jsonrpc: "2.0", id, error: { code: -32000, message: "pruned history unavailable" } });
-    case "range": return json(200, { jsonrpc: "2.0", id, error: { code: -32000, message: "query returned more than 10000 results" } });
+    case null:
+      return json(200, { jsonrpc: "2.0", id, result });
+    case "jsonrpc-403":
+      return json(403, { jsonrpc: "2.0", id, error: { code: -32000, message: ARCHIVE_REFUSAL } });
+    case "text-403":
+      response.statusCode = 403;
+      response.setHeader("content-type", "text/plain");
+      return response.end(ARCHIVE_REFUSAL);
+    case "forbidden-403":
+      response.statusCode = 403;
+      response.setHeader("content-type", "text/plain");
+      return response.end("Forbidden");
+    case "sepolia-pruned":
+      return json(200, { jsonrpc: "2.0", id, error: { code: -32000, message: "pruned history unavailable" } });
+    case "range":
+      return json(200, { jsonrpc: "2.0", id, error: { code: -32000, message: "query returned more than 10000 results" } });
   }
 }
 function node(name: string, handle: (method: string, params: readonly unknown[]) => { result?: unknown; refused?: Refusal }) {
   return createServer((request, response) => {
     let raw = "";
-    request.on("data", chunk => { raw += chunk; });
+    request.on("data", chunk => {
+      raw += chunk;
+    });
     request.on("end", () => {
       const { id, method, params } = JSON.parse(raw) as { id: number; method: string; params: readonly unknown[] };
       calls.push(`${name}:${method}`);
@@ -50,13 +76,15 @@ function node(name: string, handle: (method: string, params: readonly unknown[])
 }
 const publicnode = node("publicnode", (method, params) => {
   if (method === "eth_chainId") return { result: "0x1" };
-  if (method === "eth_getBlockByNumber") return { result: { number: params[0], hash: blockHash(BigInt(params[0] as Hex)), timestamp: "0x1" } };
-  if (method === "eth_getLogs") return BigInt((params[0] as { fromBlock: Hex }).fromBlock) < ARCHIVE_BELOW ? { refused: refusal } : { result: [] };
+  if (method === "eth_getBlockByNumber")
+    return { result: { number: params[0], hash: blockHash(BigInt(params[0] as Hex)), timestamp: "0x1" } };
+  if (method === "eth_getLogs")
+    return BigInt((params[0] as { fromBlock: Hex }).fromBlock) < ARCHIVE_BELOW ? { refused: refusal } : { result: [] };
   throw new Error(`unexpected ${method}`);
 });
 /** Logs the full-history RPC answers with: one old log by default, none for the notification reader. */
 let archiveLogs: readonly object[] = [log];
-const archive = node("archive", method => method === "eth_getLogs" ? { result: archiveLogs } : { refused: "forbidden-403" });
+const archive = node("archive", method => (method === "eth_getLogs" ? { result: archiveLogs } : { refused: "forbidden-403" }));
 let urls: Record<"publicnode" | "archive", string>;
 
 beforeAll(async () => {
@@ -64,21 +92,34 @@ beforeAll(async () => {
   const url = (server: Server) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   urls = { publicnode: url(publicnode), archive: url(archive) };
 });
-afterAll(async () => { for (const server of [publicnode, archive]) await new Promise(resolve => server.close(resolve)); });
-beforeEach(() => { calls.length = 0; refusal = "jsonrpc-403"; archiveLogs = [log]; });
+afterAll(async () => {
+  for (const server of [publicnode, archive]) await new Promise(resolve => server.close(resolve));
+});
+beforeEach(() => {
+  calls.length = 0;
+  refusal = "jsonrpc-403";
+  archiveLogs = [log];
+});
 
 const logReads = () => calls.filter(call => call.endsWith(":eth_getLogs")).map(call => call.split(":")[0]);
-const oldRange: [{ address: Address; fromBlock: Hex; toBlock: Hex }] = [{ address: LABX, fromBlock: numberToHex(OLD), toBlock: numberToHex(OLD + 1_999n) }];
+const oldRange: [{ address: Address; fromBlock: Hex; toBlock: Hex }] = [
+  { address: LABX, fromBlock: numberToHex(OLD), toBlock: numberToHex(OLD + 1_999n) }
+];
 
 describe("how viem reports publicnode's mainnet archive refusal", () => {
-  it.each(["jsonrpc-403", "text-403"] as const)("keeps the refusal text in the error for a %s answer, so the mainnet check sees it", async shape => {
-    refusal = shape;
-    const error = await createPublicClient({ transport: http(urls.publicnode, { retryCount: 0 }) }).request({ method: "eth_getLogs", params: oldRange }).catch((caught: unknown) => caught);
-    expect(String((error as Error).message)).toContain("Archive requests require a personal token");
-    expect(isPrunedHistoryError(error, NETWORKS[1].history)).toBe(true);
-    expect(isPrunedHistoryError(error, NETWORKS[11155111].history)).toBe(false);
-    expect(isPrunedHistoryError(error, null)).toBe(false);
-  });
+  it.each(["jsonrpc-403", "text-403"] as const)(
+    "keeps the refusal text in the error for a %s answer, so the mainnet check sees it",
+    async shape => {
+      refusal = shape;
+      const error = await createPublicClient({ transport: http(urls.publicnode, { retryCount: 0 }) })
+        .request({ method: "eth_getLogs", params: oldRange })
+        .catch((caught: unknown) => caught);
+      expect(String((error as Error).message)).toContain("Archive requests require a personal token");
+      expect(isPrunedHistoryError(error, NETWORKS[1].history)).toBe(true);
+      expect(isPrunedHistoryError(error, NETWORKS[11155111].history)).toBe(false);
+      expect(isPrunedHistoryError(error, null)).toBe(false);
+    }
+  );
 });
 
 describe("browser log reads on mainnet", () => {
@@ -86,13 +127,16 @@ describe("browser log reads on mainnet", () => {
   const read = (fallback: { rpc: string; refusal: RegExp } | null) =>
     createPublicClient({ transport: browserReadTransport(urls.publicnode, fallback) }).request({ method: "eth_getLogs", params: oldRange });
 
-  it.each(["jsonrpc-403", "text-403"] as const)("reads logs publicnode refuses with a %s archive refusal from the full-history RPC once, checked against publicnode's blocks", async shape => {
-    refusal = shape;
-    await expect(read(history())).resolves.toEqual([log]);
-    expect(logReads().filter(node => node === "archive")).toEqual(["archive"]);
-    expect(calls.filter(call => call.startsWith("archive:"))).toEqual(["archive:eth_getLogs"]);
-    expect(calls).toContain("publicnode:eth_getBlockByNumber");
-  });
+  it.each(["jsonrpc-403", "text-403"] as const)(
+    "reads logs publicnode refuses with a %s archive refusal from the full-history RPC once, checked against publicnode's blocks",
+    async shape => {
+      refusal = shape;
+      await expect(read(history())).resolves.toEqual([log]);
+      expect(logReads().filter(node => node === "archive")).toEqual(["archive"]);
+      expect(calls.filter(call => call.startsWith("archive:"))).toEqual(["archive:eth_getLogs"]);
+      expect(calls).toContain("publicnode:eth_getBlockByNumber");
+    }
+  );
 
   it.each<{ name: string; shape: Refusal; error: RegExp }>([
     { name: "a bare HTTP 403", shape: "forbidden-403", error: /HTTP request failed/ },
@@ -110,23 +154,43 @@ describe("browser log reads on mainnet", () => {
   });
 
   it("keeps a recent range on the configured RPC", async () => {
-    await expect(createPublicClient({ transport: browserReadTransport(urls.publicnode, history()) })
-      .request({ method: "eth_getLogs", params: [{ address: LABX, fromBlock: numberToHex(HEAD - 10n), toBlock: numberToHex(HEAD) }] })).resolves.toEqual([]);
+    await expect(
+      createPublicClient({ transport: browserReadTransport(urls.publicnode, history()) }).request({
+        method: "eth_getLogs",
+        params: [{ address: LABX, fromBlock: numberToHex(HEAD - 10n), toBlock: numberToHex(HEAD) }]
+      })
+    ).resolves.toEqual([]);
     expect(logReads()).toEqual(["publicnode"]);
   });
 });
 
 describe("notification log reads on mainnet", () => {
-  const manifest = { ...fixtureTrust, chainId: 1, address: LABX, runtimeCodeHash: keccak256("0x00"), version: 3, deploymentBlock: DEPLOYMENT, usdc: LABX } as DeploymentManifest;
-  const blockAt = (number: bigint) => ({ number, hash: keccak256(toHex(number)), timestamp: 1_800_000_000n + number, gasLimit: 30_000_000n });
-  const workflow = () => adaptNotificationWorkflow({
-    context: { chainId: 1, contract: LABX, origin: "https://labx.art" }, manifest, block: blockAt(HEAD),
-    client: Object.assign(createPublicClient({ transport: http(urls.publicnode, { retryCount: 0 }) }), {
-      getChainId: async () => 1,
-      getBlock: async (args: { blockTag: "finalized" } | { blockNumber: bigint }) => blockAt("blockTag" in args ? HEAD : args.blockNumber)
-    }),
-    history: historyClient(urls.archive)
-  } as unknown as Awaited<ReturnType<typeof serverWorkflow>>);
+  const manifest = {
+    ...fixtureTrust,
+    chainId: 1,
+    address: LABX,
+    runtimeCodeHash: keccak256("0x00"),
+    version: 3,
+    deploymentBlock: DEPLOYMENT,
+    usdc: LABX
+  } as DeploymentManifest;
+  const blockAt = (number: bigint) => ({
+    number,
+    hash: keccak256(toHex(number)),
+    timestamp: 1_800_000_000n + number,
+    gasLimit: 30_000_000n
+  });
+  const workflow = () =>
+    adaptNotificationWorkflow({
+      context: { chainId: 1, contract: LABX, origin: "https://labx.art" },
+      manifest,
+      block: blockAt(HEAD),
+      client: Object.assign(createPublicClient({ transport: http(urls.publicnode, { retryCount: 0 }) }), {
+        getChainId: async () => 1,
+        getBlock: async (args: { blockTag: "finalized" } | { blockNumber: bigint }) => blockAt("blockTag" in args ? HEAD : args.blockNumber)
+      }),
+      history: historyClient(urls.archive)
+    } as unknown as Awaited<ReturnType<typeof serverWorkflow>>);
   const readOld = () => readFinalizedEvents({ fromBlock: OLD, toBlock: OLD + 24_999n, workflow: async () => workflow() });
 
   it.each(["jsonrpc-403", "text-403"] as const)("asks the full-history RPC once after a %s archive refusal", async shape => {

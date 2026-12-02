@@ -23,7 +23,9 @@ export function Footer({ legalLinks }: FooterProps) {
 
   useEffect(() => {
     document.documentElement.dataset.noisePaused = String(texturePaused);
-    return () => { delete document.documentElement.dataset.noisePaused; };
+    return () => {
+      delete document.documentElement.dataset.noisePaused;
+    };
   }, [texturePaused]);
   const footerLinks = [{ href: "/guide", label: "How it works" }, ...legalLinks];
 
@@ -32,9 +34,11 @@ export function Footer({ legalLinks }: FooterProps) {
       <AnimatedContainer className="footer-nav-wrap">
         <nav aria-label="Footer">
           <ul>
-            {footerLinks.map((link) => (
+            {footerLinks.map(link => (
               <li key={link.href}>
-                <Link href={link.href} aria-current={isCurrentPath(path, link.href) ? "page" : undefined}>{link.label}</Link>
+                <Link href={link.href} aria-current={isCurrentPath(path, link.href) ? "page" : undefined}>
+                  {link.label}
+                </Link>
               </li>
             ))}
           </ul>
@@ -44,11 +48,16 @@ export function Footer({ legalLinks }: FooterProps) {
       <AnimatedContainer className="footer-shortcuts" delay={0.1}>
         <nav aria-label="Quick links">
           <ul>
-            {shortcutLinks.map((link) => {
+            {shortcutLinks.map(link => {
               const Icon = link.icon;
               return (
                 <li key={link.href}>
-                  <Link href={link.href} aria-label={link.label} title={link.label} aria-current={isCurrentPath(path, link.href) ? "page" : undefined}>
+                  <Link
+                    href={link.href}
+                    aria-label={link.label}
+                    title={link.label}
+                    aria-current={isCurrentPath(path, link.href) ? "page" : undefined}
+                  >
                     <Icon aria-hidden="true" />
                   </Link>
                 </li>
@@ -60,7 +69,7 @@ export function Footer({ legalLinks }: FooterProps) {
                 className="footer-texture-toggle"
                 aria-label={texturePaused ? "Animate background texture" : "Pause background texture"}
                 title={texturePaused ? "Animate background texture" : "Pause background texture"}
-                onClick={() => setTexturePaused((paused) => !paused)}
+                onClick={() => setTexturePaused(paused => !paused)}
               >
                 {texturePaused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
               </button>
@@ -123,12 +132,15 @@ function AnimatedContainer({ className, delay = 0.1, children }: AnimatedContain
 
     setArmed(true);
     setVisible(false);
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      hasRevealed.current = true;
-      setVisible(true);
-      observer.disconnect();
-    }, { rootMargin: "0px 0px -5%", threshold: 0.08 });
+    const observer = new IntersectionObserver(
+      entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        hasRevealed.current = true;
+        setVisible(true);
+        observer.disconnect();
+      },
+      { rootMargin: "0px 0px -5%", threshold: 0.08 }
+    );
     observer.observe(container);
     return () => observer.disconnect();
   }, [reducedMotion]);
@@ -143,7 +155,10 @@ function AnimatedContainer({ className, delay = 0.1, children }: AnimatedContain
   return (
     <div
       ref={containerRef}
-      style={{ ...(animateMotion && !visible ? hidden : shown), transition: animateMotion && visible ? `transform ${timing}, opacity ${timing}` : undefined }}
+      style={{
+        ...(animateMotion && !visible ? hidden : shown),
+        transition: animateMotion && visible ? `transform ${timing}, opacity ${timing}` : undefined
+      }}
       className={`footer-animated${className ? ` ${className}` : ""}`}
       onFocusCapture={() => {
         hasRevealed.current = true;

@@ -35,24 +35,38 @@ run("independent v3 action-aware trust boundaries", () => {
       functionName: "hashCommitment",
       args: [nonce, chain.nft.address, id, nonce, nonce, nonce]
     });
-    await chain.write(chain.raffle, "createRaffle", [
-      chain.nft.address,
-      id,
-      now + 10n * 86_400n,
-      nonce,
-      commitment,
-      title,
-      [{ name: "Membership", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 20 }]
-    ], chain.seller);
+    await chain.write(
+      chain.raffle,
+      "createRaffle",
+      [
+        chain.nft.address,
+        id,
+        now + 10n * 86_400n,
+        nonce,
+        commitment,
+        title,
+        [{ name: "Membership", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 20 }]
+      ],
+      chain.seller
+    );
     await chain.write(chain.nft, "approve", [chain.raffle.address, id], chain.seller);
     await chain.write(chain.raffle, "escrow", [id], chain.seller);
     return { id, salesEnd: now + 10n * 86_400n };
   }
 
   async function approveAndOpen(chain: LocalChain, id: bigint, approver = chain.operator) {
-    const digest = await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "draftReviewHash", args: [id] });
+    const digest = await chain.client.readContract({
+      address: chain.raffle.address,
+      abi: raffleAbi,
+      functionName: "draftReviewHash",
+      args: [id]
+    });
     await chain.write(chain.raffle, "approveRaffle", [id, digest], approver);
-    const policyHash = await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "openingPolicyHash" });
+    const policyHash = await chain.client.readContract({
+      address: chain.raffle.address,
+      abi: raffleAbi,
+      functionName: "openingPolicyHash"
+    });
     await chain.write(chain.raffle, "openWithPolicy", [id, policyHash], chain.seller);
   }
 
@@ -91,7 +105,10 @@ run("independent v3 action-aware trust boundaries", () => {
         () => ({ kind: "submitted" as const }),
         error => ({ kind: "rejected" as const, error })
       );
-      expect.soft(result).toMatchObject({ kind: "rejected", error: expect.objectContaining({ message: expect.stringMatching(/pending owner|authority|reviewed deployment/i) }) });
+      expect.soft(result).toMatchObject({
+        kind: "rejected",
+        error: expect.objectContaining({ message: expect.stringMatching(/pending owner|authority|reviewed deployment/i) })
+      });
       expect(walletRequest).not.toHaveBeenCalled();
     } finally {
       chain.close();
@@ -125,13 +142,19 @@ run("independent v3 action-aware trust boundaries", () => {
       const { service } = await reviewedService(chain);
       await chain.write(chain.raffle, "setTreasury", [chain.stranger]);
       const { id } = await createEscrowedDraft(chain, "Unsafe current opening policy");
-      const digest = await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "draftReviewHash", args: [id] });
+      const digest = await chain.client.readContract({
+        address: chain.raffle.address,
+        abi: raffleAbi,
+        functionName: "draftReviewHash",
+        args: [id]
+      });
       await chain.write(chain.raffle, "approveRaffle", [id, digest]);
       const current = await chain.service.openingPolicy();
       const seller = await connected(chain, chain.seller);
 
-      await expect(service.prepare({ action: { kind: "open", id, expectedPolicyHash: current.hash }, wallet: seller }))
-        .rejects.toThrow(/policy|reviewed deployment|treasury/i);
+      await expect(service.prepare({ action: { kind: "open", id, expectedPolicyHash: current.hash }, wallet: seller })).rejects.toThrow(
+        /policy|reviewed deployment|treasury/i
+      );
     } finally {
       chain.close();
     }

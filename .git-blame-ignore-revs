@@ -1,0 +1,7 @@
+# Formatting-only commits that git blame skips. Locally, run once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# GitHub's blame view reads this file from the repository root.
+# Each SHA stays valid only if this history reaches main by fast-forward or merge commit, never by squash or rebase.
+
+# U07: Prettier 3.3.3 formats the TypeScript and JavaScript under web/.
+b2605b3abd2fb932b5381b720dc8bf40ae4be083

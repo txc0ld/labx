@@ -24,7 +24,12 @@ afterEach(() => {
 
 describe("AA-17 trailing-dot artwork hosts", () => {
   it("control: the same names without a trailing dot are rejected and a public URL passes", () => {
-    for (const target of ["https://localhost/x.png", "https://metadata.internal/art.png", "https://printer.local/a.png", "https://a.test/a"]) {
+    for (const target of [
+      "https://localhost/x.png",
+      "https://metadata.internal/art.png",
+      "https://printer.local/a.png",
+      "https://a.test/a"
+    ]) {
       expect(safeArtworkUrl(target)).toBeNull();
     }
     expect(safeArtworkUrl("https://example.com/art.png")).toBe("https://example.com/art.png");
@@ -55,7 +60,9 @@ describe("AA-17 trailing-dot artwork hosts", () => {
 
   it("gives no artwork for a trailing-dot tokenURI and never fetches trailing-dot metadata in the browser", async () => {
     vi.stubGlobal("window", {});
-    const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(JSON.stringify({ name: "Remote", image: "https://example.com/art.png" })));
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse(JSON.stringify({ name: "Remote", image: "https://example.com/art.png" }))
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     // Control: a public metadata URL goes through the stubbed browser fetch.
@@ -92,7 +99,10 @@ describe("AA-17 trailing-dot artwork hosts", () => {
       ],
       pageKey: null
     };
-    const handle = createWalletNftHandler({ apiKey: "test_key_never_real", fetcher: async () => jsonResponse(JSON.stringify(alchemyPage)) });
+    const handle = createWalletNftHandler({
+      apiKey: "test_key_never_real",
+      fetcher: async () => jsonResponse(JSON.stringify(alchemyPage))
+    });
     const serverResponse = await handle(new Request(`https://labx.example/api/wallet-nfts?owner=${OWNER}`));
     expect(serverResponse.status).toBe(200);
     const body = await serverResponse.text();
@@ -108,7 +118,13 @@ describe("AA-17 trailing-dot artwork hosts", () => {
 
   it("re-checks a trailing-dot preview in a wallet NFT response on the client", async () => {
     vi.stubEnv("NEXT_PUBLIC_CHAIN_ID", "11155111");
-    const item = (tokenId: string, image: string) => ({ contract: CONTRACT, tokenId, name: `Token ${tokenId}`, collection: "Collection", image });
+    const item = (tokenId: string, image: string) => ({
+      contract: CONTRACT,
+      tokenId,
+      name: `Token ${tokenId}`,
+      collection: "Collection",
+      image
+    });
     const body = JSON.stringify({
       ok: true,
       chainId: 11155111,

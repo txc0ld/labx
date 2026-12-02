@@ -3,9 +3,13 @@ import type { WalletProvider } from "../lib/chain/types";
 
 const sdk = vi.hoisted(() => ({
   configuration: undefined as Record<string, unknown> | undefined,
-  instance: undefined as { connectionControllerClient: { connectExternal?(params: unknown): Promise<unknown>; connectWalletConnect?(): Promise<void> } } | undefined,
+  instance: undefined as
+    | { connectionControllerClient: { connectExternal?(params: unknown): Promise<unknown>; connectWalletConnect?(): Promise<void> } }
+    | undefined,
   appKit: undefined as Record<string, (...args: never[]) => unknown> | undefined,
-  activeAdapter: undefined as { connect(params: unknown): Promise<unknown>; connectWalletConnect(chainId?: number | string): Promise<unknown> } | undefined,
+  activeAdapter: undefined as
+    | { connect(params: unknown): Promise<unknown>; connectWalletConnect(chainId?: number | string): Promise<unknown> }
+    | undefined,
   externalConnect: vi.fn(),
   walletConnect: vi.fn(),
   adapterDisconnect: vi.fn(),
@@ -21,7 +25,7 @@ vi.mock("@reown/appkit", () => ({
     connectionControllerClient;
     constructor(options: Record<string, unknown>) {
       sdk.configuration = options;
-      sdk.activeAdapter = (options.adapters as typeof sdk.activeAdapter[])[0];
+      sdk.activeAdapter = (options.adapters as (typeof sdk.activeAdapter)[])[0];
       sdk.instance = this;
       this.connectionControllerClient = {
         connectExternal: async (params: unknown) => {
@@ -35,17 +39,39 @@ vi.mock("@reown/appkit", () => ({
         }
       };
     }
-    ready() { return sdk.appKit?.ready?.(); }
-    open(options: never) { return sdk.appKit?.open?.(options); }
-    close() { return sdk.appKit?.close?.(); }
-    disconnect(namespace: never) { return sdk.appKit?.disconnect?.(namespace); }
-    getProvider(namespace: never) { return sdk.appKit?.getProvider?.(namespace); }
-    getAccount(namespace: never) { return sdk.appKit?.getAccount?.(namespace); }
-    getWalletProviderType() { return sdk.appKit?.getWalletProviderType?.(); }
-    getState() { return sdk.appKit?.getState?.(); }
-    subscribeAccount(callback: never, namespace: never) { return sdk.appKit?.subscribeAccount?.(callback, namespace); }
-    subscribeState(callback: never) { return sdk.appKit?.subscribeState?.(callback); }
-    subscribeEvents(callback: never) { return sdk.appKit?.subscribeEvents?.(callback); }
+    ready() {
+      return sdk.appKit?.ready?.();
+    }
+    open(options: never) {
+      return sdk.appKit?.open?.(options);
+    }
+    close() {
+      return sdk.appKit?.close?.();
+    }
+    disconnect(namespace: never) {
+      return sdk.appKit?.disconnect?.(namespace);
+    }
+    getProvider(namespace: never) {
+      return sdk.appKit?.getProvider?.(namespace);
+    }
+    getAccount(namespace: never) {
+      return sdk.appKit?.getAccount?.(namespace);
+    }
+    getWalletProviderType() {
+      return sdk.appKit?.getWalletProviderType?.();
+    }
+    getState() {
+      return sdk.appKit?.getState?.();
+    }
+    subscribeAccount(callback: never, namespace: never) {
+      return sdk.appKit?.subscribeAccount?.(callback, namespace);
+    }
+    subscribeState(callback: never) {
+      return sdk.appKit?.subscribeState?.(callback);
+    }
+    subscribeEvents(callback: never) {
+      return sdk.appKit?.subscribeEvents?.(callback);
+    }
   }
 }));
 vi.mock("@reown/appkit/constants", () => ({ PACKAGE_VERSION: "1.8.19" }));
@@ -62,10 +88,18 @@ vi.mock("@reown/appkit-adapter-ethers", () => ({
   EthersAdapter: class {
     connectors: Array<{ id: string; type: string }> = [];
     connections: unknown[] = [];
-    connect(params: unknown) { return sdk.externalConnect(params); }
-    connectWalletConnect(chainId?: number | string) { return sdk.walletConnect(chainId); }
-    disconnect(params: unknown) { return sdk.adapterDisconnect(params); }
-    getWalletConnectProvider() { return sdk.walletConnectProvider; }
+    connect(params: unknown) {
+      return sdk.externalConnect(params);
+    }
+    connectWalletConnect(chainId?: number | string) {
+      return sdk.walletConnect(chainId);
+    }
+    disconnect(params: unknown) {
+      return sdk.adapterDisconnect(params);
+    }
+    getWalletConnectProvider() {
+      return sdk.walletConnectProvider;
+    }
   }
 }));
 vi.mock("../lib/chain/walletconnect-accessibility", () => ({
@@ -78,7 +112,10 @@ const account = "0x1111111111111111111111111111111111111111";
 function deferred<T>() {
   let resolve: (value: T) => void = () => {};
   let reject: (reason: Error) => void = () => {};
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
   return { promise, resolve, reject };
 }
 
@@ -102,16 +139,31 @@ function appKitFixture() {
   let openState = false;
   const appKit = {
     ready: vi.fn(async () => {}),
-    open: vi.fn(async () => { openState = true; for (const callback of states) callback({ open: true }); }),
-    close: vi.fn(async () => { openState = false; for (const callback of states) callback({ open: false }); }),
+    open: vi.fn(async () => {
+      openState = true;
+      for (const callback of states) callback({ open: true });
+    }),
+    close: vi.fn(async () => {
+      openState = false;
+      for (const callback of states) callback({ open: false });
+    }),
     disconnect: vi.fn(async () => {}),
     getProvider: vi.fn(() => provider),
     getAccount: vi.fn(() => accountState),
     getWalletProviderType: vi.fn(() => providerType),
     getState: vi.fn(() => ({ connectingWallet, open: openState })),
-    subscribeAccount(callback: (state: typeof accountState) => void) { accounts.add(callback); return () => accounts.delete(callback); },
-    subscribeState(callback: (state: { open: boolean }) => void) { states.add(callback); return () => states.delete(callback); },
-    subscribeEvents(callback: (state: { data: { event: string } }) => void) { events.add(callback); return () => events.delete(callback); }
+    subscribeAccount(callback: (state: typeof accountState) => void) {
+      accounts.add(callback);
+      return () => accounts.delete(callback);
+    },
+    subscribeState(callback: (state: { open: boolean }) => void) {
+      states.add(callback);
+      return () => states.delete(callback);
+    },
+    subscribeEvents(callback: (state: { data: { event: string } }) => void) {
+      events.add(callback);
+      return () => events.delete(callback);
+    }
   };
   sdk.appKit = appKit as unknown as typeof sdk.appKit;
   return {
@@ -121,16 +173,32 @@ function appKitFixture() {
       accountState = { isConnected: true, address };
       for (const callback of accounts) callback(accountState);
     },
-    emitOpen(open: boolean) { openState = open; for (const callback of states) callback({ open }); },
-    close() { openState = false; for (const callback of states) callback({ open: false }); },
-    emitEvent(event: string) { for (const callback of events) callback({ data: { event } }); },
-    selectWallet() { connectingWallet = {}; },
+    emitOpen(open: boolean) {
+      openState = open;
+      for (const callback of states) callback({ open });
+    },
+    close() {
+      openState = false;
+      for (const callback of states) callback({ open: false });
+    },
+    emitEvent(event: string) {
+      for (const callback of events) callback({ data: { event } });
+    },
+    selectWallet() {
+      connectingWallet = {};
+    },
     runExternal() {
       return sdk.instance?.connectionControllerClient.connectExternal?.({ id: "io.metamask", type: "ANNOUNCED", chainId: 11155111 });
     },
-    runWalletConnect() { return sdk.instance?.connectionControllerClient.connectWalletConnect?.(); },
-    setProviderType(value: string) { providerType = value; },
-    listenerCounts() { return { states: states.size, accounts: accounts.size, events: events.size }; }
+    runWalletConnect() {
+      return sdk.instance?.connectionControllerClient.connectWalletConnect?.();
+    },
+    setProviderType(value: string) {
+      providerType = value;
+    },
+    listenerCounts() {
+      return { states: states.size, accounts: accounts.size, events: events.size };
+    }
   };
 }
 
@@ -263,7 +331,9 @@ describe("official AppKit chooser boundary", () => {
     const loading = createAppKitProvider("a".repeat(32));
     await vi.advanceTimersByTimeAsync(20_001);
     const chooser = await loading;
-    await expect(chooser.connect(new AbortController().signal)).rejects.toThrow("The wallet chooser could not initialize safely. Reload this page before retrying.");
+    await expect(chooser.connect(new AbortController().signal)).rejects.toThrow(
+      "The wallet chooser could not initialize safely. Reload this page before retrying."
+    );
 
     ready.resolve();
     await vi.advanceTimersByTimeAsync(0);
@@ -277,22 +347,29 @@ describe("official AppKit chooser boundary", () => {
     expect(fixture.appKit.ready).toHaveBeenCalledOnce();
   });
 
-  it.each(["rejects", "never settles"] as const)("keeps requiring a reload when SDK readiness %s after the startup timeout", async outcome => {
-    vi.stubGlobal("window", { location: { origin: "https://labx.test" } });
-    vi.useFakeTimers();
-    const fixture = appKitFixture();
-    const ready = deferred<void>();
-    fixture.appKit.ready.mockReturnValueOnce(ready.promise);
-    const { createAppKitProvider } = await loadProvider();
-    const loading = createAppKitProvider("a".repeat(32));
-    await vi.advanceTimersByTimeAsync(20_001);
-    const chooser = await loading;
-    if (outcome === "rejects") ready.reject(new Error("SDK init failed"));
-    await vi.advanceTimersByTimeAsync(60_000);
-    await expect(chooser.connect(new AbortController().signal)).rejects.toThrow("The wallet chooser could not initialize safely. Reload this page before retrying.");
-    await expect((await createAppKitProvider("a".repeat(32))).connect(new AbortController().signal)).rejects.toThrow("The wallet chooser could not initialize safely. Reload this page before retrying.");
-    expect(fixture.appKit.open).not.toHaveBeenCalled();
-  });
+  it.each(["rejects", "never settles"] as const)(
+    "keeps requiring a reload when SDK readiness %s after the startup timeout",
+    async outcome => {
+      vi.stubGlobal("window", { location: { origin: "https://labx.test" } });
+      vi.useFakeTimers();
+      const fixture = appKitFixture();
+      const ready = deferred<void>();
+      fixture.appKit.ready.mockReturnValueOnce(ready.promise);
+      const { createAppKitProvider } = await loadProvider();
+      const loading = createAppKitProvider("a".repeat(32));
+      await vi.advanceTimersByTimeAsync(20_001);
+      const chooser = await loading;
+      if (outcome === "rejects") ready.reject(new Error("SDK init failed"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      await expect(chooser.connect(new AbortController().signal)).rejects.toThrow(
+        "The wallet chooser could not initialize safely. Reload this page before retrying."
+      );
+      await expect((await createAppKitProvider("a".repeat(32))).connect(new AbortController().signal)).rejects.toThrow(
+        "The wallet chooser could not initialize safely. Reload this page before retrying."
+      );
+      expect(fixture.appKit.open).not.toHaveBeenCalled();
+    }
+  );
 
   it("rejects provider/account and provider/network mismatches", async () => {
     vi.stubGlobal("window", { location: { origin: "https://labx.test" } });
@@ -351,7 +428,10 @@ describe("official AppKit chooser boundary", () => {
 
   it("refreshes the mounted official connector list when a wallet is announced late", async () => {
     vi.stubGlobal("window", { location: { origin: "https://labx.test" } });
-    class FocusTarget { isConnected = true; focus() {} }
+    class FocusTarget {
+      isConnected = true;
+      focus() {}
+    }
     const focusTarget = new FocusTarget();
     const pageDocument = { activeElement: focusTarget };
     vi.stubGlobal("HTMLElement", FocusTarget);
@@ -381,7 +461,9 @@ describe("official AppKit chooser boundary", () => {
     sdk.walletConnect.mockImplementationOnce(() => approval.promise);
     const remote: { session?: { topic: string }; disconnect: () => Promise<void> } = {
       session: { topic: "late-topic" },
-      disconnect: vi.fn(async () => { remote.session = undefined; })
+      disconnect: vi.fn(async () => {
+        remote.session = undefined;
+      })
     };
     sdk.walletConnectProvider = remote;
     const { createAppKitProvider } = await loadProvider();
@@ -409,12 +491,14 @@ describe("official AppKit chooser boundary", () => {
     await expect(retry).resolves.toBeDefined();
   });
 
-  it.each(["reject", "incomplete"])("requires reload when cancelled late WalletConnect cleanup is %s", async (failure) => {
+  it.each(["reject", "incomplete"])("requires reload when cancelled late WalletConnect cleanup is %s", async failure => {
     vi.stubGlobal("window", { location: { origin: "https://labx.test" } });
     const fixture = appKitFixture();
     const approval = deferred<{ clientId: null }>();
     sdk.walletConnect.mockImplementationOnce(() => approval.promise);
-    const disconnect = vi.fn(async () => { if (failure === "reject") throw new Error("topic cleanup failed"); });
+    const disconnect = vi.fn(async () => {
+      if (failure === "reject") throw new Error("topic cleanup failed");
+    });
     sdk.walletConnectProvider = { session: { topic: "uncertain-topic" }, disconnect };
     const { createAppKitProvider } = await loadProvider();
     const chooser = await createAppKitProvider("a".repeat(32));
@@ -425,7 +509,7 @@ describe("official AppKit chooser boundary", () => {
     const sdkConnection = fixture.runWalletConnect();
     await vi.waitFor(() => expect(sdk.walletConnect).toHaveBeenCalledOnce());
     abort.abort();
-    expect((await rejection as Error).message).toMatch(/cancelled/);
+    expect(((await rejection) as Error).message).toMatch(/cancelled/);
 
     approval.resolve({ clientId: null });
     await expect(sdkConnection).rejects.toThrow(/Reload this page/);
@@ -449,7 +533,7 @@ describe("official AppKit chooser boundary", () => {
     const sdkConnection = fixture.runExternal();
     await vi.waitFor(() => expect(fixture.appKit.close).toHaveBeenCalledOnce());
     abort.abort();
-    expect((await rejection as Error).message).toMatch(/cancelled/);
+    expect(((await rejection) as Error).message).toMatch(/cancelled/);
     controllerClose.resolve();
     await sdkConnection;
     await vi.waitFor(() => expect(sdk.adapterDisconnect).toHaveBeenCalled());
@@ -465,7 +549,9 @@ describe("official AppKit chooser boundary", () => {
     sdk.walletConnect.mockImplementationOnce(() => approval.promise);
     const remote: { session?: { topic: string }; disconnect: () => Promise<void> } = {
       session: { topic: "superseded-topic" },
-      disconnect: vi.fn(async () => { remote.session = undefined; })
+      disconnect: vi.fn(async () => {
+        remote.session = undefined;
+      })
     };
     sdk.walletConnectProvider = remote;
     const { createAppKitProvider } = await loadProvider();
@@ -500,7 +586,9 @@ describe("official AppKit chooser boundary", () => {
     fixture.connect(selected);
     fixture.close();
     let settled = false;
-    void connecting.finally(() => { settled = true; });
+    void connecting.finally(() => {
+      settled = true;
+    });
     await Promise.resolve();
     expect(settled).toBe(false);
 
@@ -569,7 +657,9 @@ describe("official AppKit chooser boundary", () => {
     const fixture = appKitFixture();
     fixture.setProviderType("WALLET_CONNECT");
     let remote: { session?: { topic: string }; disconnect: () => Promise<void> };
-    const remoteDisconnect = vi.fn(async () => { remote.session = undefined; });
+    const remoteDisconnect = vi.fn(async () => {
+      remote.session = undefined;
+    });
     remote = { session: { topic: "normal-cleanup-topic" }, disconnect: remoteDisconnect };
     sdk.walletConnectProvider = remote;
     const { createAppKitProvider } = await loadProvider();
@@ -608,7 +698,7 @@ describe("official AppKit chooser boundary", () => {
     vi.useFakeTimers();
     const uiCleanup = bounded(cleanup, 8_000).catch(error => error);
     await vi.advanceTimersByTimeAsync(8_001);
-    expect((await uiCleanup as Error).message).toMatch(/timed out/);
+    expect(((await uiCleanup) as Error).message).toMatch(/timed out/);
     const retry = await createAppKitProvider("a".repeat(32));
     await expect(retry.connect(new AbortController().signal)).rejects.toThrow(/still pending/);
     const passiveCleanup = retry.disconnect();
@@ -673,7 +763,9 @@ describe("official AppKit chooser boundary", () => {
 });
 
 describe("AppKit chooser on a mainnet build", () => {
-  afterEach(() => { vi.unstubAllEnvs(); });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 
   it("offers only Ethereum with its public RPC, refuses a Sepolia wallet and accepts a mainnet one", async () => {
     vi.stubEnv("NEXT_PUBLIC_CHAIN_ID", "1");

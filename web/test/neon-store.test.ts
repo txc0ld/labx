@@ -3,7 +3,7 @@ import { neon } from "@neondatabase/serverless";
 import { createReserve } from "../lib/reserve";
 import { neonStore } from "../lib/store";
 
-vi.mock("@neondatabase/serverless", async (importOriginal) => {
+vi.mock("@neondatabase/serverless", async importOriginal => {
   const actual = await importOriginal<typeof import("@neondatabase/serverless")>();
   return { ...actual, neon: vi.fn(actual.neon) };
 });
@@ -17,7 +17,7 @@ const invalidAtomicEntries: Record<string, string>[] = [
 
 function result(names: string[], rows: (string | null)[][]): Response {
   return Response.json({
-    fields: names.map((name) => ({ name, dataTypeID: 25 })),
+    fields: names.map(name => ({ name, dataTypeID: 25 })),
     rows,
     command: "SELECT",
     rowCount: rows.length
@@ -76,12 +76,15 @@ describe("Neon HTTP storage", () => {
         return databaseError({ code: "23505", schema: "public", table: "labx_store", constraint: "labx_store_pkey" });
       }
       for (const [key, value] of pairs) records.set(key, String(value));
-      return result(["key"], pairs.map(([key]) => [key]));
+      return result(
+        ["key"],
+        pairs.map(([key]) => [key])
+      );
     });
     vi.stubGlobal("fetch", fetcher);
     const store = neonStore(databaseUrl);
     const key = "quote:'; select * from secrets; -- \u{1f680}";
-    const value = "JSON-looking: {\"ok\":true}\nUnicode: caf\u00e9 \u96ea";
+    const value = 'JSON-looking: {"ok":true}\nUnicode: caf\u00e9 \u96ea';
 
     expect(await store.get(key)).toBeNull();
     await store.set(key, value);
@@ -93,7 +96,7 @@ describe("Neon HTTP storage", () => {
     expect(submitted.some(({ query }) => query.includes("jsonb_each_text($1::jsonb)") && !query.includes("ON CONFLICT"))).toBe(true);
   });
 
-  it.each(invalidAtomicEntries)("rejects invalid atomic entries before issuing a request: %j", async (entries) => {
+  it.each(invalidAtomicEntries)("rejects invalid atomic entries before issuing a request: %j", async entries => {
     const fetcher = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetcher);
     await expect(neonStore(databaseUrl).setIfAbsent(entries)).rejects.toThrow(/nonempty string entries/i);
@@ -123,18 +126,11 @@ describe("Neon HTTP storage", () => {
     const fetcher = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetcher);
     const store = neonStore(databaseUrl);
-    for (const response of [
-      result(["value"], [["one"], ["two"]]),
-      result(["other"], [["value"]])
-    ]) {
+    for (const response of [result(["value"], [["one"], ["two"]]), result(["other"], [["value"]])]) {
       fetcher.mockResolvedValueOnce(response);
       await expect(store.get("key")).rejects.toThrow(/Store/);
     }
-    for (const response of [
-      result(["key"], []),
-      result(["key"], [["different"]]),
-      result(["key"], [["key"], ["key"]])
-    ]) {
+    for (const response of [result(["key"], []), result(["key"], [["different"]]), result(["key"], [["key"], ["key"]])]) {
       fetcher.mockResolvedValueOnce(response);
       await expect(store.set("key", "private value")).rejects.toThrow(/Store/);
     }
@@ -159,12 +155,18 @@ describe("Neon HTTP storage", () => {
     vi.stubGlobal("fetch", fetcher);
     const store = neonStore(databaseUrl);
     let firstSignal: AbortSignal | undefined;
-    fetcher.mockImplementationOnce(async (_input, init) => new Promise<Response>((resolve, reject) => {
-      firstSignal = init?.signal ?? undefined;
-      firstSignal?.addEventListener("abort", () => reject(firstSignal?.reason));
-      setTimeout(() => resolve(result(["value"], [["late"]])), 6_000);
-    }));
-    const lateHeaders = store.get("slow-headers").then(() => "resolved", () => "failed");
+    fetcher.mockImplementationOnce(
+      async (_input, init) =>
+        new Promise<Response>((resolve, reject) => {
+          firstSignal = init?.signal ?? undefined;
+          firstSignal?.addEventListener("abort", () => reject(firstSignal?.reason));
+          setTimeout(() => resolve(result(["value"], [["late"]])), 6_000);
+        })
+    );
+    const lateHeaders = store.get("slow-headers").then(
+      () => "resolved",
+      () => "failed"
+    );
     await vi.advanceTimersByTimeAsync(5_001);
     expect(await lateHeaders).toBe("failed");
     expect(firstSignal?.aborted).toBe(true);
@@ -175,9 +177,16 @@ describe("Neon HTTP storage", () => {
       const body = new ReadableStream({
         start(controller) {
           const completion = setTimeout(() => {
-            controller.enqueue(new TextEncoder().encode(JSON.stringify({
-              fields: [{ name: "value", dataTypeID: 25 }], rows: [["late"]], command: "SELECT", rowCount: 1
-            })));
+            controller.enqueue(
+              new TextEncoder().encode(
+                JSON.stringify({
+                  fields: [{ name: "value", dataTypeID: 25 }],
+                  rows: [["late"]],
+                  command: "SELECT",
+                  rowCount: 1
+                })
+              )
+            );
             controller.close();
           }, 6_000);
           secondSignal?.addEventListener("abort", () => {
@@ -188,7 +197,10 @@ describe("Neon HTTP storage", () => {
       });
       return new Response(body, { headers: { "content-type": "application/json" } });
     });
-    const lateBody = store.get("slow-body").then(() => "resolved", () => "failed");
+    const lateBody = store.get("slow-body").then(
+      () => "resolved",
+      () => "failed"
+    );
     await vi.advanceTimersByTimeAsync(5_001);
     expect(await lateBody).toBe("failed");
     expect(secondSignal?.aborted).toBe(true);
@@ -220,13 +232,26 @@ describe("Neon HTTP storage", () => {
         return databaseError({ code: "23505", schema: "public", table: "labx_store", constraint: "labx_store_pkey" });
       }
       for (const [key, value] of pairs) records.set(key, String(value));
-      if (!loseFirstBatchResponse) return result(["key"], pairs.map(([key]) => [key]));
+      if (!loseFirstBatchResponse)
+        return result(
+          ["key"],
+          pairs.map(([key]) => [key])
+        );
       loseFirstBatchResponse = false;
       const signal = init?.signal;
       const body = new ReadableStream({
         start(controller) {
           const completion = setTimeout(() => {
-            controller.enqueue(new TextEncoder().encode(JSON.stringify({ fields: [{ name: "key", dataTypeID: 25 }], rows: pairs.map(([key]) => [key]), command: "INSERT", rowCount: pairs.length })));
+            controller.enqueue(
+              new TextEncoder().encode(
+                JSON.stringify({
+                  fields: [{ name: "key", dataTypeID: 25 }],
+                  rows: pairs.map(([key]) => [key]),
+                  command: "INSERT",
+                  rowCount: pairs.length
+                })
+              )
+            );
             controller.close();
           }, 6_000);
           signal?.addEventListener("abort", () => {
@@ -247,13 +272,16 @@ describe("Neon HTTP storage", () => {
       labx: "0x1111111111111111111111111111111111111111" as const,
       requestIdentity: `0x${"ab".repeat(32)}` as const
     };
-    const first = createReserve(neonStore(databaseUrl), input).then(() => "resolved", () => "failed");
+    const first = createReserve(neonStore(databaseUrl), input).then(
+      () => "resolved",
+      () => "failed"
+    );
     await vi.advanceTimersByTimeAsync(5_001);
     expect(await first).toBe("failed");
     const recovered = await createReserve(neonStore(databaseUrl), input);
     expect(recovered.commit).toBe(records.get(`reserve-request:v3:${input.requestIdentity}`));
     expect(records.get(`reserve:${recovered.commit}`)).toContain('"privateHash"');
-    expect([...records.keys()].filter((key) => key.startsWith("reserve:0x"))).toHaveLength(1);
+    expect([...records.keys()].filter(key => key.startsWith("reserve:0x"))).toHaveLength(1);
     expect(records.size).toBe(2);
   });
 });

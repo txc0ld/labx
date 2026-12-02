@@ -51,10 +51,17 @@ run("client state machine sequences", () => {
     }
     const latest = await chain.client.getBlock();
     const reserve = keccak256(toBytes("client-state-machines"));
-    const draft: DraftInput = { nft: chain.nft.address, tokenId: 1n, salesEnd: latest.timestamp + 7_200n, reserveNonce: reserve, reserveCommit: reserve, title: "Slow purchase raffle",
-      packs: standardMembershipPacks(() => ({ priceUsdc: PRICE, bonusEntries: 1, maxSupply: 20 })) };
+    const draft: DraftInput = {
+      nft: chain.nft.address,
+      tokenId: 1n,
+      salesEnd: latest.timestamp + 7_200n,
+      reserveNonce: reserve,
+      reserveCommit: reserve,
+      title: "Slow purchase raffle",
+      packs: standardMembershipPacks(() => ({ priceUsdc: PRICE, bonusEntries: 1, maxSupply: 20 }))
+    };
     await act({ kind: "createDraft", draft }, seller);
-    id = await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" }) - 1n;
+    id = (await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" })) - 1n;
     await act({ kind: "approvePrize", id }, seller);
     await act({ kind: "escrow", id }, seller);
     await chain.admit(id);
@@ -69,24 +76,38 @@ run("client state machine sequences", () => {
     chain?.close();
   });
 
-  const identity = (page: Page, account: Address) => page.locator(".wallet-identity", { hasText: `${account.slice(0, 6)}…${account.slice(-4)}` });
+  const identity = (page: Page, account: Address) =>
+    page.locator(".wallet-identity", { hasText: `${account.slice(0, 6)}…${account.slice(-4)}` });
   const stillConfirming = (page: Page) => page.getByText(/^Still confirming on the network/);
   const buy = (page: Page) => page.getByRole("button", { name: `Buy for ${formatUsdcAmount(TOTAL)} USDC`, exact: true });
   const youreIn = (page: Page) => page.locator(".purchase-receipt", { hasText: "You’re in" });
   const pricePaid = (page: Page) => page.getByText("Membership price paid", { exact: true });
-  const replacedLine = (page: Page) => page.getByText("Your wallet replaced or dropped your last transaction. Check the page before trying again.", { exact: true });
+  const replacedLine = (page: Page) =>
+    page.getByText("Your wallet replaced or dropped your last transaction. Check the page before trying again.", { exact: true });
   const asksTwice = (page: Page) => page.getByText("Your wallet asks twice: first to approve exactly", { exact: false });
   /** In one read of the page: the checkout's enabled button is the purchase, without the approval's two-step hint. */
-  const purchaseNext = (page: Page) => page.evaluate((label: string) => {
-    const bar = document.querySelector(".checkout-bar");
-    const button = [...bar?.querySelectorAll("button") ?? []].find(item => item.textContent === label);
-    return !!button && !button.disabled && !bar?.textContent?.includes("Your wallet asks twice");
-  }, `Buy for ${formatUsdcAmount(TOTAL)} USDC`);
-  const agreement = (page: Page) => page.getByRole("checkbox", { name: /I’m 18 or older and agree to the membership terms and draw rules/ });
+  const purchaseNext = (page: Page) =>
+    page.evaluate(
+      (label: string) => {
+        const bar = document.querySelector(".checkout-bar");
+        const button = [...(bar?.querySelectorAll("button") ?? [])].find(item => item.textContent === label);
+        return !!button && !button.disabled && !bar?.textContent?.includes("Your wallet asks twice");
+      },
+      `Buy for ${formatUsdcAmount(TOTAL)} USDC`
+    );
+  const agreement = (page: Page) =>
+    page.getByRole("checkbox", { name: /I’m 18 or older and agree to the membership terms and draw rules/ });
   /** The block of the raffle read the page shows, under Contract and review details. */
-  const stateBlock = (page: Page) => page.evaluate(() => Number([...document.querySelectorAll(".review-list div")]
-    .find(row => row.querySelector("dt")?.textContent === "State block")?.querySelector("dd")?.textContent ?? Number.NaN));
-  const journalKey = (account: Address) => `labx:pending:v1:${chain.manifest.chainId}:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${account.toLowerCase()}`;
+  const stateBlock = (page: Page) =>
+    page.evaluate(() =>
+      Number(
+        [...document.querySelectorAll(".review-list div")]
+          .find(row => row.querySelector("dt")?.textContent === "State block")
+          ?.querySelector("dd")?.textContent ?? Number.NaN
+      )
+    );
+  const journalKey = (account: Address) =>
+    `labx:pending:v1:${chain.manifest.chainId}:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${account.toLowerCase()}`;
 
   /** Opens the raffle as `account`, sends its purchase and holds it unmined until the checkout's first watch has ended. */
   async function slowPurchase(account: Address) {
@@ -121,7 +142,15 @@ run("client state machine sequences", () => {
       await chain.mine();
       await expect.poll(() => stillConfirming(page).count(), { timeout: 60_000 }).toBe(0);
       // The page re-reads the chain, which remounts the checkout, so the line stays above the page until the next send.
-      await expect.poll(() => buy(page).isEnabled().catch(() => false), { timeout: 30_000 }).toBe(true);
+      await expect
+        .poll(
+          () =>
+            buy(page)
+              .isEnabled()
+              .catch(() => false),
+          { timeout: 30_000 }
+        )
+        .toBe(true);
       await replacedLine(page).waitFor({ state: "visible", timeout: 10_000 });
       await buy(page).click();
       await youreIn(page).waitFor({ state: "visible", timeout: 30_000 });
@@ -138,7 +167,9 @@ run("client state machine sequences", () => {
       await stillConfirming(page).waitFor({ state: "visible", timeout: 90_000 });
       // The buyer speeds it up in the wallet: the same call at the same nonce under a new hash.
       await chain.rpc("anvil_dropTransaction", [hash]);
-      await chain.rpc("eth_sendTransaction", [{ from: chain.treasury, to: chain.raffle.address, data, value: "0x0", nonce: toHex(nonce), gas: "0x989681" }]);
+      await chain.rpc("eth_sendTransaction", [
+        { from: chain.treasury, to: chain.raffle.address, data, value: "0x0", nonce: toHex(nonce), gas: "0x989681" }
+      ]);
       await release();
       await chain.mine();
       await chain.mine();
@@ -146,7 +177,9 @@ run("client state machine sequences", () => {
       await expect.poll(() => stillConfirming(page).count(), { timeout: 20_000 }).toBe(0);
       await replacedLine(page).waitFor({ state: "visible", timeout: 10_000 });
       expect(await wallet.requests()).toHaveLength(1);
-      expect(await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "lotCount", args: [id] })).toBeGreaterThan(0n);
+      expect(
+        await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "lotCount", args: [id] })
+      ).toBeGreaterThan(0n);
     } finally {
       await release();
     }
@@ -185,7 +218,7 @@ run("client state machine sequences", () => {
   }, 300_000);
 
   it("ends the recovery panel's manual check of a cancelled purchase like the automatic check: the line, the Buy button and a re-read", async () => {
-    const account = getAddress((await chain.rpc("eth_accounts") as string[])[6]);
+    const account = getAddress(((await chain.rpc("eth_accounts")) as string[])[6]);
     await chain.write(chain.usdc, "mint", [account, 2_000_000_000n]);
     await chain.write(chain.usdc, "approve", [chain.raffle.address, TOTAL], account);
     try {
@@ -198,14 +231,18 @@ run("client state machine sequences", () => {
       });
       // The buyer cancels it in the wallet: a zero-value send to themselves takes its nonce.
       await chain.rpc("anvil_dropTransaction", [hash]);
-      const cancel = await chain.rpc("eth_sendTransaction", [{ from: account, to: account, value: "0x0", nonce: toHex(nonce), gas: "0x5208" }]) as Hex;
+      const cancel = (await chain.rpc("eth_sendTransaction", [
+        { from: account, to: account, value: "0x0", nonce: toHex(nonce), gas: "0x5208" }
+      ])) as Hex;
       await release();
       await chain.mine();
       await chain.mine();
       const cancelled = Number((await chain.client.getTransactionReceipt({ hash: cancel })).blockNumber);
       // Control: the page last read the raffle before the cancel was mined.
       expect(await stateBlock(page)).toBeLessThan(cancelled);
-      const details = page.locator(".resume-transaction details").filter({ has: page.locator("summary", { hasText: "Transaction details" }) });
+      const details = page
+        .locator(".resume-transaction details")
+        .filter({ has: page.locator("summary", { hasText: "Transaction details" }) });
       await details.locator("summary").click();
       await details.getByRole("button", { name: "Check transaction", exact: true }).click();
       await replacedLine(page).waitFor({ state: "visible", timeout: 30_000 });
@@ -216,7 +253,15 @@ run("client state machine sequences", () => {
         Reflect.deleteProperty(document, "visibilityState");
         document.dispatchEvent(new Event("visibilitychange"));
       });
-      await expect.poll(() => buy(page).isEnabled().catch(() => false), { timeout: 30_000 }).toBe(true);
+      await expect
+        .poll(
+          () =>
+            buy(page)
+              .isEnabled()
+              .catch(() => false),
+          { timeout: 30_000 }
+        )
+        .toBe(true);
       expect(await page.getByText("Action unavailable", { exact: true }).count()).toBe(0);
       expect(await wallet.requests()).toHaveLength(1);
     } finally {
@@ -226,7 +271,7 @@ run("client state machine sequences", () => {
 
   it("buys with an approval that confirms after a reload, so the purchase is the second and last wallet request", async () => {
     // A buyer with USDC and no allowance, so the purchase starts with the exact approval.
-    const buyer = getAddress((await chain.rpc("eth_accounts") as string[])[5]);
+    const buyer = getAddress(((await chain.rpc("eth_accounts")) as string[])[5]);
     await chain.write(chain.usdc, "mint", [buyer, 2_000_000_000n]);
     const page = fixture.page;
     try {
@@ -240,7 +285,11 @@ run("client state machine sequences", () => {
       await chain.rpc("evm_setAutomine", [false]);
       await buy(page).click();
       // The wallet returns the approval's hash and the page saves it, then the buyer reloads before it is mined.
-      await expect.poll(() => page.evaluate((key: string) => JSON.parse(localStorage.getItem(key) ?? "null")?.hash ?? null, journalKey(buyer)), { timeout: 20_000 }).toBeTruthy();
+      await expect
+        .poll(() => page.evaluate((key: string) => JSON.parse(localStorage.getItem(key) ?? "null")?.hash ?? null, journalKey(buyer)), {
+          timeout: 20_000
+        })
+        .toBeTruthy();
       expect((await first.requests()).map(request => request.data?.slice(0, 10))).toEqual([APPROVE]);
       await page.reload({ waitUntil: "domcontentloaded" });
       await connectWallet(page, identity(page, buyer));

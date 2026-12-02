@@ -25,7 +25,15 @@ const CONTRACT: Address = "0x6666666666666666666666666666666666666666";
 const USDC: Address = "0x7777777777777777777777777777777777777777";
 const CODE: Hex = "0x6080604052";
 const SAVED: Hex = `0x${"ab".repeat(32)}`;
-const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 11155111, version: 3, address: CONTRACT, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
+const manifest: DeploymentManifest = {
+  ...fixtureTrust,
+  chainId: 11155111,
+  version: 3,
+  address: CONTRACT,
+  usdc: USDC,
+  runtimeCodeHash: keccak256(CODE),
+  deploymentBlock: 1n
+};
 
 /** The block a mined copy of the saved send is in, five blocks under the head. */
 const MINED = { number: 195n, hash: `0x${"34".repeat(32)}` as Hex, timestamp: 1_799_999_940n };
@@ -42,13 +50,35 @@ function rpc() {
     return value;
   }
   const client = {
-    async getBlock({ blockNumber }: { blockNumber?: bigint } = {}) { return answer(blockNumber === MINED.number ? MINED : { number: 200n, hash: `0x${"12".repeat(32)}` as Hex, timestamp: 1_800_000_000n }); },
-    async getBlockNumber() { return answer(200n); },
-    async getChainId() { return answer(manifest.chainId); },
-    async getCode() { return answer(CODE); },
-    async readContract({ functionName }: { functionName: string }) { return answer(functionName === "contractVersion" ? 3n : functionName === "usdc" ? USDC : undefined); },
+    async getBlock({ blockNumber }: { blockNumber?: bigint } = {}) {
+      return answer(
+        blockNumber === MINED.number ? MINED : { number: 200n, hash: `0x${"12".repeat(32)}` as Hex, timestamp: 1_800_000_000n }
+      );
+    },
+    async getBlockNumber() {
+      return answer(200n);
+    },
+    async getChainId() {
+      return answer(manifest.chainId);
+    },
+    async getCode() {
+      return answer(CODE);
+    },
+    async readContract({ functionName }: { functionName: string }) {
+      return answer(functionName === "contractVersion" ? 3n : functionName === "usdc" ? USDC : undefined);
+    },
     async getTransaction({ hash }: { hash: Hex }) {
-      if (state.mined) return answer({ hash, from: ACCOUNT, to: CONTRACT, input: "0x" as Hex, value: 0n, nonce: 18, blockNumber: MINED.number, blockHash: MINED.hash });
+      if (state.mined)
+        return answer({
+          hash,
+          from: ACCOUNT,
+          to: CONTRACT,
+          input: "0x" as Hex,
+          value: 0n,
+          nonce: 18,
+          blockNumber: MINED.number,
+          blockHash: MINED.hash
+        });
       const transaction = answer({ hash, from: ACCOUNT, to: CONTRACT, input: "0x" as Hex, value: 0n, nonce: 18, blockNumber: null });
       state.unmined += 1;
       return transaction;
@@ -62,8 +92,19 @@ function rpc() {
 
 function connectedWallet(): WalletSessionPort {
   const snapshot: WalletSnapshot = { kind: "connected", account: ACCOUNT, chainId: manifest.chainId, revision: 1 };
-  const forbidden = async (): Promise<never> => { throw new Error("The automatic check must not open the wallet."); };
-  return { getSnapshot: () => snapshot, subscribe: () => () => {}, connect: forbidden, refresh: async () => snapshot, disconnect: () => {}, assertCurrent: async () => {}, requestTransaction: forbidden, signMessage: forbidden };
+  const forbidden = async (): Promise<never> => {
+    throw new Error("The automatic check must not open the wallet.");
+  };
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    connect: forbidden,
+    refresh: async () => snapshot,
+    disconnect: () => {},
+    assertCurrent: async () => {},
+    requestTransaction: forbidden,
+    signMessage: forbidden
+  };
 }
 
 /** A buyer's purchase was sent and its hash saved; the record stays until the chain settles it. */
@@ -76,7 +117,14 @@ function savedPurchase() {
 
 /** A visible browser page. React DOM only registers listeners on it and reads its focus. */
 function stubVisiblePage() {
-  const page = { visibilityState: "visible", activeElement: null, body: null, defaultView: null as object | null, addEventListener() {}, removeEventListener() {} };
+  const page = {
+    visibilityState: "visible",
+    activeElement: null,
+    body: null,
+    defaultView: null as object | null,
+    addEventListener() {},
+    removeEventListener() {}
+  };
   const view = { document: page, event: undefined, HTMLIFrameElement: class {}, addEventListener() {}, removeEventListener() {} };
   page.defaultView = view;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -93,19 +141,35 @@ function Probe({ service, wallet, seen }: { service: RaffleService; wallet: Wall
 /** Opens a page that shows the saved hash's check, as ResumeTransaction and TransactionFlow do. */
 async function openPage(service: RaffleService, wallet: WalletSessionPort) {
   const seen: (SavedHashCheck | null)[] = [];
-  const container = { nodeType: 1, nodeName: "DIV", tagName: "DIV", ownerDocument: document, textContent: "", addEventListener() {}, removeEventListener() {} };
+  const container = {
+    nodeType: 1,
+    nodeName: "DIV",
+    tagName: "DIV",
+    ownerDocument: document,
+    textContent: "",
+    addEventListener() {},
+    removeEventListener() {}
+  };
   const root = createRoot(container as unknown as Element);
   roots.push(root);
-  await act(async () => { root.render(createElement(Probe, { service, wallet, seen })); });
+  await act(async () => {
+    root.render(createElement(Probe, { service, wallet, seen }));
+  });
   return {
     seen,
     status: () => seen.at(-1),
-    async close() { await act(async () => { root.unmount(); }); }
+    async close() {
+      await act(async () => {
+        root.unmount();
+      });
+    }
   };
 }
 
 async function elapse(ms: number) {
-  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 }
 
 describe("AA-25 a saved-hash check after the RPC recovers", () => {
@@ -115,7 +179,10 @@ describe("AA-25 a saved-hash check after the RPC recovers", () => {
     stubVisiblePage();
   });
   afterEach(async () => {
-    for (const root of roots.splice(0)) await act(async () => { root.unmount(); });
+    for (const root of roots.splice(0))
+      await act(async () => {
+        root.unmount();
+      });
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -168,7 +235,10 @@ describe("AA-25 a saved-hash check after the RPC recovers", () => {
   });
 
   // CF-4: the record keeps a saved intent that no mined call matches, so a successful copy at its nonce is a different action.
-  it.each([["a reverted receipt", "reverted"], ["a receipt of a different action", "success"]] as const)("keeps asking for a person on a later page after %s, well inside the three minutes", async (_name, status) => {
+  it.each([
+    ["a reverted receipt", "reverted"],
+    ["a receipt of a different action", "success"]
+  ] as const)("keeps asking for a person on a later page after %s, well inside the three minutes", async (_name, status) => {
     const { chain, journal, service, wallet } = savedPurchase();
     chain.state.up = true;
     chain.state.mined = status;

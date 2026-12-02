@@ -36,7 +36,9 @@ function rangedWorkflow(events: readonly { id: number; block: bigint }[], reads:
     data: "0x" as Hex
   }));
   const reader: NotificationChainReader = {
-    async getChainId() { return manifest.chainId; },
+    async getChainId() {
+      return manifest.chainId;
+    },
     async getLogs(range) {
       reads.push([range.fromBlock, range.toBlock]);
       return logs.filter(log => log.blockNumber >= range.fromBlock && log.blockNumber <= range.toBlock);
@@ -57,7 +59,13 @@ function rangedWorkflow(events: readonly { id: number; block: bigint }[], reads:
 /** Opens /notifications and presses "Load older activity" while a cursor is offered (at most five pages). */
 async function walkFeed(): Promise<{ page: FeedPage; reads: BlockRange[] }[]> {
   const reads: BlockRange[] = [];
-  const workflow = rangedWorkflow([{ id: 2, block: finalized - 10n }, { id: 1, block: deployment + 1_000n }], reads);
+  const workflow = rangedWorkflow(
+    [
+      { id: 2, block: finalized - 10n },
+      { id: 1, block: deployment + 1_000n }
+    ],
+    reads
+  );
   const GET = createNotificationsHandler({ read: args => readRecentNotifications({ ...args, workflow }) });
   const pages: { page: FeedPage; reads: BlockRange[] }[] = [];
   let cursor: string | null = null;
@@ -65,7 +73,7 @@ async function walkFeed(): Promise<{ page: FeedPage; reads: BlockRange[] }[]> {
     const query: string = cursor ? `?limit=20&cursor=${encodeURIComponent(cursor)}` : "?limit=20";
     const response = await GET(new Request(`https://labx.example/api/notifications${query}`));
     expect(response.status).toBe(200);
-    const page = await response.json() as FeedPage;
+    const page = (await response.json()) as FeedPage;
     pages.push({ page, reads: reads.splice(0) });
     cursor = page.nextCursor;
   } while (cursor !== null && pages.length < 5);

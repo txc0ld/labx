@@ -21,8 +21,12 @@ vi.mock("@reown/appkit", () => ({
   CoreHelperUtil: { generateSdkVersion: () => "html-ethers-1.8.19" },
   AppKit: class {
     connectionControllerClient = {};
-    constructor(options: { adapters: EthersAdapter[] }) { sdk.adapter = options.adapters[0]; }
-    ready() { return Promise.resolve(); }
+    constructor(options: { adapters: EthersAdapter[] }) {
+      sdk.adapter = options.adapters[0];
+    }
+    ready() {
+      return Promise.resolve();
+    }
   }
 }));
 vi.mock("@reown/appkit/constants", () => ({ PACKAGE_VERSION: "1.8.19" }));
@@ -78,7 +82,9 @@ describe("cancelled WalletConnect SDK cleanup", () => {
           return value;
         }),
         getAll: vi.fn(() => [...sessions.values()]),
-        get length() { return sessions.size; }
+        get length() {
+          return sessions.size;
+        }
       },
       disconnect: vi.fn(async ({ topic }: { topic: string }) => {
         if (!sessions.delete(topic)) throw new Error(`Session ${topic} was already deleted`);
@@ -93,7 +99,9 @@ describe("cancelled WalletConnect SDK cleanup", () => {
     universal.session = session as never;
 
     const unhandled: unknown[] = [];
-    const onUnhandled = (error: unknown) => { unhandled.push(error); };
+    const onUnhandled = (error: unknown) => {
+      unhandled.push(error);
+    };
     process.on("unhandledRejection", onUnhandled);
     try {
       const { createAppKitProvider } = await import("../lib/chain/appkit-provider");
@@ -143,7 +151,9 @@ describe("cancelled WalletConnect SDK cleanup", () => {
       session: {
         get: vi.fn((topic: string) => sessions.get(topic)),
         getAll: vi.fn(() => [...sessions.values()]),
-        get length() { return sessions.size; }
+        get length() {
+          return sessions.size;
+        }
       },
       disconnect: vi.fn(async () => {})
     });
@@ -174,7 +184,9 @@ describe("cancelled WalletConnect SDK cleanup", () => {
     expect(universal.session).toBeUndefined();
 
     let settled = false;
-    const cleanup = adapter.disconnectWalletConnectSession().then(() => { settled = true; });
+    const cleanup = adapter.disconnectWalletConnectSession().then(() => {
+      settled = true;
+    });
     await Promise.resolve();
     expect(settled).toBe(false);
 
@@ -203,7 +215,9 @@ describe("cancelled WalletConnect SDK cleanup", () => {
       session: {
         get: vi.fn((topic: string) => sessions.get(topic)),
         getAll: vi.fn(() => [...sessions.values()]),
-        get length() { return sessions.size; }
+        get length() {
+          return sessions.size;
+        }
       },
       disconnect: vi.fn(async ({ topic }: { topic: string }) => {
         if (!sessions.delete(topic)) throw new Error(`Missing session ${topic}`);
@@ -257,9 +271,13 @@ describe("cancelled WalletConnect SDK cleanup", () => {
       session: {
         get: vi.fn((topic: string) => sessions.get(topic)),
         getAll: vi.fn(() => [...sessions.values()]),
-        get length() { return sessions.size; }
+        get length() {
+          return sessions.size;
+        }
       },
-      disconnect: vi.fn(async ({ topic }: { topic: string }) => { sessions.delete(topic); })
+      disconnect: vi.fn(async ({ topic }: { topic: string }) => {
+        sessions.delete(topic);
+      })
     });
     const universal = new UniversalProvider({
       projectId: "a".repeat(32),
@@ -276,7 +294,9 @@ describe("cancelled WalletConnect SDK cleanup", () => {
       createProviders(): void;
       onConnect(): void;
     };
-    internals.cleanupStorage = vi.fn(async () => { throw new Error("controlled storage cleanup failure"); });
+    internals.cleanupStorage = vi.fn(async () => {
+      throw new Error("controlled storage cleanup failure");
+    });
     internals.createProviders();
     internals.onConnect();
 
@@ -417,6 +437,9 @@ function lifecycleProvider(account: string, calls: string[]): WalletProvider {
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
   let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
   return { promise, resolve, reject };
 }

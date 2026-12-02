@@ -74,7 +74,9 @@ run("independent pending journal boundaries on isolated Anvil", () => {
       first.submit({ prepared: one, wallet: seller }),
       second.submit({ prepared: two, wallet: seller })
     ]);
-    const fulfilled = attempts.filter((result): result is PromiseFulfilledResult<Awaited<ReturnType<RaffleService["submit"]>>> => result.status === "fulfilled");
+    const fulfilled = attempts.filter(
+      (result): result is PromiseFulfilledResult<Awaited<ReturnType<RaffleService["submit"]>>> => result.status === "fulfilled"
+    );
     const rejected = attempts.filter((result): result is PromiseRejectedResult => result.status === "rejected");
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(1);
@@ -97,16 +99,17 @@ run("independent pending journal boundaries on isolated Anvil", () => {
       disconnect: () => seller.disconnect(),
       assertCurrent: expected => seller.assertCurrent(expected),
       signMessage: input => seller.signMessage(input),
-      requestTransaction: (expected, transaction, beforeRequest, onProviderRequest) => seller.requestTransaction(
-        expected,
-        transaction,
-        beforeRequest,
-        () => { providerRequests += 1; onProviderRequest?.(); }
-      )
+      requestTransaction: (expected, transaction, beforeRequest, onProviderRequest) =>
+        seller.requestTransaction(expected, transaction, beforeRequest, () => {
+          providerRequests += 1;
+          onProviderRequest?.();
+        })
     };
     const unavailable: PendingJournal = {
       read: () => null,
-      write: () => { throw new Error("storage full"); },
+      write: () => {
+        throw new Error("storage full");
+      },
       remove: () => {},
       readCleared: () => null,
       writeCleared: () => {},
@@ -152,15 +155,18 @@ run("independent pending journal boundaries on isolated Anvil", () => {
       expect(await service.pending({ wallet: controlled })).toMatchObject({ hash: null });
       if (!originalHash) throw new Error("Fixture did not broadcast the ambiguous transaction.");
       const original = await chain.client.getTransaction({ hash: originalHash });
-      const replacement = await chain.rpc("eth_sendTransaction", [{
-        from: chain.seller,
-        to: chain.seller,
-        value: "0x0",
-        nonce: `0x${original.nonce.toString(16)}`,
-        gasPrice: "0x174876e800",
-        gas: "0x5208"
-      }]);
-      if (typeof replacement !== "string" || !/^0x[0-9a-f]{64}$/i.test(replacement)) throw new Error("Fixture replacement was not submitted.");
+      const replacement = await chain.rpc("eth_sendTransaction", [
+        {
+          from: chain.seller,
+          to: chain.seller,
+          value: "0x0",
+          nonce: `0x${original.nonce.toString(16)}`,
+          gasPrice: "0x174876e800",
+          gas: "0x5208"
+        }
+      ]);
+      if (typeof replacement !== "string" || !/^0x[0-9a-f]{64}$/i.test(replacement))
+        throw new Error("Fixture replacement was not submitted.");
       await chain.mine();
       await chain.mine();
       const resumed = await service.resume({ hash: replacement as `0x${string}`, wallet: controlled });

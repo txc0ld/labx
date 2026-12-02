@@ -16,8 +16,13 @@ run("independent three-action service boundaries", () => {
     await chain.write(chain.nft, "mint", [chain.seller, 9_001n]);
     await chain.write(chain.nft, "mint", [chain.seller, 9_002n]);
   }, 60_000);
-  beforeEach(async () => { checkpoint = await chain.rpc("evm_snapshot"); });
-  afterEach(async () => { vi.restoreAllMocks(); await chain.rpc("evm_revert", [checkpoint]); });
+  beforeEach(async () => {
+    checkpoint = await chain.rpc("evm_snapshot");
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await chain.rpc("evm_revert", [checkpoint]);
+  });
   afterAll(() => chain?.close());
 
   async function draft(tokenId = 9_001n, suffix = "original"): Promise<DraftInput> {
@@ -47,42 +52,54 @@ run("independent three-action service boundaries", () => {
   it("rejects a coherent different receipt returned for the verified creation hash", async () => {
     const captured = await draft();
     const original = await sendCreate(captured);
-    const alternateHash = await chain.write(chain.raffle, "createRaffle", [
-      captured.nft,
-      captured.tokenId,
-      captured.salesEnd,
-      captured.reserveNonce,
-      captured.reserveCommit,
-      captured.title,
-      captured.packs
-    ], chain.seller);
+    const alternateHash = await chain.write(
+      chain.raffle,
+      "createRaffle",
+      [captured.nft, captured.tokenId, captured.salesEnd, captured.reserveNonce, captured.reserveCommit, captured.title, captured.packs],
+      chain.seller
+    );
     await chain.mine();
     const alternateReceipt = await chain.client.getTransactionReceipt({ hash: alternateHash.transactionHash });
     const getReceipt = chain.client.getTransactionReceipt.bind(chain.client);
     vi.spyOn(chain.client, "getTransactionReceipt").mockImplementation(async input =>
-      input.hash.toLowerCase() === original.receipt.hash.toLowerCase() ? alternateReceipt : getReceipt(input));
+      input.hash.toLowerCase() === original.receipt.hash.toLowerCase() ? alternateReceipt : getReceipt(input)
+    );
 
-    await expect(chain.service.resolveCreatedDraft({ receipt: original.receipt, draft: captured }))
-      .rejects.toThrow(/receipt differs|transaction changed/i);
+    await expect(chain.service.resolveCreatedDraft({ receipt: original.receipt, draft: captured })).rejects.toThrow(
+      /receipt differs|transaction changed/i
+    );
   });
 
-  it.each(["approvePrize", "escrow"] as const)("blocks %s when the canonical draft changes after preparation and before dispatch", async kind => {
-    const captured = await draft();
-    await chain.write(chain.raffle, "createRaffle", [captured.nft, captured.tokenId, captured.salesEnd, captured.reserveNonce, captured.reserveCommit, captured.title, captured.packs], chain.seller);
-    if (kind === "escrow") {
-      await chain.write(chain.nft, "approve", [chain.raffle.address, 9_001n], chain.seller);
-      await chain.write(chain.nft, "approve", [chain.raffle.address, 9_002n], chain.seller);
+  it.each(["approvePrize", "escrow"] as const)(
+    "blocks %s when the canonical draft changes after preparation and before dispatch",
+    async kind => {
+      const captured = await draft();
+      await chain.write(
+        chain.raffle,
+        "createRaffle",
+        [captured.nft, captured.tokenId, captured.salesEnd, captured.reserveNonce, captured.reserveCommit, captured.title, captured.packs],
+        chain.seller
+      );
+      if (kind === "escrow") {
+        await chain.write(chain.nft, "approve", [chain.raffle.address, 9_001n], chain.seller);
+        await chain.write(chain.nft, "approve", [chain.raffle.address, 9_002n], chain.seller);
+      }
+      const wallet = chain.wallet(chain.seller).session;
+      await wallet.connect();
+      const prepared = await chain.service.prepare({ action: { kind, id: 1n }, wallet, expectedDraft: captured });
+      const changed = await draft(9_002n, `${kind}-changed`);
+      await chain.write(
+        chain.raffle,
+        "updateDraft",
+        [1n, changed.nft, changed.tokenId, changed.salesEnd, changed.reserveNonce, changed.reserveCommit, changed.title, changed.packs],
+        chain.seller
+      );
+      const request = vi.spyOn(wallet, "requestTransaction");
+
+      await expect(chain.service.submit({ prepared, wallet })).rejects.toBeInstanceOf(SubmissionNotDispatchedError);
+      expect(request).not.toHaveBeenCalled();
     }
-    const wallet = chain.wallet(chain.seller).session;
-    await wallet.connect();
-    const prepared = await chain.service.prepare({ action: { kind, id: 1n }, wallet, expectedDraft: captured });
-    const changed = await draft(9_002n, `${kind}-changed`);
-    await chain.write(chain.raffle, "updateDraft", [1n, changed.nft, changed.tokenId, changed.salesEnd, changed.reserveNonce, changed.reserveCommit, changed.title, changed.packs], chain.seller);
-    const request = vi.spyOn(wallet, "requestTransaction");
-
-    await expect(chain.service.submit({ prepared, wallet })).rejects.toBeInstanceOf(SubmissionNotDispatchedError);
-    expect(request).not.toHaveBeenCalled();
-  });
+  );
 
   it("proves an actual pre-provider service failure is retryable and invokes the wallet only on retry", async () => {
     const captured = await draft();

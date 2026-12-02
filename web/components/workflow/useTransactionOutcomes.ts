@@ -13,9 +13,9 @@ export function useTransactionOutcomes(service: RaffleService, wallet: WalletSes
   const snapshot = useWalletSnapshot(wallet);
   const owner = transactionOutcomes(service);
   const account = snapshot.kind === "connected" && snapshot.chainId === service.manifest.chainId ? snapshot.account : null;
-  const getSnapshot = useCallback(() => account ? owner.getSnapshot(account) : EMPTY, [owner, account]);
+  const getSnapshot = useCallback(() => (account ? owner.getSnapshot(account) : EMPTY), [owner, account]);
   const outcomes = useSyncExternalStore(owner.subscribe, getSnapshot, getSnapshot);
-  useEffect(() => account ? owner.observe(account, wallet) : undefined, [owner, account, wallet]);
+  useEffect(() => (account ? owner.observe(account, wallet) : undefined), [owner, account, wallet]);
   return { owner, outcomes };
 }
 
@@ -29,12 +29,15 @@ export type PageVisibility = { visible(): boolean; onVisible(listener: () => voi
 type CheckService = Pick<RaffleService, "pending" | "inspectOutcome">;
 type CheckOwner = Pick<TransactionOutcomes, "getSnapshot" | "resume" | "settlePending" | "settleUnfinished" | "clearedFromNonces">;
 
-const FIRST_RETRY_MS = 2_000, MAX_RETRY_MS = 15_000;
+const FIRST_RETRY_MS = 2_000,
+  MAX_RETRY_MS = 15_000;
 export const SAVED_HASH_ATTENTION_MS = 180_000;
 const documentVisibility: PageVisibility = {
   visible: () => document.visibilityState === "visible",
   onVisible(listener) {
-    const changed = () => { if (document.visibilityState === "visible") listener(); };
+    const changed = () => {
+      if (document.visibilityState === "visible") listener();
+    };
     document.addEventListener("visibilitychange", changed);
     return () => document.removeEventListener("visibilitychange", changed);
   }
@@ -61,7 +64,19 @@ function ownCheckFailed(outcomes: readonly TransactionOutcome[], hash: Hex) {
  * onChecking reports a read that found the send pending inside the three minutes, after failed reads asked for attention.
  * The three minutes count from `started`, when the wallet session first checked the hash.
  */
-export function startSavedHashCheck({ owner, service, wallet, account, hash, onAttention, onSettled, onChecking, visibility = documentVisibility, now = Date.now, started = now() }: {
+export function startSavedHashCheck({
+  owner,
+  service,
+  wallet,
+  account,
+  hash,
+  onAttention,
+  onSettled,
+  onChecking,
+  visibility = documentVisibility,
+  now = Date.now,
+  started = now()
+}: {
   owner: CheckOwner;
   service: CheckService;
   wallet: WalletSessionPort;
@@ -74,16 +89,24 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
   now?: () => number;
   started?: number;
 }) {
-  let delay = FIRST_RETRY_MS, failures = 0, running = false, stopped = false;
+  let delay = FIRST_RETRY_MS,
+    failures = 0,
+    running = false,
+    stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const attention = (failedReads = false) => { if (!stopped) onAttention(failedReads); };
+  const attention = (failedReads = false) => {
+    if (!stopped) onAttention(failedReads);
+  };
   async function tick() {
     timer = undefined;
     if (stopped || running || !visibility.visible()) return;
     running = true;
     try {
       const outcomes = owner.getSnapshot(account);
-      if (ownCheckFailed(outcomes, hash)) { attention(); return; }
+      if (ownCheckFailed(outcomes, hash)) {
+        attention();
+        return;
+      }
       // This tab is already confirming the hash.
       if (outcomes.some(item => item.kind === "checking" && sameHash(item.submitted.hash, hash))) return;
       const pending = await service.pending({ wallet });
@@ -91,7 +114,8 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
       if (!pending || !sameHash(pending.hash, hash)) {
         await owner.settleUnfinished(account, wallet);
         if (stopped) return;
-        if (owner.clearedFromNonces(account, hash)) onSettled(true); else onSettled();
+        if (owner.clearedFromNonces(account, hash)) onSettled(true);
+        else onSettled();
         return;
       }
       const inspection = await service.inspectOutcome({ hash, account, timeoutMs: 0 });
@@ -103,13 +127,23 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
       } else if (inspection.kind === "unknown") {
         const settled = await owner.settlePending({ wallet, expected: pending });
         if (stopped) return;
-        if (settled.kind === "spent" || settled.kind === "dropped") { onSettled(true); return; }
+        if (settled.kind === "spent" || settled.kind === "dropped") {
+          onSettled(true);
+          return;
+        }
         if (++failures >= 2) attention(true);
       } else if (inspection.kind === "confirmed" && sameHash(inspection.hash, hash) && inspection.receipt.to) {
-        const expectedIntent = transactionIntent({ to: inspection.receipt.to, data: inspection.receipt.data, value: inspection.receipt.value });
+        const expectedIntent = transactionIntent({
+          to: inspection.receipt.to,
+          data: inspection.receipt.data,
+          value: inspection.receipt.value
+        });
         const journal = await service.pending({ wallet, expectedIntent }).catch(() => null);
         if (stopped) return;
-        if (!journal || !sameHash(journal.hash, hash)) { attention(); return; }
+        if (!journal || !sameHash(journal.hash, hash)) {
+          attention();
+          return;
+        }
         const result = await owner.resume(hash, wallet);
         if (result.kind !== "terminal" || result.confirmation.kind !== "confirmed") attention();
         else delay = 0;
@@ -141,13 +175,26 @@ export function startSavedHashCheck({ owner, service, wallet, account, hash, onA
 
 // started is when the first check of this entry began, so a later page keeps the same three-minute wait. failedReads is
 // whether the last request for attention came from failed reads.
-type CheckEntry = { status: SavedHashCheck; users: number; listeners: Set<() => void>; stop: (() => void) | null; started: number | null; failedReads: boolean };
+type CheckEntry = {
+  status: SavedHashCheck;
+  users: number;
+  listeners: Set<() => void>;
+  stop: (() => void) | null;
+  started: number | null;
+  failedReads: boolean;
+};
 const savedHashChecks = new WeakMap<TransactionOutcomes, Map<string, CheckEntry>>();
 function checkEntry(owner: TransactionOutcomes, key: string) {
   let entries = savedHashChecks.get(owner);
-  if (!entries) { entries = new Map(); savedHashChecks.set(owner, entries); }
+  if (!entries) {
+    entries = new Map();
+    savedHashChecks.set(owner, entries);
+  }
   let entry = entries.get(key);
-  if (!entry) { entry = { status: "checking", users: 0, listeners: new Set(), stop: null, started: null, failedReads: false }; entries.set(key, entry); }
+  if (!entry) {
+    entry = { status: "checking", users: 0, listeners: new Set(), stop: null, started: null, failedReads: false };
+    entries.set(key, entry);
+  }
   return entry;
 }
 
@@ -158,23 +205,41 @@ export function useSavedHashCheck(service: RaffleService, wallet: WalletSessionP
   const account = snapshot.kind === "connected" && snapshot.chainId === service.manifest.chainId ? snapshot.account : null;
   const key = account && hash ? `${account.toLowerCase()}:${snapshot.revision}:${hash.toLowerCase()}` : null;
   const entry = key ? checkEntry(owner, key) : null;
-  const subscribe = useCallback((listener: () => void) => {
-    entry?.listeners.add(listener);
-    return () => { entry?.listeners.delete(listener); };
-  }, [entry]);
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      entry?.listeners.add(listener);
+      return () => {
+        entry?.listeners.delete(listener);
+      };
+    },
+    [entry]
+  );
   const getStatus = useCallback(() => entry?.status ?? null, [entry]);
   const status = useSyncExternalStore(subscribe, getStatus, getStatus);
   useEffect(() => {
     if (!entry || !account || !hash) return;
     const publish = (status: SavedHashCheck) => {
       // A replaced hash stays replaced: later reads only find its record gone. Only a request for attention goes back to checking.
-      if (entry.status === status || entry.status === "replaced" || status === "checking" && entry.status !== "attention") return;
+      if (entry.status === status || entry.status === "replaced" || (status === "checking" && entry.status !== "attention")) return;
       entry.status = status;
       for (const listener of entry.listeners) listener();
     };
     if (entry.users++ === 0) {
       entry.started ??= Date.now();
-      entry.stop = startSavedHashCheck({ owner, service, wallet, account, hash, onAttention: failedReads => { entry.failedReads = failedReads === true; publish("attention"); }, onSettled: replaced => publish(replaced ? "replaced" : "settled"), onChecking: () => publish("checking"), started: entry.started });
+      entry.stop = startSavedHashCheck({
+        owner,
+        service,
+        wallet,
+        account,
+        hash,
+        onAttention: failedReads => {
+          entry.failedReads = failedReads === true;
+          publish("attention");
+        },
+        onSettled: replaced => publish(replaced ? "replaced" : "settled"),
+        onChecking: () => publish("checking"),
+        started: entry.started
+      });
     }
     return () => {
       if (--entry.users > 0) return;
@@ -182,7 +247,8 @@ export function useSavedHashCheck(service: RaffleService, wallet: WalletSessionP
       entry.stop = null;
       // The next page starts a new check with no failed reads, so attention they asked for ends here. A send pending for
       // three minutes, a reverted receipt or a receipt of another action still needs a person.
-      if (entry.status === "attention" && entry.failedReads && Date.now() - (entry.started ?? 0) < SAVED_HASH_ATTENTION_MS) entry.status = "checking";
+      if (entry.status === "attention" && entry.failedReads && Date.now() - (entry.started ?? 0) < SAVED_HASH_ATTENTION_MS)
+        entry.status = "checking";
     };
   }, [entry, owner, service, wallet, account, hash]);
   if (!status || !account || !hash) return null;
@@ -202,7 +268,14 @@ export const PENDING_SEND_POLL_MS = 4_000;
  * clears that exact record through service.settlePending; it never prepares, signs, sends, connects or switches networks.
  * continueUnsent is the person's Continue: it also clears the record when nothing is at its nonce.
  */
-export function startPendingSendCheck({ service, wallet, expected, onStatus, visibility = documentVisibility, intervalMs = PENDING_SEND_POLL_MS }: {
+export function startPendingSendCheck({
+  service,
+  wallet,
+  expected,
+  onStatus,
+  visibility = documentVisibility,
+  intervalMs = PENDING_SEND_POLL_MS
+}: {
   service: Pick<RaffleService, "settlePending">;
   wallet: WalletSessionPort;
   expected: OutcomeJournal;
@@ -210,12 +283,23 @@ export function startPendingSendCheck({ service, wallet, expected, onStatus, vis
   visibility?: PageVisibility;
   intervalMs?: number;
 }) {
-  let running: Promise<void> | null = null, stopped = false, failures = 0, last: PendingSendStatus | null = null;
+  let running: Promise<void> | null = null,
+    stopped = false,
+    failures = 0,
+    last: PendingSendStatus | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const report = (status: PendingSendStatus) => { if (status !== last) { last = status; onStatus(status); } };
+  const report = (status: PendingSendStatus) => {
+    if (status !== last) {
+      last = status;
+      onStatus(status);
+    }
+  };
   function apply(result: PendingSettlement) {
     failures = 0;
-    if (result.kind === "waiting" || result.kind === "unsent") { report(result.kind); return; }
+    if (result.kind === "waiting" || result.kind === "unsent") {
+      report(result.kind);
+      return;
+    }
     stopped = true;
     if (timer) clearTimeout(timer);
     report(result.kind === "spent" ? "spent" : "settled");
@@ -230,7 +314,9 @@ export function startPendingSendCheck({ service, wallet, expected, onStatus, vis
       }
     })();
     running = work;
-    void work.finally(() => { if (running === work) running = null; });
+    void work.finally(() => {
+      if (running === work) running = null;
+    });
     return work;
   }
   async function tick(always = false) {
@@ -240,7 +326,9 @@ export function startPendingSendCheck({ service, wallet, expected, onStatus, vis
     await read(false);
     if (!stopped && !timer && visibility.visible()) timer = setTimeout(() => void tick(), intervalMs);
   }
-  const stopListening = visibility.onVisible(() => { if (!stopped && !running && !timer) void tick(); });
+  const stopListening = visibility.onVisible(() => {
+    if (!stopped && !running && !timer) void tick();
+  });
   void tick(true);
   return {
     stop() {
@@ -259,33 +347,57 @@ export function startPendingSendCheck({ service, wallet, expected, onStatus, vis
 }
 
 // panels counts the visible TransactionFlow panels that show this record, so a page-level ResumeTransaction can hide its copy.
-type SendEntry = { status: PendingSendStatus; users: number; panels: number; listeners: Set<() => void>; check: ReturnType<typeof startPendingSendCheck> | null };
+type SendEntry = {
+  status: PendingSendStatus;
+  users: number;
+  panels: number;
+  listeners: Set<() => void>;
+  check: ReturnType<typeof startPendingSendCheck> | null;
+};
 const pendingSendChecks = new WeakMap<TransactionOutcomes, Map<string, SendEntry>>();
 function sendEntry(owner: TransactionOutcomes, key: string) {
   let entries = pendingSendChecks.get(owner);
-  if (!entries) { entries = new Map(); pendingSendChecks.set(owner, entries); }
+  if (!entries) {
+    entries = new Map();
+    pendingSendChecks.set(owner, entries);
+  }
   let entry = entries.get(key);
-  if (!entry) { entry = { status: "checking", users: 0, panels: 0, listeners: new Set(), check: null }; entries.set(key, entry); }
+  if (!entry) {
+    entry = { status: "checking", users: 0, panels: 0, listeners: new Set(), check: null };
+    entries.set(key, entry);
+  }
   return entry;
 }
-function notifySend(entry: SendEntry) { for (const listener of entry.listeners) listener(); }
+function notifySend(entry: SendEntry) {
+  for (const listener of entry.listeners) listener();
+}
 
 /**
  * Shares one chain check per wallet session and pending record without a hash across every component that shows it.
  * showPanel(element) marks a rendered panel as shown while the element is visible on the page, and returns its cleanup;
  * panelShown is whether any such panel is shown, so the page shows one panel for the record.
  */
-export function usePendingSend(service: RaffleService, wallet: WalletSessionPort, pending: Pick<OutcomeJournal, "id" | "hash" | "nonce"> | null) {
+export function usePendingSend(
+  service: RaffleService,
+  wallet: WalletSessionPort,
+  pending: Pick<OutcomeJournal, "id" | "hash" | "nonce"> | null
+) {
   const snapshot = useWalletSnapshot(wallet);
   const owner = transactionOutcomes(service);
   const account = snapshot.kind === "connected" && snapshot.chainId === service.manifest.chainId ? snapshot.account : null;
-  const id = pending && pending.hash === null ? pending.id : null, nonce = pending?.nonce ?? null;
+  const id = pending && pending.hash === null ? pending.id : null,
+    nonce = pending?.nonce ?? null;
   const key = account && id !== null ? `${account.toLowerCase()}:${snapshot.revision}:${id}:${nonce}` : null;
   const entry = key ? sendEntry(owner, key) : null;
-  const subscribe = useCallback((listener: () => void) => {
-    entry?.listeners.add(listener);
-    return () => { entry?.listeners.delete(listener); };
-  }, [entry]);
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      entry?.listeners.add(listener);
+      return () => {
+        entry?.listeners.delete(listener);
+      };
+    },
+    [entry]
+  );
   const getStatus = useCallback(() => entry?.status ?? null, [entry]);
   const status = useSyncExternalStore(subscribe, getStatus, getStatus);
   const getPanelShown = useCallback(() => (entry?.panels ?? 0) > 0, [entry]);
@@ -297,7 +409,8 @@ export function usePendingSend(service: RaffleService, wallet: WalletSessionPort
       entry.status = next;
       notifySend(entry);
     };
-    if (entry.users++ === 0) entry.check = startPendingSendCheck({ service, wallet, expected: { id, hash: null, nonce }, onStatus: publish });
+    if (entry.users++ === 0)
+      entry.check = startPendingSendCheck({ service, wallet, expected: { id, hash: null, nonce }, onStatus: publish });
     return () => {
       if (--entry.users > 0) return;
       entry.check?.stop();
@@ -305,25 +418,31 @@ export function usePendingSend(service: RaffleService, wallet: WalletSessionPort
     };
   }, [entry, service, wallet, account, id, nonce]);
   const continueUnsent = useCallback(() => entry?.check?.continueUnsent() ?? Promise.resolve(), [entry]);
-  const showPanel = useCallback((element: Element | null) => {
-    if (!entry || !element) return undefined;
-    // A panel inside a closed disclosure does not count as shown. Current browsers keep its layout box and hide it with
-    // content-visibility, which checkVisibility sees; older ones drop the box. Opening or closing a disclosure checks again;
-    // its toggle event does not bubble, so the document hears it while capturing.
-    let shown = false;
-    const check = () => {
-      const visible = typeof element.checkVisibility === "function" ? element.checkVisibility() : element.getClientRects().length > 0;
-      if (visible === shown) return;
-      shown = visible;
-      entry.panels += shown ? 1 : -1;
-      notifySend(entry);
-    };
-    check();
-    element.ownerDocument.addEventListener("toggle", check, true);
-    return () => {
-      element.ownerDocument.removeEventListener("toggle", check, true);
-      if (shown) { entry.panels -= 1; notifySend(entry); }
-    };
-  }, [entry]);
+  const showPanel = useCallback(
+    (element: Element | null) => {
+      if (!entry || !element) return undefined;
+      // A panel inside a closed disclosure does not count as shown. Current browsers keep its layout box and hide it with
+      // content-visibility, which checkVisibility sees; older ones drop the box. Opening or closing a disclosure checks again;
+      // its toggle event does not bubble, so the document hears it while capturing.
+      let shown = false;
+      const check = () => {
+        const visible = typeof element.checkVisibility === "function" ? element.checkVisibility() : element.getClientRects().length > 0;
+        if (visible === shown) return;
+        shown = visible;
+        entry.panels += shown ? 1 : -1;
+        notifySend(entry);
+      };
+      check();
+      element.ownerDocument.addEventListener("toggle", check, true);
+      return () => {
+        element.ownerDocument.removeEventListener("toggle", check, true);
+        if (shown) {
+          entry.panels -= 1;
+          notifySend(entry);
+        }
+      };
+    },
+    [entry]
+  );
   return { status, continueUnsent, panelShown, showPanel };
 }

@@ -27,7 +27,9 @@ run("independent rendered wallet journeys on isolated Anvil", () => {
     pageErrors = [];
     consoleErrors = [];
     fixture.page.on("pageerror", (error: Error) => pageErrors.push(error.message));
-    fixture.page.on("console", (message: { type(): string; text(): string }) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+    fixture.page.on("console", (message: { type(): string; text(): string }) => {
+      if (message.type() === "error") consoleErrors.push(message.text());
+    });
   }, 60_000);
 
   afterAll(async () => {
@@ -39,21 +41,40 @@ run("independent rendered wallet journeys on isolated Anvil", () => {
     const connect = fixture.page.getByRole("button", { name: "Connect wallet", exact: true });
     // The wallet's own account list says the page is connected. The connected-identity line shows only while seller
     // controls load, which can now finish before the first poll.
-    await expect.poll(async () => {
-      if (await connect.isVisible().catch(() => false)) { await connect.click(); return "clicked"; }
-      const accounts = await fixture.page.evaluate(async () => (window as unknown as Window & { ethereum: { request(input: { method: string }): Promise<unknown> } }).ethereum.request({ method: "eth_accounts" }));
-      return (accounts as string[]).map(item => item.toLowerCase()).join(" ");
-    }, {
-      timeout: 10_000
-    }).toBe(account.toLowerCase());
+    await expect
+      .poll(
+        async () => {
+          if (await connect.isVisible().catch(() => false)) {
+            await connect.click();
+            return "clicked";
+          }
+          const accounts = await fixture.page.evaluate(async () =>
+            (window as unknown as Window & { ethereum: { request(input: { method: string }): Promise<unknown> } }).ethereum.request({
+              method: "eth_accounts"
+            })
+          );
+          return (accounts as string[]).map(item => item.toLowerCase()).join(" ");
+        },
+        {
+          timeout: 10_000
+        }
+      )
+      .toBe(account.toLowerCase());
   }
 
   async function switchAccount(account: typeof chain.seller) {
     await fixture.switchAccount(account);
-    await expect.poll(async () => fixture.page.evaluate(async () => {
-      const provider = (window as unknown as Window & { ethereum: { request(input: { method: string }): Promise<unknown> } }).ethereum;
-      return provider.request({ method: "eth_accounts" });
-    }), { timeout: 5_000 }).toEqual([account]);
+    await expect
+      .poll(
+        async () =>
+          fixture.page.evaluate(async () => {
+            const provider = (window as unknown as Window & { ethereum: { request(input: { method: string }): Promise<unknown> } })
+              .ethereum;
+            return provider.request({ method: "eth_accounts" });
+          }),
+        { timeout: 5_000 }
+      )
+      .toEqual([account]);
     await fixture.page.waitForTimeout(250);
   }
 
@@ -61,37 +82,64 @@ run("independent rendered wallet journeys on isolated Anvil", () => {
     const response = await fixture.page.goto(`${fixture.baseUrl}${path}`, { waitUntil: "domcontentloaded" });
     expect(response?.status()).toBe(200);
     await fixture.page.locator("#content").waitFor({ state: "visible" });
-    const ready = path === "/seller"
-      ? fixture.page.locator("summary").filter({ hasText: /Create a raffle|Prepare a draft/ })
-      : path.startsWith("/review/")
-        ? fixture.page.getByRole("heading", { name: "Approve this raffle", exact: true })
-        : path.startsWith("/seller/")
-          ? fixture.page.locator("details.workflow-details > summary").first()
-          : fixture.page.getByRole("button", { name: /^(Buy for [\d.,]+ USDC|Claim your NFT|Claim [\d.,]+ USDC refund)$/ }).or(fixture.page.locator("summary").filter({ hasText: "Other actions" })).first();
+    const ready =
+      path === "/seller"
+        ? fixture.page.locator("summary").filter({ hasText: /Create a raffle|Prepare a draft/ })
+        : path.startsWith("/review/")
+          ? fixture.page.getByRole("heading", { name: "Approve this raffle", exact: true })
+          : path.startsWith("/seller/")
+            ? fixture.page.locator("details.workflow-details > summary").first()
+            : fixture.page
+                .getByRole("button", { name: /^(Buy for [\d.,]+ USDC|Claim your NFT|Claim [\d.,]+ USDC refund)$/ })
+                .or(fixture.page.locator("summary").filter({ hasText: "Other actions" }))
+                .first();
     await connectWallet(fixture.page, ready);
-    await expect.poll(async () => fixture.page.evaluate(async () => {
-      const provider = (window as unknown as Window & { ethereum: { request(input: { method: string }): Promise<unknown> } }).ethereum;
-      return provider.request({ method: "eth_accounts" });
-    }), { timeout: 5_000 }).toEqual([account]);
+    await expect
+      .poll(
+        async () =>
+          fixture.page.evaluate(async () => {
+            const provider = (window as unknown as Window & { ethereum: { request(input: { method: string }): Promise<unknown> } })
+              .ethereum;
+            return provider.request({ method: "eth_accounts" });
+          }),
+        { timeout: 5_000 }
+      )
+      .toEqual([account]);
   }
 
   async function revealTrigger(label: string) {
     const trigger = fixture.page.getByRole("button", { name: label, exact: true }).first();
     const secondary = fixture.page.locator("summary").filter({ hasText: /^(Advanced \(|Other actions)/ });
-    await expect.poll(async () => await trigger.isVisible().catch(() => false) || await secondary.isVisible().catch(() => false), { timeout: 10_000 }).toBe(true);
-    if (!await trigger.isVisible().catch(() => false) && await secondary.isVisible().catch(() => false)) await secondary.click();
+    await expect
+      .poll(async () => (await trigger.isVisible().catch(() => false)) || (await secondary.isVisible().catch(() => false)), {
+        timeout: 10_000
+      })
+      .toBe(true);
+    if (!(await trigger.isVisible().catch(() => false)) && (await secondary.isVisible().catch(() => false))) await secondary.click();
     return trigger;
   }
 
   async function settled(blockBeforeSubmit: bigint) {
     await expect.poll(async () => chain.client.getBlockNumber({ cacheTime: 0 }), { timeout: 15_000 }).toBeGreaterThan(blockBeforeSubmit);
     await fixture.page.waitForTimeout(250);
-    await expect.poll(async () => {
-      const reviews = await fixture.page.locator("section.transaction-review").count();
-      const states = await fixture.page.locator(".transaction-state").allInnerTexts();
-      return reviews === 0 && !states.some((text: string) => /Transaction submitted|Waiting for wallet|Checking confirmation|Confirming|Finishing your last step/i.test(text));
-    }, { timeout: 15_000 }).toBe(true);
-    const alerts = (await fixture.page.locator(".notice.error[role=alert], .transaction-state[role=alert]").allInnerTexts()).map((text: string) => text.trim()).filter(Boolean);
+    await expect
+      .poll(
+        async () => {
+          const reviews = await fixture.page.locator("section.transaction-review").count();
+          const states = await fixture.page.locator(".transaction-state").allInnerTexts();
+          return (
+            reviews === 0 &&
+            !states.some((text: string) =>
+              /Transaction submitted|Waiting for wallet|Checking confirmation|Confirming|Finishing your last step/i.test(text)
+            )
+          );
+        },
+        { timeout: 15_000 }
+      )
+      .toBe(true);
+    const alerts = (await fixture.page.locator(".notice.error[role=alert], .transaction-state[role=alert]").allInnerTexts())
+      .map((text: string) => text.trim())
+      .filter(Boolean);
     expect(alerts).toEqual([]);
   }
 
@@ -157,7 +205,9 @@ run("independent rendered wallet journeys on isolated Anvil", () => {
   }
 
   async function escrowAndOpen(id: bigint) {
-    await fixture.page.getByRole("heading", { name: "Waiting for LABx review", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+    await fixture.page
+      .getByRole("heading", { name: "Waiting for LABx review", exact: true })
+      .waitFor({ state: "visible", timeout: 15_000 });
     const cancel = fixture.page.getByRole("button", { name: "Cancel draft", exact: true });
     expect(await cancel.isVisible()).toBe(false);
     const advanced = fixture.page.locator("summary").filter({ hasText: "Cancel draft" });
@@ -194,15 +244,28 @@ run("independent rendered wallet journeys on isolated Anvil", () => {
     expect(requests.map(request => request.method)).toEqual(["eth_sendTransaction", "eth_sendTransaction"]);
     expect(requests.map(request => request.to)).toEqual([chain.usdc.address.toLowerCase(), chain.raffle.address.toLowerCase()]);
     const total = parseUnits(expectedTotal.replace(" USDC", ""), 6);
-    expect(decodeFunctionData({ abi: erc20Abi, data: requests[0].data as `0x${string}` })).toEqual({ functionName: "approve", args: [chain.raffle.address, total] });
+    expect(decodeFunctionData({ abi: erc20Abi, data: requests[0].data as `0x${string}` })).toEqual({
+      functionName: "approve",
+      args: [chain.raffle.address, total]
+    });
     expect(decodeFunctionData({ abi: raffleAbi, data: requests[1].data as `0x${string}` }).functionName).toBe("buyPack");
     const account = await chain.service.readAccount({ id, account: chain.buyer });
     expect(account.principal + account.fee).toBe(total);
   }
 
   it("renders seller creation through buyer prize, seller proceeds and pinned fee claims", async () => {
-    const sellerBefore = await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.seller] });
-    const treasuryBefore = await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.treasury] });
+    const sellerBefore = await chain.client.readContract({
+      address: chain.usdc.address,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [chain.seller]
+    });
+    const treasuryBefore = await chain.client.readContract({
+      address: chain.usdc.address,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [chain.treasury]
+    });
     const id = await createDraft({ tokenId: 301n, title: "Rendered winner path", price: "25", supply: "2", deadline: firstDeadline });
     expect(id).toBe(1n);
     await escrowAndOpen(id);
@@ -218,15 +281,18 @@ run("independent rendered wallet journeys on isolated Anvil", () => {
     await fixture.page.evaluate(() => {
       const scope = window as unknown as Window & { __pausedNoticeSeen: boolean };
       scope.__pausedNoticeSeen = false;
-      new MutationObserver(() => { if (document.querySelector("#content")?.textContent?.includes("Actions are paused")) scope.__pausedNoticeSeen = true; })
-        .observe(document.body, { childList: true, subtree: true, characterData: true });
+      new MutationObserver(() => {
+        if (document.querySelector("#content")?.textContent?.includes("Actions are paused")) scope.__pausedNoticeSeen = true;
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
     });
     const drawing = await chain.service.readRaffle({ id });
     await chain.write(chain.vrf, "fulfill", [chain.raffle.address, drawing.raffle.vrfRequestId, 0n]);
     // The waiting page re-reads the raffle by itself while visible, without a Refresh click or the paused-controls notice.
     const confirmDraw = fixture.page.getByRole("button", { name: "Confirm the draw", exact: true });
     await confirmDraw.waitFor({ state: "visible", timeout: 30_000 });
-    expect(await fixture.page.evaluate(() => (window as unknown as Window & { __pausedNoticeSeen: boolean }).__pausedNoticeSeen)).toBe(false);
+    expect(await fixture.page.evaluate(() => (window as unknown as Window & { __pausedNoticeSeen: boolean }).__pausedNoticeSeen)).toBe(
+      false
+    );
     // One click: the draw-setup signature, then the confirmation straight to the wallet.
     const drawWallet = await watchWallet(fixture.page);
     const beforeReveal = await chain.client.getBlockNumber({ cacheTime: 0 });
@@ -252,9 +318,15 @@ run("independent rendered wallet journeys on isolated Anvil", () => {
     await goto(`/piece/${id.toString()}`, chain.stranger);
     await transact("Send LABx fees");
 
-    expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [301n] })).toBe(chain.buyer);
-    expect(await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.seller] })).toBe(sellerBefore + 24_500_000n);
-    expect(await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.treasury] })).toBe(treasuryBefore + 3_000_000n);
+    expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [301n] })).toBe(
+      chain.buyer
+    );
+    expect(
+      await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.seller] })
+    ).toBe(sellerBefore + 24_500_000n);
+    expect(
+      await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.treasury] })
+    ).toBe(treasuryBefore + 3_000_000n);
   }, 150_000);
 
   it("renders timed cancellation through exact buyer refund and seller NFT reclaim", async () => {
@@ -263,7 +335,12 @@ run("independent rendered wallet journeys on isolated Anvil", () => {
     const id = await createDraft({ tokenId: 302n, title: "Rendered refund path", price: "40", supply: "2", deadline: secondDeadline });
     expect(id).toBe(2n);
     await escrowAndOpen(id);
-    const buyerBefore = await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.buyer] });
+    const buyerBefore = await chain.client.readContract({
+      address: chain.usdc.address,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [chain.buyer]
+    });
     await purchase(id, "42.50 USDC");
     const snapshot = await chain.service.readRaffle({ id });
     await chain.write(chain.raffle, "setPaused", [true]);
@@ -276,7 +353,9 @@ run("independent rendered wallet journeys on isolated Anvil", () => {
       await fixture.page.getByRole("button", { name: "Reclaim NFT", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
       await fixture.page.waitForTimeout(1_000);
       expect((await refunds.requests()).length).toBe(1);
-      expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [302n] })).toBe(chain.raffle.address);
+      expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [302n] })).toBe(
+        chain.raffle.address
+      );
       await switchAccount(chain.buyer);
       await goto(`/piece/${id.toString()}`, chain.buyer);
       await transact("Claim 40.00 USDC refund");
@@ -286,8 +365,12 @@ run("independent rendered wallet journeys on isolated Anvil", () => {
     } finally {
       await chain.write(chain.raffle, "setPaused", [false]);
     }
-    expect(await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.buyer] })).toBe(buyerBefore - 2_500_000n);
-    expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [302n] })).toBe(chain.seller);
+    expect(
+      await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "balanceOf", args: [chain.buyer] })
+    ).toBe(buyerBefore - 2_500_000n);
+    expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [302n] })).toBe(
+      chain.seller
+    );
     expect(await fixture.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);

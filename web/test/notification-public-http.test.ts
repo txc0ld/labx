@@ -2,9 +2,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeEventTopics, type Hex } from "viem";
 import { raffleAbi } from "@/lib/chain/abi";
 import { APPROVED_DEPLOYMENTS } from "@/lib/chain/deployment";
-import { createNotificationConnectionTestHandler, createNotificationCronHandler, createNotificationsHandler } from "@/lib/notifications/http";
+import {
+  createNotificationConnectionTestHandler,
+  createNotificationCronHandler,
+  createNotificationsHandler
+} from "@/lib/notifications/http";
 import { readRecentNotifications } from "@/lib/notifications/public-feed";
-import { NotificationReadBudgetError, NotificationRpcTimeoutError, type NotificationChainReader, type NotificationEvent, type NotificationWorkflow } from "@/lib/notifications/events";
+import {
+  NotificationReadBudgetError,
+  NotificationRpcTimeoutError,
+  type NotificationChainReader,
+  type NotificationEvent,
+  type NotificationWorkflow
+} from "@/lib/notifications/events";
 import type { NotificationProcessorSource } from "@/lib/notifications/processor";
 import type { Store } from "@/lib/points";
 import { MemoryStore } from "@/lib/store";
@@ -46,11 +56,20 @@ function publicWorkflow(finalized: bigint, logIndexes: number[]): () => Promise<
     data: "0x" as Hex
   }));
   const reader: NotificationChainReader = {
-    async getChainId() { return manifest.chainId; },
-    async getLogs(args) { return finalized >= args.fromBlock && finalized <= args.toBlock ? logs : []; },
+    async getChainId() {
+      return manifest.chainId;
+    },
+    async getLogs(args) {
+      return finalized >= args.fromBlock && finalized <= args.toBlock ? logs : [];
+    },
     async getBlock(args) {
       const number = "blockTag" in args ? finalized : args.blockNumber;
-      return { number, hash: number === finalized ? blockHash : `0x${number.toString(16).padStart(64, "0")}` as Hex, timestamp: 1_760_000_000n, gasLimit: 30_000_000n };
+      return {
+        number,
+        hash: number === finalized ? blockHash : (`0x${number.toString(16).padStart(64, "0")}` as Hex),
+        timestamp: 1_760_000_000n,
+        gasLimit: 30_000_000n
+      };
     }
   };
   return async () => ({
@@ -81,7 +100,9 @@ function rangedPublicWorkflow(args: {
     data: "0x" as Hex
   }));
   const reader: NotificationChainReader = {
-    async getChainId() { return manifest.chainId; },
+    async getChainId() {
+      return manifest.chainId;
+    },
     async getLogs(range) {
       logCalls += 1;
       if (args.failLogCall === logCalls) throw args.failure ?? new NotificationRpcTimeoutError();
@@ -89,7 +110,7 @@ function rangedPublicWorkflow(args: {
     },
     async getBlock(input) {
       const number = "blockTag" in input ? args.finalized : input.blockNumber;
-      const hash = args.corruptBlock === number ? `0x${"99".repeat(32)}` as Hex : blockHash;
+      const hash = args.corruptBlock === number ? (`0x${"99".repeat(32)}` as Hex) : blockHash;
       return { number, hash, timestamp: 1_760_000_000n + number - manifest.deploymentBlock, gasLimit: 30_000_000n };
     }
   };
@@ -122,17 +143,33 @@ describe("public notification feed", () => {
     const deployment = manifest.deploymentBlock;
     const base = rangedPublicWorkflow({
       finalized: deployment + 76_626n,
-      events: [{ id: 1, block: deployment + 7_838n }, { id: 2, block: deployment + 13_392n }, { id: 3, block: deployment + 14_482n }]
+      events: [
+        { id: 1, block: deployment + 7_838n },
+        { id: 2, block: deployment + 13_392n },
+        { id: 3, block: deployment + 14_482n }
+      ]
     });
     let reads = 0;
     const workflow = async (): Promise<NotificationWorkflow> => {
       const value = await base();
       const client = value.client;
-      return { ...value, client: {
-        getChainId: () => { reads += 1; return client.getChainId(); },
-        getLogs: args => { reads += 1; return client.getLogs(args); },
-        getBlock: args => { reads += 1; return client.getBlock(args); }
-      } };
+      return {
+        ...value,
+        client: {
+          getChainId: () => {
+            reads += 1;
+            return client.getChainId();
+          },
+          getLogs: args => {
+            reads += 1;
+            return client.getLogs(args);
+          },
+          getBlock: args => {
+            reads += 1;
+            return client.getBlock(args);
+          }
+        }
+      };
     };
 
     const bell = await readRecentNotifications({ workflow, limit: 1, now: 1_760_000_000_000 });
@@ -153,15 +190,31 @@ describe("public notification feed", () => {
     const workflow = async (): Promise<NotificationWorkflow> => {
       const value = await base();
       const client = value.client;
-      return { ...value, client: {
-        getChainId: () => { reads.push("chainId"); return client.getChainId(); },
-        getLogs: args => { reads.push("logs"); return client.getLogs(args); },
-        getBlock: args => { reads.push("blockTag" in args ? "finalized" : "block"); return client.getBlock(args); }
-      } };
+      return {
+        ...value,
+        client: {
+          getChainId: () => {
+            reads.push("chainId");
+            return client.getChainId();
+          },
+          getLogs: args => {
+            reads.push("logs");
+            return client.getLogs(args);
+          },
+          getBlock: args => {
+            reads.push("blockTag" in args ? "finalized" : "block");
+            return client.getBlock(args);
+          }
+        }
+      };
     };
 
     const page = await readRecentNotifications({ workflow, limit: 20, now: 1_760_000_000_000 });
-    expect(page).toMatchObject({ items: [], nextCursor: `before.${deployment + 50_000n}`, range: { fromBlock: String(deployment + 50_001n), toBlock: String(deployment + 150_000n) } });
+    expect(page).toMatchObject({
+      items: [],
+      nextCursor: `before.${deployment + 50_000n}`,
+      range: { fromBlock: String(deployment + 50_001n), toBlock: String(deployment + 150_000n) }
+    });
     expect(reads.sort()).toEqual(["block", "chainId", "finalized", "finalized", "logs", "logs", "logs", "logs"]);
   });
 
@@ -172,19 +225,25 @@ describe("public notification feed", () => {
     const workflow = async (): Promise<NotificationWorkflow> => {
       const value = await base();
       const client = value.client;
-      return { ...value, client: {
-        ...client,
-        async getBlock(args) {
-          const block = await client.getBlock(args);
-          return "blockNumber" in args && args.blockNumber === finalized ? { ...block, hash: `0x${"99".repeat(32)}` as Hex } : block;
+      return {
+        ...value,
+        client: {
+          ...client,
+          async getBlock(args) {
+            const block = await client.getBlock(args);
+            return "blockNumber" in args && args.blockNumber === finalized ? { ...block, hash: `0x${"99".repeat(32)}` as Hex } : block;
+          }
         }
-      } };
+      };
     };
     await expect(readRecentNotifications({ workflow, limit: 20 })).rejects.toThrow(/finalized head changed/);
   });
 
   it("paginates every event in a dense finalized block", async () => {
-    const workflow = publicWorkflow(manifest.deploymentBlock + 1n, Array.from({ length: 101 }, (_, index) => index));
+    const workflow = publicWorkflow(
+      manifest.deploymentBlock + 1n,
+      Array.from({ length: 101 }, (_, index) => index)
+    );
     const first = await readRecentNotifications({ workflow, limit: 50, now: 1_760_000_000_000 });
     const second = await readRecentNotifications({ workflow, limit: 50, cursor: first.nextCursor!, now: 1_760_000_000_000 });
     const third = await readRecentNotifications({ workflow, limit: 50, cursor: second.nextCursor!, now: 1_760_000_000_000 });
@@ -253,7 +312,10 @@ describe("public notification feed", () => {
     const corruptBlock = deployment + 24_999n;
     const workflow = rangedPublicWorkflow({
       finalized: deployment + 49_999n,
-      events: [{ id: 1, block: deployment + 49_999n }, { id: 2, block: corruptBlock }],
+      events: [
+        { id: 1, block: deployment + 49_999n },
+        { id: 2, block: corruptBlock }
+      ],
       corruptBlock
     });
     await expect(readRecentNotifications({ workflow, limit: 50 })).rejects.toThrow(/not canonical/);
@@ -296,7 +358,9 @@ describe("notification cron boundary", () => {
       process.env.RESEND_FROM = "LABx <alerts@example.com>";
       process.env.LABX_ADMIN_EMAIL = "team@fantomlabs.io";
       const dependencies = { store: vi.fn(), source: vi.fn(), sender: vi.fn() };
-      const response = await create(dependencies)(new Request("https://labx.example/api/cron/notifications", { method, headers: { Authorization: `Bearer ${secret}` } }));
+      const response = await create(dependencies)(
+        new Request("https://labx.example/api/cron/notifications", { method, headers: { Authorization: `Bearer ${secret}` } })
+      );
       expect(response.status).toBe(503);
       await expect(response.json()).resolves.toEqual({ ok: false, error: "Notification cron is not configured." });
       expect(dependencies.store).not.toHaveBeenCalled();
@@ -310,9 +374,18 @@ describe("notification cron boundary", () => {
     process.env.RESEND_API_KEY = "resend-test";
     process.env.RESEND_FROM = "LABx <alerts@example.com>";
     process.env.LABX_ADMIN_EMAIL = "team@fantomlabs.io";
-    for (const header of ["Bearer 1234567890abcde", "Bearer 1234567890abcdeg", "Bearer 1234567890abcdef0", `Bearer ${"1234567890abcdef".repeat(64)}`, "bearer 1234567890abcdef", "Bearer  1234567890abcdef"]) {
+    for (const header of [
+      "Bearer 1234567890abcde",
+      "Bearer 1234567890abcdeg",
+      "Bearer 1234567890abcdef0",
+      `Bearer ${"1234567890abcdef".repeat(64)}`,
+      "bearer 1234567890abcdef",
+      "Bearer  1234567890abcdef"
+    ]) {
       const dependencies = { store: vi.fn(), source: vi.fn(), sender: vi.fn() };
-      const response = await createNotificationCronHandler(dependencies)(new Request("https://labx.example/api/cron/notifications", { headers: { Authorization: header } }));
+      const response = await createNotificationCronHandler(dependencies)(
+        new Request("https://labx.example/api/cron/notifications", { headers: { Authorization: header } })
+      );
       expect(response.status).toBe(401);
       expect(dependencies.store).not.toHaveBeenCalled();
       expect(dependencies.source).not.toHaveBeenCalled();
@@ -326,12 +399,16 @@ describe("notification cron boundary", () => {
     process.env.LABX_ADMIN_EMAIL = "team@fantomlabs.io";
     const dependencies = {
       store: vi.fn(),
-      source: vi.fn(async () => { throw new Error("rpc credentials rejected"); }),
+      source: vi.fn(async () => {
+        throw new Error("rpc credentials rejected");
+      }),
       sender: vi.fn()
     };
-    const response = await createNotificationCronHandler(dependencies)(new Request("https://labx.example/api/cron/notifications", {
-      headers: { Authorization: "Bearer 1234567890abcdef" }
-    }));
+    const response = await createNotificationCronHandler(dependencies)(
+      new Request("https://labx.example/api/cron/notifications", {
+        headers: { Authorization: "Bearer 1234567890abcdef" }
+      })
+    );
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({ ok: false, error: "Notification processing did not complete." });
     expect(dependencies.store).not.toHaveBeenCalled();
@@ -347,15 +424,24 @@ describe("notification cron boundary", () => {
       deployment: `${manifest.chainId}:${manifest.address.toLowerCase()}`,
       origin: "https://labx.example",
       latest: { number: 100n, hash: `0x${"11".repeat(32)}` as Hex, timestamp: 1n },
-      async finalized() { return { number: 100n, hash: `0x${"11".repeat(32)}` as Hex, timestamp: 1n }; },
-      async block(number: bigint) { return { number, hash: `0x${"11".repeat(32)}` as Hex, timestamp: 1n }; },
-      async events() { throw new Error("not reached"); }
+      async finalized() {
+        return { number: 100n, hash: `0x${"11".repeat(32)}` as Hex, timestamp: 1n };
+      },
+      async block(number: bigint) {
+        return { number, hash: `0x${"11".repeat(32)}` as Hex, timestamp: 1n };
+      },
+      async events() {
+        throw new Error("not reached");
+      }
     };
     let sends = 0;
     const response = await createNotificationCronHandler({
       store: () => new MemoryStore(),
       source: async () => source,
-      sender: () => async () => { sends += 1; return true; }
+      sender: () => async () => {
+        sends += 1;
+        return true;
+      }
     })(new Request("https://labx.example/api/cron/notifications", { headers: { Authorization: "Bearer 1234567890abcdef" } }));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ ok: true, status: "activated", activationBlock: "100" });
@@ -372,12 +458,19 @@ describe("notification cron boundary", () => {
       deployment: `${manifest.chainId}:${manifest.address.toLowerCase()}`,
       origin: "https://labx.example",
       latest: { number: 100n, hash: `0x${"11".repeat(32)}` as Hex, timestamp: 1n },
-      async finalized() { return { number: 101n, hash: blockHash, timestamp: 2n }; },
-      async block(number: bigint) { return { number, hash: number === 100n ? `0x${"11".repeat(32)}` as Hex : blockHash, timestamp: 1n, gasLimit: 30_000_000n }; },
-      async events() { throw new Error("private provider detail"); }
+      async finalized() {
+        return { number: 101n, hash: blockHash, timestamp: 2n };
+      },
+      async block(number: bigint) {
+        return { number, hash: number === 100n ? (`0x${"11".repeat(32)}` as Hex) : blockHash, timestamp: 1n, gasLimit: 30_000_000n };
+      },
+      async events() {
+        throw new Error("private provider detail");
+      }
     };
     const dependencies = { store: () => store, source: async () => source, sender: () => async () => true };
-    const request = () => new Request("https://labx.example/api/cron/notifications", { headers: { Authorization: "Bearer 1234567890abcdef" } });
+    const request = () =>
+      new Request("https://labx.example/api/cron/notifications", { headers: { Authorization: "Bearer 1234567890abcdef" } });
     await createNotificationCronHandler(dependencies)(request());
     const logged = vi.spyOn(console, "info").mockImplementation(() => {});
     const response = await createNotificationCronHandler(dependencies)(request());
@@ -412,21 +505,38 @@ describe("notification cron boundary", () => {
       deployment,
       origin: "https://labx.example",
       latest: { number: 100n, hash: `0x${"11".repeat(32)}` as Hex, timestamp: 1n },
-      async finalized() { fakeNow += 6_000; return { number: 102n, hash: blockHash, timestamp: 2n }; },
-      async block(number) { fakeNow += 6_000; return { number, hash: number === 100n ? `0x${"11".repeat(32)}` as Hex : blockHash, timestamp: 1n, gasLimit: 30_000_000n }; },
+      async finalized() {
+        fakeNow += 6_000;
+        return { number: 102n, hash: blockHash, timestamp: 2n };
+      },
+      async block(number) {
+        fakeNow += 6_000;
+        return { number, hash: number === 100n ? (`0x${"11".repeat(32)}` as Hex) : blockHash, timestamp: 1n, gasLimit: 30_000_000n };
+      },
       async events(fromBlock, toBlock) {
         fakeNow += 6_000;
         eventReads += 1;
-        return { events: [], range: { fromBlock, toBlock }, finalized: { number: 102n, hash: blockHash, timestamp: 2n }, singleBlock: { number: 102n, hash: blockHash, gasLimit: 30_000_000n } };
+        return {
+          events: [],
+          range: { fromBlock, toBlock },
+          finalized: { number: 102n, hash: blockHash, timestamp: 2n },
+          singleBlock: { number: 102n, hash: blockHash, gasLimit: 30_000_000n }
+        };
       }
     };
     const originalNow = Date.now;
     Date.now = () => fakeNow;
     try {
-      const sender = vi.fn(async () => { fakeNow += 10_000; return true; });
+      const sender = vi.fn(async () => {
+        fakeNow += 10_000;
+        return true;
+      });
       const response = await createNotificationCronHandler({
         store: () => store,
-        source: async () => { fakeNow += 12_000; return source; },
+        source: async () => {
+          fakeNow += 12_000;
+          return source;
+        },
         sender: () => sender
       })(new Request("https://labx.example/api/cron/notifications", { headers: { Authorization: "Bearer 1234567890abcdef" } }));
       expect(response.status).toBe(200);
@@ -462,14 +572,24 @@ describe("notification cron boundary", () => {
       deployment,
       origin: "https://labx.example",
       latest: { number: 100n, hash: `0x${"11".repeat(32)}` as Hex, timestamp: 1n },
-      async finalized() { return { number: 101n, hash: blockHash, timestamp: 2n }; },
-      async block(number) { return { number, hash: number === 100n ? `0x${"11".repeat(32)}` as Hex : blockHash, timestamp: 1n, gasLimit: 30_000_000n }; },
+      async finalized() {
+        return { number: 101n, hash: blockHash, timestamp: 2n };
+      },
+      async block(number) {
+        return { number, hash: number === 100n ? (`0x${"11".repeat(32)}` as Hex) : blockHash, timestamp: 1n, gasLimit: 30_000_000n };
+      },
       async events(fromBlock, toBlock) {
-        return { events, range: { fromBlock, toBlock }, finalized: { number: 101n, hash: blockHash, timestamp: 2n }, singleBlock: { number: 101n, hash: blockHash, gasLimit: 30_000_000n } };
+        return {
+          events,
+          range: { fromBlock, toBlock },
+          finalized: { number: 101n, hash: blockHash, timestamp: 2n },
+          singleBlock: { number: 101n, hash: blockHash, gasLimit: 30_000_000n }
+        };
       }
     };
     const dependencies = { store: () => store, source: async () => source, sender: () => async () => true };
-    const request = () => new Request("https://labx.example/api/cron/notifications", { headers: { Authorization: "Bearer 1234567890abcdef" } });
+    const request = () =>
+      new Request("https://labx.example/api/cron/notifications", { headers: { Authorization: "Bearer 1234567890abcdef" } });
     await createNotificationCronHandler(dependencies)(request());
     const response = await createNotificationCronHandler(dependencies)(request());
     const body = await response.json();
@@ -480,7 +600,9 @@ describe("notification cron boundary", () => {
   it("rejects an unauthorized connection test before all dependencies", async () => {
     process.env.CRON_SECRET = "1234567890abcdef";
     const dependencies = { store: vi.fn(), source: vi.fn(), sender: vi.fn() };
-    const response = await createNotificationConnectionTestHandler(dependencies)(new Request("https://labx.example/api/cron/notifications", { method: "POST" }));
+    const response = await createNotificationConnectionTestHandler(dependencies)(
+      new Request("https://labx.example/api/cron/notifications", { method: "POST" })
+    );
     expect(response.status).toBe(401);
     expect(dependencies.store).not.toHaveBeenCalled();
     expect(dependencies.source).not.toHaveBeenCalled();
@@ -496,26 +618,40 @@ describe("notification cron boundary", () => {
     const written: string[] = [];
     const store = {
       get: (key: string) => backing.get(key),
-      async set(key: string, value: string) { written.push(key); await backing.set(key, value); },
-      async setIfAbsent(entries: Record<string, string>) { written.push(...Object.keys(entries)); return backing.setIfAbsent(entries); }
+      async set(key: string, value: string) {
+        written.push(key);
+        await backing.set(key, value);
+      },
+      async setIfAbsent(entries: Record<string, string>) {
+        written.push(...Object.keys(entries));
+        return backing.setIfAbsent(entries);
+      }
     };
     const source = {
       deployment: `${manifest.chainId}:${manifest.address.toLowerCase()}`,
       origin: "https://labx.example",
       latest: { number: 100n, hash: `0x${"11".repeat(32)}` as Hex, timestamp: 1n },
-      async finalized() { throw new Error("not reached"); },
-      async block() { throw new Error("not reached"); },
-      async events() { throw new Error("not reached"); }
+      async finalized() {
+        throw new Error("not reached");
+      },
+      async block() {
+        throw new Error("not reached");
+      },
+      async events() {
+        throw new Error("not reached");
+      }
     };
     const sender = vi.fn(async () => true);
     const response = await createNotificationConnectionTestHandler({
       store: () => store,
       source: async () => source,
       sender: () => sender
-    })(new Request("https://labx.example/api/cron/notifications", {
-      method: "POST",
-      headers: { Authorization: "Bearer 1234567890abcdef" }
-    }));
+    })(
+      new Request("https://labx.example/api/cron/notifications", {
+        method: "POST",
+        headers: { Authorization: "Bearer 1234567890abcdef" }
+      })
+    );
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ ok: true, status: "accepted", providerAccepted: true });
     expect(sender).toHaveBeenCalledTimes(1);
@@ -529,11 +665,13 @@ describe("notification cron boundary", () => {
     process.env.RESEND_FROM = "LABx <alerts@example.com>";
     process.env.LABX_ADMIN_EMAIL = "team@fantomlabs.io";
     const dependencies = { store: vi.fn(), source: vi.fn(), sender: vi.fn() };
-    const response = await createNotificationConnectionTestHandler(dependencies)(new Request("https://labx.example/api/cron/notifications", {
-      method: "POST",
-      headers: { Authorization: "Bearer 1234567890abcdef" },
-      body: "{}"
-    }));
+    const response = await createNotificationConnectionTestHandler(dependencies)(
+      new Request("https://labx.example/api/cron/notifications", {
+        method: "POST",
+        headers: { Authorization: "Bearer 1234567890abcdef" },
+        body: "{}"
+      })
+    );
     expect(response.status).toBe(400);
     expect(dependencies.store).not.toHaveBeenCalled();
     expect(dependencies.source).not.toHaveBeenCalled();

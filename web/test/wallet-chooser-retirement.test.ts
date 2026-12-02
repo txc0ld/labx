@@ -3,10 +3,13 @@ import { BrowserWalletSession, type WalletChooser } from "../lib/chain/wallet-co
 import { consentKey } from "../lib/chain/wallet-consent";
 import type { WalletProvider } from "../lib/chain/types";
 
-const project = "a".repeat(32), scope = "pending-explicit-chooser";
+const project = "a".repeat(32),
+  scope = "pending-explicit-chooser";
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>(yes => { resolve = yes; });
+  const promise = new Promise<T>(yes => {
+    resolve = yes;
+  });
   return { promise, resolve };
 }
 function environment() {
@@ -14,21 +17,31 @@ function environment() {
   const listeners = new Set<(event: { key: string }) => void>();
   const storage = {
     getItem: (key: string) => records.get(key) ?? null,
-    setItem: (key: string, value: string) => { records.set(key, value); },
-    removeItem: (key: string) => { records.delete(key); }
+    setItem: (key: string, value: string) => {
+      records.set(key, value);
+    },
+    removeItem: (key: string) => {
+      records.delete(key);
+    }
   };
   vi.stubGlobal("window", {
-    location: { origin: "https://labx.test" }, localStorage: storage, sessionStorage: storage,
+    location: { origin: "https://labx.test" },
+    localStorage: storage,
+    sessionStorage: storage,
     addEventListener: (_: string, listener: (event: { key: string }) => void) => listeners.add(listener),
     removeEventListener: (_: string, listener: (event: { key: string }) => void) => listeners.delete(listener)
   });
-  return () => { for (const listener of listeners) listener({ key: consentKey(project, scope) }); };
+  return () => {
+    for (const listener of listeners) listener({ key: consentKey(project, scope) });
+  };
 }
-const provider: WalletProvider = { request: async ({ method }) => {
-  if (method === "eth_accounts") return ["0x1111111111111111111111111111111111111111"];
-  if (method === "eth_chainId") return "0xaa36a7";
-  throw new Error(`Unexpected wallet method ${method}`);
-} };
+const provider: WalletProvider = {
+  request: async ({ method }) => {
+    if (method === "eth_accounts") return ["0x1111111111111111111111111111111111111111"];
+    if (method === "eth_chainId") return "0xaa36a7";
+    throw new Error(`Unexpected wallet method ${method}`);
+  }
+};
 afterEach(() => vi.unstubAllGlobals());
 
 describe("pending explicit chooser retirement", () => {
@@ -57,10 +70,15 @@ describe("pending explicit chooser retirement", () => {
 
   it.each([false, true])("serializes a later Connect behind the retired load and release (failure: %s)", async fail => {
     const revokeInOtherTab = environment();
-    const loading = deferred<WalletChooser>(), released = deferred<void>();
+    const loading = deferred<WalletChooser>(),
+      released = deferred<void>();
     const old: WalletChooser = {
-      connect: vi.fn(), disconnect: vi.fn(async () => {}),
-      release: vi.fn(async () => { await released.promise; if (fail) throw new Error("Unconfirmed cleanup"); })
+      connect: vi.fn(),
+      disconnect: vi.fn(async () => {}),
+      release: vi.fn(async () => {
+        await released.promise;
+        if (fail) throw new Error("Unconfirmed cleanup");
+      })
     };
     const next: WalletChooser = { connect: vi.fn(async () => provider), disconnect: vi.fn(async () => {}) };
     const load = vi.fn().mockReturnValueOnce(loading.promise).mockResolvedValueOnce(next);

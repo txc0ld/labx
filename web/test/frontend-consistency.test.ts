@@ -14,7 +14,9 @@ function nodeAt(blocks: readonly (bigint | null)[]) {
       if (number === null) throw new Error("Raffle not found.");
       return { block: { number } };
     },
-    wait: async (ms: number) => { waits.push(ms); },
+    wait: async (ms: number) => {
+      waits.push(ms);
+    },
     reads: () => reads,
     waits
   };
@@ -69,7 +71,11 @@ describe("read after a confirmed transaction", () => {
     // The buyer changed the pack while a lagging node answered the quote from block 41.
     const node = nodeAt([41n, 43n]);
     let current = true;
-    const read = async () => { const value = await node.read(); current = false; return value; };
+    const read = async () => {
+      const value = await node.read();
+      current = false;
+      return value;
+    };
     await expect(readFromBlock(read, 42n, node.wait, 5, () => current)).rejects.toThrow();
     expect(node.reads()).toBe(1);
     expect(node.waits).toEqual([]);
@@ -78,7 +84,10 @@ describe("read after a confirmed transaction", () => {
   it("stops before its next read once a newer request replaces it during the wait", async () => {
     const node = nodeAt([41n, 43n]);
     let current = true;
-    const wait = async (ms: number) => { await node.wait(ms); current = false; };
+    const wait = async (ms: number) => {
+      await node.wait(ms);
+      current = false;
+    };
     await expect(readFromBlock(node.read, 42n, wait, 5, () => current)).rejects.toThrow();
     expect(node.reads()).toBe(1);
     expect(node.waits).toEqual([2_000]);

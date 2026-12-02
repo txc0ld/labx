@@ -18,7 +18,13 @@ type PendingReceipt = {
 };
 
 type PendingRecords = {
-  respond(input?: { receiptStatus?: "missing" | "pending" | "unconfirmed" | "delivered"; to?: string; sent?: { to: string; status: "pending" | "unconfirmed" | "delivered" }[]; full?: boolean; raffleId?: string }): Promise<void>;
+  respond(input?: {
+    receiptStatus?: "missing" | "pending" | "unconfirmed" | "delivered";
+    to?: string;
+    sent?: { to: string; status: "pending" | "unconfirmed" | "delivered" }[];
+    full?: boolean;
+    raffleId?: string;
+  }): Promise<void>;
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -42,15 +48,20 @@ run("wallet-scoped private-record feedback", () => {
     const tokenId = 701n;
     const commitment = keccak256(toBytes("private-record-feedback"));
     await chain.write(chain.nft, "mint", [chain.seller, tokenId]);
-    await chain.write(chain.raffle, "createRaffle", [
-      chain.nft.address,
-      tokenId,
-      block.timestamp + 86_400n,
-      commitment,
-      commitment,
-      "Receipt feedback fixture",
-      [{ name: "Membership", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 10 }]
-    ], chain.seller);
+    await chain.write(
+      chain.raffle,
+      "createRaffle",
+      [
+        chain.nft.address,
+        tokenId,
+        block.timestamp + 86_400n,
+        commitment,
+        commitment,
+        "Receipt feedback fixture",
+        [{ name: "Membership", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 10 }]
+      ],
+      chain.seller
+    );
     await chain.write(chain.nft, "approve", [chain.raffle.address, tokenId], chain.seller);
     await chain.write(chain.raffle, "escrow", [1n], chain.seller);
     await chain.admit(1n);
@@ -71,9 +82,17 @@ run("wallet-scoped private-record feedback", () => {
       const purchases = Array.isArray(input.purchases) ? input.purchases : [];
       const raffleIds = Array.isArray(input.raffleIds) ? input.raffleIds : [];
       recordRequests.push(purchases.map(value => String(record(value).transactionHash).toLowerCase()));
-      const respond = async (response: { receiptStatus?: "missing" | "pending" | "unconfirmed" | "delivered"; to?: string; sent?: { to: string; status: "pending" | "unconfirmed" | "delivered" }[]; full?: boolean; raffleId?: string } = {}) => {
+      const respond = async (
+        response: {
+          receiptStatus?: "missing" | "pending" | "unconfirmed" | "delivered";
+          to?: string;
+          sent?: { to: string; status: "pending" | "unconfirmed" | "delivered" }[];
+          full?: boolean;
+          raffleId?: string;
+        } = {}
+      ) => {
         const status = response.receiptStatus ?? "missing";
-        const receipts = purchases.map((value) => {
+        const receipts = purchases.map(value => {
           const purchase = record(value);
           const sent = response.sent ?? (status === "missing" ? [] : [{ to: response.to ?? savedEmail, status }]);
           return { transactionHash: purchase.transactionHash, logIndex: purchase.logIndex, sent, full: response.full ?? false };
@@ -81,28 +100,39 @@ run("wallet-scoped private-record feedback", () => {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ ok: true, receipts, agreements: (response.raffleId ? [response.raffleId] : raffleIds).map(raffleId => ({ raffleId, recorded: true, at: null })) })
+          body: JSON.stringify({
+            ok: true,
+            receipts,
+            agreements: (response.raffleId ? [response.raffleId] : raffleIds).map(raffleId => ({ raffleId, recorded: true, at: null }))
+          })
         });
       };
       if (!holdNextRecords) return respond();
       holdNextRecords = false;
-      await new Promise<void>((resolve) => {
-        pendingRecords.push({ async respond(input) { await respond(input); resolve(); } });
+      await new Promise<void>(resolve => {
+        pendingRecords.push({
+          async respond(input) {
+            await respond(input);
+            resolve();
+          }
+        });
       });
     });
     await fixture.page.route("**/api/email/receipt", async (route: BrowserRoute) => {
       const body = record(route.request().postDataJSON());
       const recipient = typeof body.to === "string" ? body.to : "";
-      await new Promise<void>((resolve) => {
+      await new Promise<void>(resolve => {
         pendingReceipts.push({
           recipient,
           async respond(input) {
             await route.fulfill({
               status: input.status ?? 200,
               contentType: "application/json",
-              body: JSON.stringify(input.status && input.status >= 400
-                ? { ok: false, error: input.reason ?? "Delayed delivery failed." }
-                : { ok: true, delivered: input.delivered ?? true, reason: input.reason })
+              body: JSON.stringify(
+                input.status && input.status >= 400
+                  ? { ok: false, error: input.reason ?? "Delayed delivery failed." }
+                  : { ok: true, delivered: input.delivered ?? true, reason: input.reason }
+              )
             });
             resolve();
           }
@@ -121,7 +151,9 @@ run("wallet-scoped private-record feedback", () => {
   }
 
   async function waitForAccount(account: Address) {
-    await expect.poll(async () => (await fixture.page.locator(".wallet-identity").allInnerTexts()).join(" "), { timeout: 10_000 }).toContain(short(account));
+    await expect
+      .poll(async () => (await fixture.page.locator(".wallet-identity").allInnerTexts()).join(" "), { timeout: 10_000 })
+      .toContain(short(account));
   }
 
   async function switchAccount(account: Address) {
@@ -141,7 +173,9 @@ run("wallet-scoped private-record feedback", () => {
   }
 
   async function reloadRecords(account: Address) {
-    await expect.poll(async () => (await fixture.page.locator(".wallet-identity").allInnerTexts()).join(" "), { timeout: 10_000 }).toContain(short(account));
+    await expect
+      .poll(async () => (await fixture.page.locator(".wallet-identity").allInnerTexts()).join(" "), { timeout: 10_000 })
+      .toContain(short(account));
     const load = fixture.page.getByRole("button", { name: "Sign to see receipts", exact: true });
     await load.waitFor({ state: "visible", timeout: 10_000 });
     await load.click();
@@ -165,27 +199,31 @@ run("wallet-scoped private-record feedback", () => {
   }
 
   async function setFixtureSession(input: { chainId: number; account: Address; connected?: boolean }) {
-    await fixture.page.evaluate(async ({ nextChainId, currentAccount, connected }: { nextChainId: number; currentAccount: string; connected: boolean }) => {
-      type Request = (input: { method: string; params?: readonly unknown[] }) => Promise<unknown>;
-      type FixtureWindow = Window & {
-        ethereum: { request: Request };
-        __labxSetAccount(next: string): Promise<void>;
-        __labxOriginalRequest?: Request;
-        __labxFixtureChainId?: number;
-        __labxFixtureConnected?: boolean;
-      };
-      const scope = window as unknown as FixtureWindow;
-      scope.__labxOriginalRequest ??= scope.ethereum.request.bind(scope.ethereum);
-      const original = scope.__labxOriginalRequest;
-      scope.__labxFixtureChainId = nextChainId;
-      scope.__labxFixtureConnected = connected;
-      scope.ethereum.request = request => {
-        if (request.method === "eth_chainId") return Promise.resolve(`0x${(scope.__labxFixtureChainId ?? 31337).toString(16)}`);
-        if ((request.method === "eth_accounts" || request.method === "eth_requestAccounts") && scope.__labxFixtureConnected === false) return Promise.resolve([]);
-        return original(request);
-      };
-      await scope.__labxSetAccount(currentAccount);
-    }, { nextChainId: input.chainId, currentAccount: input.account, connected: input.connected ?? true });
+    await fixture.page.evaluate(
+      async ({ nextChainId, currentAccount, connected }: { nextChainId: number; currentAccount: string; connected: boolean }) => {
+        type Request = (input: { method: string; params?: readonly unknown[] }) => Promise<unknown>;
+        type FixtureWindow = Window & {
+          ethereum: { request: Request };
+          __labxSetAccount(next: string): Promise<void>;
+          __labxOriginalRequest?: Request;
+          __labxFixtureChainId?: number;
+          __labxFixtureConnected?: boolean;
+        };
+        const scope = window as unknown as FixtureWindow;
+        scope.__labxOriginalRequest ??= scope.ethereum.request.bind(scope.ethereum);
+        const original = scope.__labxOriginalRequest;
+        scope.__labxFixtureChainId = nextChainId;
+        scope.__labxFixtureConnected = connected;
+        scope.ethereum.request = request => {
+          if (request.method === "eth_chainId") return Promise.resolve(`0x${(scope.__labxFixtureChainId ?? 31337).toString(16)}`);
+          if ((request.method === "eth_accounts" || request.method === "eth_requestAccounts") && scope.__labxFixtureConnected === false)
+            return Promise.resolve([]);
+          return original(request);
+        };
+        await scope.__labxSetAccount(currentAccount);
+      },
+      { nextChainId: input.chainId, currentAccount: input.account, connected: input.connected ?? true }
+    );
   }
 
   it("drops delayed receipt feedback across wallet revisions, accounts, networks and route lifetimes", async () => {
@@ -201,7 +239,9 @@ run("wallet-scoped private-record feedback", () => {
     await oldSuccess.respond({ delivered: true });
     await expect.poll(async () => fixture.page.getByText("Sent", { exact: true }).count()).toBe(0);
     await expect.poll(async () => fixture.page.getByText("Not sent", { exact: true }).count()).toBe(1);
-    await expect.poll(async () => (await fixture.page.locator('[role="alert"]').allInnerTexts()).join(" ")).not.toMatch(/wallet or network changed/i);
+    await expect
+      .poll(async () => (await fixture.page.locator('[role="alert"]').allInnerTexts()).join(" "))
+      .not.toMatch(/wallet or network changed/i);
     const sending = fixture.page.getByRole("button", { name: "Sending…", exact: true });
     await expect.poll(async () => sending.isDisabled()).toBe(true);
     await sending.click({ force: true });
@@ -226,7 +266,9 @@ run("wallet-scoped private-record feedback", () => {
     await switchAccount(chain.stranger);
     await reloadRecords(chain.stranger);
     await oldError.respond({ status: 503, reason: "Delayed wallet A failure." });
-    await expect.poll(async () => (await fixture.page.locator('[role="alert"]').allInnerTexts()).join(" ")).not.toMatch(/Delayed wallet A failure/i);
+    await expect
+      .poll(async () => (await fixture.page.locator('[role="alert"]').allInnerTexts()).join(" "))
+      .not.toMatch(/Delayed wallet A failure/i);
 
     await switchAccount(chain.buyer);
     await reloadRecords(chain.buyer);
@@ -239,13 +281,17 @@ run("wallet-scoped private-record feedback", () => {
     await reloadRecords(chain.buyer);
     await disconnected.respond({ delivered: true });
     await expect.poll(async () => fixture.page.getByText("Not sent", { exact: true }).count()).toBe(1);
-    await expect.poll(async () => (await fixture.page.locator('[role="alert"]').allInnerTexts()).join(" ")).not.toMatch(/wallet or network changed/i);
+    await expect
+      .poll(async () => (await fixture.page.locator('[role="alert"]').allInnerTexts()).join(" "))
+      .not.toMatch(/wallet or network changed/i);
 
     const wrongNetwork = await startDelivery();
     await setFixtureSession({ chainId: 1, account: chain.buyer });
     await fixture.page.getByText("Wrong network", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     await wrongNetwork.respond({ status: 503, reason: "Delayed old-network failure." });
-    await expect.poll(async () => (await fixture.page.locator('[role="alert"]').allInnerTexts()).join(" ")).not.toMatch(/Delayed old-network failure/i);
+    await expect
+      .poll(async () => (await fixture.page.locator('[role="alert"]').allInnerTexts()).join(" "))
+      .not.toMatch(/Delayed old-network failure/i);
     await setFixtureSession({ chainId: 31337, account: chain.buyer });
     await reloadRecords(chain.buyer);
 
@@ -286,7 +332,9 @@ run("wallet-scoped private-record feedback", () => {
     const current = await startDelivery();
     const requestCount = pendingReceipts.length;
     await stale.respond({ status: 503, reason: "Old session failure." });
-    await expect.poll(async () => (await fixture.page.locator('[role="alert"]').allInnerTexts()).join(" ")).not.toMatch(/Old session failure/);
+    await expect
+      .poll(async () => (await fixture.page.locator('[role="alert"]').allInnerTexts()).join(" "))
+      .not.toMatch(/Old session failure/);
     const sending = fixture.page.getByRole("button", { name: "Sending…", exact: true });
     await expect.poll(async () => sending.isDisabled()).toBe(true);
     await sending.click({ force: true });
@@ -334,7 +382,9 @@ run("wallet-scoped private-record feedback", () => {
     // Two loads of history (40,000 blocks) separate the buyer's first purchase from a new one.
     await chain.rpc("anvil_mine", ["0x9c40"]);
     await chain.write(chain.usdc, "approve", [chain.raffle.address, 27_500_000n], chain.buyer);
-    const newest = (await chain.write(chain.raffle, "buyPack", [1n, 0, 1, PUBLISHED_TERMS_HASH], chain.buyer)).transactionHash.toLowerCase();
+    const newest = (
+      await chain.write(chain.raffle, "buyPack", [1n, 0, 1, PUBLISHED_TERMS_HASH], chain.buyer)
+    ).transactionHash.toLowerCase();
     await setFixtureSession({ chainId: 31337, account: chain.buyer });
     const before = recordRequests.length;
     await openRecords(chain.buyer);
@@ -392,7 +442,12 @@ run("wallet-scoped private-record feedback", () => {
     await switchAccount(chain.buyer);
     holdNextRecords = true;
     const earlier = await startRecordLoad();
-    await earlier.respond({ sent: [{ to: "Receipts@Example.test", status: "unconfirmed" }, { to: "work@example.test", status: "delivered" }] });
+    await earlier.respond({
+      sent: [
+        { to: "Receipts@Example.test", status: "unconfirmed" },
+        { to: "work@example.test", status: "delivered" }
+      ]
+    });
     await fixture.page.getByText("Not confirmed", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     expect(await fixture.page.getByRole("button", { name: "Email receipt", exact: true }).count()).toBe(0);
 
@@ -400,7 +455,14 @@ run("wallet-scoped private-record feedback", () => {
     await switchAccount(chain.buyer);
     holdNextRecords = true;
     const full = await startRecordLoad();
-    await full.respond({ sent: [{ to: "a@example.test", status: "delivered" }, { to: "b@example.test", status: "delivered" }, { to: "c@example.test", status: "delivered" }], full: true });
+    await full.respond({
+      sent: [
+        { to: "a@example.test", status: "delivered" },
+        { to: "b@example.test", status: "delivered" },
+        { to: "c@example.test", status: "delivered" }
+      ],
+      full: true
+    });
     await fixture.page.getByText("Sent to c@example.test", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     expect(await fixture.page.getByRole("button", { name: "Email receipt", exact: true }).count()).toBe(0);
   }, 60_000);

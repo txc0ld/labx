@@ -1,7 +1,17 @@
 import type { Page } from "playwright";
 
 /** For a transaction request: its sender, call, value and suggested fees, the latest block when the wallet was asked, and the hash it returned. */
-export type WalletRequest = { method: string; from?: string; to?: string; data?: string; value?: string; maxFeePerGas?: string; maxPriorityFeePerGas?: string; block?: string; hash?: string };
+export type WalletRequest = {
+  method: string;
+  from?: string;
+  to?: string;
+  data?: string;
+  value?: string;
+  maxFeePerGas?: string;
+  maxPriorityFeePerGas?: string;
+  block?: string;
+  hash?: string;
+};
 type Recorder = { reviews: number; requests: WalletRequest[]; reject: string[]; fail: { prefix: string; message: string }[] };
 type Provider = { request(input: { method: string; params?: readonly unknown[] }): Promise<unknown> };
 type Scope = Window & { __labxWalletWatch?: Recorder; ethereum: Provider };
@@ -22,17 +32,31 @@ export async function watchWallet(page: Page) {
     const recorder: Recorder = { reviews: 0, requests: [], reject: [], fail: [] };
     scope.__labxWalletWatch = recorder;
     new MutationObserver(records => {
-      for (const record of records) for (const node of record.addedNodes) {
-        if (node instanceof Element && (node.matches("section.transaction-review") || node.querySelector("section.transaction-review"))) recorder.reviews += 1;
-      }
+      for (const record of records)
+        for (const node of record.addedNodes) {
+          if (node instanceof Element && (node.matches("section.transaction-review") || node.querySelector("section.transaction-review")))
+            recorder.reviews += 1;
+        }
     }).observe(document.body, { childList: true, subtree: true });
-    const provider = scope.ethereum, original = provider.request.bind(provider);
+    const provider = scope.ethereum,
+      original = provider.request.bind(provider);
     provider.request = async input => {
       if (input.method === "personal_sign") recorder.requests.push({ method: input.method });
       if (input.method === "eth_sendTransaction") {
-        const call = input.params?.[0] as { from?: string; to?: string; data?: string; value?: string; maxFeePerGas?: string; maxPriorityFeePerGas?: string } | undefined;
+        const call = input.params?.[0] as
+          | { from?: string; to?: string; data?: string; value?: string; maxFeePerGas?: string; maxPriorityFeePerGas?: string }
+          | undefined;
         const data = call?.data?.toLowerCase();
-        const request: WalletRequest = { method: input.method, from: call?.from?.toLowerCase(), to: call?.to?.toLowerCase(), data, value: call?.value, maxFeePerGas: call?.maxFeePerGas, maxPriorityFeePerGas: call?.maxPriorityFeePerGas, block: BigInt(String(await original({ method: "eth_blockNumber" }))).toString() };
+        const request: WalletRequest = {
+          method: input.method,
+          from: call?.from?.toLowerCase(),
+          to: call?.to?.toLowerCase(),
+          data,
+          value: call?.value,
+          maxFeePerGas: call?.maxFeePerGas,
+          maxPriorityFeePerGas: call?.maxPriorityFeePerGas,
+          block: BigInt(String(await original({ method: "eth_blockNumber" }))).toString()
+        };
         recorder.requests.push(request);
         const rejected = data === undefined ? -1 : recorder.reject.findIndex(prefix => data.startsWith(prefix));
         if (rejected >= 0) {
@@ -51,7 +75,16 @@ export async function watchWallet(page: Page) {
   return {
     reviews: () => page.evaluate(() => (window as unknown as Scope).__labxWalletWatch?.reviews ?? 0),
     requests: () => page.evaluate(() => (window as unknown as Scope).__labxWalletWatch?.requests ?? []),
-    reject: (prefix: string) => page.evaluate((value: string) => { (window as unknown as Scope).__labxWalletWatch?.reject.push(value.toLowerCase()); }, prefix),
-    fail: (prefix: string, message: string) => page.evaluate(({ value, message }) => { (window as unknown as Scope).__labxWalletWatch?.fail.push({ prefix: value.toLowerCase(), message }); }, { value: prefix, message })
+    reject: (prefix: string) =>
+      page.evaluate((value: string) => {
+        (window as unknown as Scope).__labxWalletWatch?.reject.push(value.toLowerCase());
+      }, prefix),
+    fail: (prefix: string, message: string) =>
+      page.evaluate(
+        ({ value, message }) => {
+          (window as unknown as Scope).__labxWalletWatch?.fail.push({ prefix: value.toLowerCase(), message });
+        },
+        { value: prefix, message }
+      )
   };
 }

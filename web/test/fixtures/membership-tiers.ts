@@ -8,7 +8,10 @@ export function standardMembershipPacks(economics: (tier: MembershipTierName, in
   return STANDARD_MEMBERSHIP_TIERS.map((name, index) => ({ name, ...economics(name, index) }));
 }
 
-export async function fillStandardMembershipEconomics(page: Page, economics: (tier: MembershipTierName, index: number) => { price: string; bonusEntries: string; supply: string }): Promise<void> {
+export async function fillStandardMembershipEconomics(
+  page: Page,
+  economics: (tier: MembershipTierName, index: number) => { price: string; bonusEntries: string; supply: string }
+): Promise<void> {
   for (const [index, tier] of STANDARD_MEMBERSHIP_TIERS.entries()) {
     const group = page.getByRole("group", { name: `Membership ${index + 1}: ${tier}`, exact: true });
     const values = economics(tier, index);

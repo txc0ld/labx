@@ -1,6 +1,15 @@
 import {
-  BaseError, ContractFunctionRevertedError, EstimateGasExecutionError, ExecutionRevertedError, HttpRequestError, InsufficientFundsError,
-  NonceTooLowError, RpcRequestError, TimeoutError, UnknownNodeError, WaitForTransactionReceiptTimeoutError
+  BaseError,
+  ContractFunctionRevertedError,
+  EstimateGasExecutionError,
+  ExecutionRevertedError,
+  HttpRequestError,
+  InsufficientFundsError,
+  NonceTooLowError,
+  RpcRequestError,
+  TimeoutError,
+  UnknownNodeError,
+  WaitForTransactionReceiptTimeoutError
 } from "viem";
 import { getNodeError } from "viem/utils";
 
@@ -8,15 +17,26 @@ import { getNodeError } from "viem/utils";
 export type ErrorCategory = "InsufficientFunds" | "NonceTooLow" | "EstimateGasRevert" | "Timeout" | "Rpc" | "Other";
 
 export class RunnerTimeoutError extends Error {
-  constructor() { super("The draw runner stopped waiting."); this.name = "RunnerTimeoutError"; }
+  constructor() {
+    super("The draw runner stopped waiting.");
+    this.name = "RunnerTimeoutError";
+  }
 }
 
 /** Settles with `work`, or rejects with RunnerTimeoutError after `ms`. It stops waiting; it cannot cancel the work. */
 export async function within<T>(work: Promise<T>, ms: number): Promise<T> {
-  if (!(ms > 0)) { work.catch(() => {}); throw new RunnerTimeoutError(); }
+  if (!(ms > 0)) {
+    work.catch(() => {});
+    throw new RunnerTimeoutError();
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new RunnerTimeoutError()), ms); })]);
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new RunnerTimeoutError()), ms);
+      })
+    ]);
   } finally {
     clearTimeout(timer);
   }
@@ -33,7 +53,8 @@ export function errorCategory(error: unknown): ErrorCategory {
   if (has(TimeoutError) || has(WaitForTransactionReceiptTimeoutError)) return "Timeout";
   if (has(InsufficientFundsError)) return "InsufficientFunds";
   if (has(NonceTooLowError)) return "NonceTooLow";
-  if (has(ExecutionRevertedError) || has(ContractFunctionRevertedError)) return has(EstimateGasExecutionError) ? "EstimateGasRevert" : "Other";
+  if (has(ExecutionRevertedError) || has(ContractFunctionRevertedError))
+    return has(EstimateGasExecutionError) ? "EstimateGasRevert" : "Other";
   if (has(RpcRequestError) || has(HttpRequestError)) return "Rpc";
   return "Other";
 }

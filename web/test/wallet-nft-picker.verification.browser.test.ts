@@ -27,7 +27,9 @@ async function waitForServer(url: string, server: ChildProcess, output: string[]
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
     if (server.exitCode !== null) throw new Error(`Next exited ${server.exitCode}: ${output.join("")}`);
-    try { if ((await fetch(url, { signal: AbortSignal.timeout(500) })).status < 500) return; } catch {}
+    try {
+      if ((await fetch(url, { signal: AbortSignal.timeout(500) })).status < 500) return;
+    } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error(`Next did not start: ${output.join("")}`);
@@ -35,8 +37,10 @@ async function waitForServer(url: string, server: ChildProcess, output: string[]
 
 function processGroupExists(server: ChildProcess) {
   if (!server.pid) return false;
-  try { process.kill(-server.pid, 0); return true; }
-  catch (error) {
+  try {
+    process.kill(-server.pid, 0);
+    return true;
+  } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "ESRCH") return false;
     throw error;
   }
@@ -56,7 +60,7 @@ async function stopOwnedServer(server?: ChildProcess) {
   process.kill(-server.pid, "SIGTERM");
   if (await waitForProcessGroupExit(server)) return;
   process.kill(-server.pid, "SIGKILL");
-  if (!await waitForProcessGroupExit(server)) throw new Error("Wallet NFT verification server process group did not exit.");
+  if (!(await waitForProcessGroupExit(server))) throw new Error("Wallet NFT verification server process group did not exit.");
 }
 
 run("wallet NFT picker adversarial browser behavior", () => {
@@ -92,7 +96,10 @@ run("wallet NFT picker adversarial browser behavior", () => {
     baseUrl = `http://127.0.0.1:${port}`;
     ownsDistPath = true;
     server = spawn("npm", ["run", "dev", "--", "--hostname", "127.0.0.1", "--port", String(port)], {
-      cwd: process.cwd(), detached: true, env: { ...process.env, ALCHEMY_NFT_API_KEY: "", NEXT_PUBLIC_SITE_URL: baseUrl, LABX_NEXT_DIST_DIR: ".next-wallet-nft-verification" }, stdio: ["ignore", "pipe", "pipe"]
+      cwd: process.cwd(),
+      detached: true,
+      env: { ...process.env, ALCHEMY_NFT_API_KEY: "", NEXT_PUBLIC_SITE_URL: baseUrl, LABX_NEXT_DIST_DIR: ".next-wallet-nft-verification" },
+      stdio: ["ignore", "pipe", "pipe"]
     });
     server.stdout?.on("data", chunk => output.push(String(chunk)));
     server.stderr?.on("data", chunk => output.push(String(chunk)));
@@ -103,32 +110,55 @@ run("wallet NFT picker adversarial browser behavior", () => {
     await page.route("**/api/wallet-nfts?**", async route => {
       const cursor = new URL(route.request().url()).searchParams.get("cursor");
       if (cursor === "next") {
-        await new Promise<void>(resolve => { releaseNextPage = resolve; });
-        await route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, chainId: 11155111, items: [
-          { contract: A, tokenId: "1", name: "First NFT", collection: "Alpha", image: null },
-          { contract: B, tokenId: "2", name: "Moved NFT", collection: "Beta", image: null }
-        ], nextCursor: "next" }) });
+        await new Promise<void>(resolve => {
+          releaseNextPage = resolve;
+        });
+        await route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            ok: true,
+            chainId: 11155111,
+            items: [
+              { contract: A, tokenId: "1", name: "First NFT", collection: "Alpha", image: null },
+              { contract: B, tokenId: "2", name: "Moved NFT", collection: "Beta", image: null }
+            ],
+            nextCursor: "next"
+          })
+        });
         return;
       }
       firstPageCalls += 1;
       const refreshed = firstPageCalls > 1;
-      await route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, chainId: 11155111,
-        items: refreshed ? [{ contract: C, tokenId: "3", name: "Fresh NFT", collection: "Gamma", image: null }] : [
-          { contract: A, tokenId: "1", name: "First NFT", collection: "Alpha", image: null },
-          { contract: C, tokenId: "3", name: "Fresh NFT", collection: "Gamma", image: null }
-        ],
-        nextCursor: refreshed ? null : "next" }) });
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          ok: true,
+          chainId: 11155111,
+          items: refreshed
+            ? [{ contract: C, tokenId: "3", name: "Fresh NFT", collection: "Gamma", image: null }]
+            : [
+                { contract: A, tokenId: "1", name: "First NFT", collection: "Alpha", image: null },
+                { contract: C, tokenId: "3", name: "Fresh NFT", collection: "Gamma", image: null }
+              ],
+          nextCursor: refreshed ? null : "next"
+        })
+      });
     });
     await page.goto(`${baseUrl}/verify-picker-fixture`, { waitUntil: "domcontentloaded" });
-    try { await page.waitForFunction(() => typeof window.__verifyResolveNextOwner === "function"); }
-    catch (error) { throw new Error(`${String(error)}\n${output.join("")}\n${(await page.locator("body").innerText()).slice(0, 4_000)}`); }
+    try {
+      await page.waitForFunction(() => typeof window.__verifyResolveNextOwner === "function");
+    } catch (error) {
+      throw new Error(`${String(error)}\n${output.join("")}\n${(await page.locator("body").innerText()).slice(0, 4_000)}`);
+    }
   }, 120_000);
 
   afterAll(async () => {
-    try { await browser?.close(); }
-    finally {
-      try { await stopOwnedServer(server); }
-      finally {
+    try {
+      await browser?.close();
+    } finally {
+      try {
+        await stopOwnedServer(server);
+      } finally {
         if (ownsRoutePath) rmSync(routePath, { recursive: true, force: true });
         if (ownsDistPath) rmSync(distPath, { recursive: true, force: true });
         if (originalNextEnv) writeFileSync(nextEnvPath, originalNextEnv);

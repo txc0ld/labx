@@ -21,7 +21,22 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
-import { createPublicClient, custom, decodeFunctionData, encodeFunctionData, encodeFunctionResult, erc20Abi, erc721Abi, keccak256, numberToHex, toBytes, zeroAddress, zeroHash, type Address, type Hex } from "viem";
+import {
+  createPublicClient,
+  custom,
+  decodeFunctionData,
+  encodeFunctionData,
+  encodeFunctionResult,
+  erc20Abi,
+  erc721Abi,
+  keccak256,
+  numberToHex,
+  toBytes,
+  zeroAddress,
+  zeroHash,
+  type Address,
+  type Hex
+} from "viem";
 import { raffleAbi } from "../../lib/chain/abi";
 import { encodeDraft, finishCreate } from "../../lib/chain/create-flow";
 import { serializeOwnerExecutionIntent } from "../../lib/chain/owner-execution";
@@ -49,7 +64,12 @@ const policy = fixtureTrust.expectedPolicy;
 const blockTime = (number: bigint) => 1_800_000_000n + number * 12n;
 const blockHash = (number: bigint) => keccak256(toBytes(`block ${number}`));
 const draft: DraftInput = {
-  nft: NFT, tokenId: 7n, salesEnd: blockTime(5_000n), reserveNonce: zeroHash, reserveCommit: keccak256(toBytes("commit")), title: "Night garden",
+  nft: NFT,
+  tokenId: 7n,
+  salesEnd: blockTime(5_000n),
+  reserveNonce: zeroHash,
+  reserveCommit: keccak256(toBytes("commit")),
+  title: "Night garden",
   packs: [{ name: "Member", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 20 }]
 };
 type Steps = { created: bigint; nftApproved?: bigint; locked?: bigint; reviewed?: bigint; opened?: bigint };
@@ -60,56 +80,123 @@ type Steps = { created: bigint; nftApproved?: bigint; locked?: bigint; reviewed?
  * given block and the head's number come from up-to-date nodes. `mined` holds the seller's sends the RPC knows, by hash.
  */
 function chain(contract: Address, head: bigint, steps: Steps) {
-  const state = { head, steps, lag: null as { block: bigint; until: number } | null, mined: new Map<Hex, { to: Address; input: Hex; nonce: number; block: bigint }>() };
-  const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, version: 3, address: contract, usdc: USDC, runtimeCodeHash: keccak256(CODE), deploymentBlock: 1n };
+  const state = {
+    head,
+    steps,
+    lag: null as { block: bigint; until: number } | null,
+    mined: new Map<Hex, { to: Address; input: Hex; nonce: number; block: bigint }>()
+  };
+  const manifest: DeploymentManifest = {
+    ...fixtureTrust,
+    chainId: 31337,
+    version: 3,
+    address: contract,
+    usdc: USDC,
+    runtimeCodeHash: keccak256(CODE),
+    deploymentBlock: 1n
+  };
   const reached = (step: bigint | undefined, block: bigint) => step !== undefined && block >= step;
   function raffleRead(functionName: string, block: bigint): unknown {
     const s = state.steps;
     switch (functionName) {
-      case "contractVersion": return 3n;
-      case "usdc": return USDC;
-      case "nextId": return reached(s.created, block) ? ID + 1n : ID;
+      case "contractVersion":
+        return 3n;
+      case "usdc":
+        return USDC;
+      case "nextId":
+        return reached(s.created, block) ? ID + 1n : ID;
       // Before the draft is created, its id reads as the empty struct, which the reader reports as "Raffle not found.".
-      case "getRaffle": return {
-        seller: reached(s.created, block) ? SELLER : zeroAddress, nft: NFT, tokenId: draft.tokenId, salesEnd: draft.salesEnd, createdAt: blockTime(s.created), drawnAt: 0n, vrfRequestedAt: 0n,
-        phase: reached(s.opened, block) ? 1 : 0, escrowed: reached(s.locked, block), snapshotted: false, revealed: false, reserveNonce: draft.reserveNonce,
-        reserveCommit: draft.reserveCommit, publicHash: zeroHash, lotCursor: 0n, snapshotTotal: 0n, principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n,
-        randomWord: 0n, winner: zeroAddress, packCount: 1, title: draft.title
-      };
-      case "getRafflePolicy": return policy;
-      case "getRaffleAdmission": return reached(s.reviewed, block)
-        ? { reviewRevision: 1n, approvedReviewHash: REVIEW_HASH, approvedBy: fixtureTrust.expectedOwner, approvedAtOpening: reached(s.opened, block) }
-        : { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: false };
-      case "draftReviewHash": return REVIEW_HASH;
-      case "getRaffleAccounting": return { grossPrincipal: 0n, buyerFees: 0n };
-      case "getPack": return { ...draft.packs[0], sold: 0, active: true };
-      case "lotCount": return 0n;
-      case "paused": return false;
-      case "owner": return fixtureTrust.expectedOwner;
+      case "getRaffle":
+        return {
+          seller: reached(s.created, block) ? SELLER : zeroAddress,
+          nft: NFT,
+          tokenId: draft.tokenId,
+          salesEnd: draft.salesEnd,
+          createdAt: blockTime(s.created),
+          drawnAt: 0n,
+          vrfRequestedAt: 0n,
+          phase: reached(s.opened, block) ? 1 : 0,
+          escrowed: reached(s.locked, block),
+          snapshotted: false,
+          revealed: false,
+          reserveNonce: draft.reserveNonce,
+          reserveCommit: draft.reserveCommit,
+          publicHash: zeroHash,
+          lotCursor: 0n,
+          snapshotTotal: 0n,
+          principalEscrow: 0n,
+          feeEscrow: 0n,
+          vrfRequestId: 0n,
+          randomWord: 0n,
+          winner: zeroAddress,
+          packCount: 1,
+          title: draft.title
+        };
+      case "getRafflePolicy":
+        return policy;
+      case "getRaffleAdmission":
+        return reached(s.reviewed, block)
+          ? {
+              reviewRevision: 1n,
+              approvedReviewHash: REVIEW_HASH,
+              approvedBy: fixtureTrust.expectedOwner,
+              approvedAtOpening: reached(s.opened, block)
+            }
+          : { reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: zeroAddress, approvedAtOpening: false };
+      case "draftReviewHash":
+        return REVIEW_HASH;
+      case "getRaffleAccounting":
+        return { grossPrincipal: 0n, buyerFees: 0n };
+      case "getPack":
+        return { ...draft.packs[0], sold: 0, active: true };
+      case "lotCount":
+        return 0n;
+      case "paused":
+        return false;
+      case "owner":
+        return fixtureTrust.expectedOwner;
       case "pendingOwner":
-      case "pendingCoordinator": return zeroAddress;
+      case "pendingCoordinator":
+        return zeroAddress;
       // The opening policy a listing would pin.
-      case "vrfCoordinator": return policy.coordinator;
-      case "treasury": return policy.treasury;
-      case "termsHash": return policy.termsHash;
-      case "keyHash": return policy.keyHash;
-      case "subscriptionId": return policy.subscriptionId;
-      case "callbackGasLimit": return policy.callbackGasLimit;
-      case "requestConfirmations": return policy.requestConfirmations;
-      case "nativePayment": return policy.nativePayment;
-      case "BUYER_FEE_BPS": return policy.buyerFeeBps;
-      case "SELLER_FEE_BPS": return policy.sellerFeeBps;
-      case "MIN_BUYER_FEE_USDC": return policy.minBuyerFeeUsdc;
-      case "openingPolicyHash": return POLICY_HASH;
+      case "vrfCoordinator":
+        return policy.coordinator;
+      case "treasury":
+        return policy.treasury;
+      case "termsHash":
+        return policy.termsHash;
+      case "keyHash":
+        return policy.keyHash;
+      case "subscriptionId":
+        return policy.subscriptionId;
+      case "callbackGasLimit":
+        return policy.callbackGasLimit;
+      case "requestConfirmations":
+        return policy.requestConfirmations;
+      case "nativePayment":
+        return policy.nativePayment;
+      case "BUYER_FEE_BPS":
+        return policy.buyerFeeBps;
+      case "SELLER_FEE_BPS":
+        return policy.sellerFeeBps;
+      case "MIN_BUYER_FEE_USDC":
+        return policy.minBuyerFeeUsdc;
+      case "openingPolicyHash":
+        return POLICY_HASH;
       case "ownerGeneration":
-      case "openingPolicyGeneration": return 0n;
-      case "ethPathEnabled": return false;
+      case "openingPolicyGeneration":
+        return 0n;
+      case "ethPathEnabled":
+        return false;
       case "DRAW_START_GRACE":
       case "VRF_ABORT_AFTER":
-      case "REVEAL_GRACE": return 604_800n;
+      case "REVEAL_GRACE":
+        return 604_800n;
       case "principalOf":
-      case "feeOf": return 0n;
-      default: throw new Error(`Unexpected read ${functionName}`);
+      case "feeOf":
+        return 0n;
+      default:
+        throw new Error(`Unexpected read ${functionName}`);
     }
   }
   function call(to: Address, data: Hex, block: bigint): Hex {
@@ -125,44 +212,87 @@ function chain(contract: Address, head: bigint, steps: Steps) {
     const { functionName } = decodeFunctionData({ abi: erc721Abi, data });
     const s = state.steps;
     const results: Record<string, unknown> = {
-      tokenURI: "", isApprovedForAll: false,
+      tokenURI: "",
+      isApprovedForAll: false,
       ownerOf: reached(s.locked, block) ? contract : SELLER,
       getApproved: reached(s.nftApproved, block) && !reached(s.locked, block) ? contract : zeroAddress
     };
     if (to !== NFT || !(functionName in results)) throw new Error(`Unexpected NFT read ${functionName}`);
     return encodeFunctionResult({ abi: erc721Abi, functionName, result: results[functionName] } as never);
   }
-  const latest = () => state.lag && Date.now() < state.lag.until ? state.lag.block : state.head;
-  const blockOf = (tag: unknown) => tag === "latest" ? latest() : BigInt(tag as Hex);
-  const client = createPublicClient({ transport: custom({ async request({ method, params }: { method: string; params?: unknown }) {
-    const args = (params ?? []) as readonly unknown[];
-    switch (method) {
-      case "eth_chainId": return numberToHex(31337);
-      case "eth_blockNumber": return numberToHex(state.head);
-      case "eth_getCode": return CODE;
-      case "eth_getBlockByNumber": {
-        const number = blockOf(args[0]);
-        if (number > state.head) return null;
-        return { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
-      }
-      case "eth_call": {
-        const { to, data } = args[0] as { to: Address; data: Hex };
-        return call(to, data, blockOf(args[1]));
-      }
-      case "eth_getTransactionByHash":
-      case "eth_getTransactionReceipt": {
-        const hash = args[0] as Hex, sent = state.mined.get(hash);
-        if (!sent) return null;
-        const at = { from: SELLER, to: sent.to, blockNumber: numberToHex(sent.block), blockHash: blockHash(sent.block), transactionIndex: "0x0", type: "0x0" };
-        return method === "eth_getTransactionByHash"
-          ? { ...at, hash, input: sent.input, value: "0x0", nonce: numberToHex(sent.nonce), gas: "0x30000", gasPrice: "0x1", chainId: numberToHex(31337), v: "0x1b", r: "0x1", s: "0x1" }
-          : { ...at, transactionHash: hash, status: "0x1", logs: [], logsBloom: `0x${"0".repeat(512)}`, gasUsed: "0x1", cumulativeGasUsed: "0x1", effectiveGasPrice: "0x1", contractAddress: null };
-      }
-      // The listed raffle has no sales yet.
-      case "eth_getLogs": return [];
-      default: throw new Error(`Unexpected RPC request ${method}`);
-    }
-  } }, { retryCount: 0 }) });
+  const latest = () => (state.lag && Date.now() < state.lag.until ? state.lag.block : state.head);
+  const blockOf = (tag: unknown) => (tag === "latest" ? latest() : BigInt(tag as Hex));
+  const client = createPublicClient({
+    transport: custom(
+      {
+        async request({ method, params }: { method: string; params?: unknown }) {
+          const args = (params ?? []) as readonly unknown[];
+          switch (method) {
+            case "eth_chainId":
+              return numberToHex(31337);
+            case "eth_blockNumber":
+              return numberToHex(state.head);
+            case "eth_getCode":
+              return CODE;
+            case "eth_getBlockByNumber": {
+              const number = blockOf(args[0]);
+              if (number > state.head) return null;
+              return { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
+            }
+            case "eth_call": {
+              const { to, data } = args[0] as { to: Address; data: Hex };
+              return call(to, data, blockOf(args[1]));
+            }
+            case "eth_getTransactionByHash":
+            case "eth_getTransactionReceipt": {
+              const hash = args[0] as Hex,
+                sent = state.mined.get(hash);
+              if (!sent) return null;
+              const at = {
+                from: SELLER,
+                to: sent.to,
+                blockNumber: numberToHex(sent.block),
+                blockHash: blockHash(sent.block),
+                transactionIndex: "0x0",
+                type: "0x0"
+              };
+              return method === "eth_getTransactionByHash"
+                ? {
+                    ...at,
+                    hash,
+                    input: sent.input,
+                    value: "0x0",
+                    nonce: numberToHex(sent.nonce),
+                    gas: "0x30000",
+                    gasPrice: "0x1",
+                    chainId: numberToHex(31337),
+                    v: "0x1b",
+                    r: "0x1",
+                    s: "0x1"
+                  }
+                : {
+                    ...at,
+                    transactionHash: hash,
+                    status: "0x1",
+                    logs: [],
+                    logsBloom: `0x${"0".repeat(512)}`,
+                    gasUsed: "0x1",
+                    cumulativeGasUsed: "0x1",
+                    effectiveGasPrice: "0x1",
+                    contractAddress: null
+                  };
+            }
+            // The listed raffle has no sales yet.
+            case "eth_getLogs":
+              return [];
+            default:
+              throw new Error(`Unexpected RPC request ${method}`);
+          }
+        }
+      },
+      { retryCount: 0 }
+    )
+  });
   const service = createRaffleService(client, manifest, memoryPendingJournal());
   return { state, service, manifest };
 }
@@ -175,8 +305,20 @@ function createSends(c: ReturnType<typeof chain>) {
   const receipts = new Map<Hex, CanonicalReceipt>();
   let nonce = 0;
   vi.spyOn(c.service, "prepare").mockImplementation(async ({ action }) => {
-    if (action.kind === "approvePrize") return { action, to: NFT, data: encodeFunctionData({ abi: erc721Abi, functionName: "approve", args: [c.manifest.address, draft.tokenId] }), value: 0n } as never;
-    if (action.kind === "escrow") return { action, to: c.manifest.address, data: encodeFunctionData({ abi: raffleAbi, functionName: "escrow", args: [action.id] }), value: 0n } as never;
+    if (action.kind === "approvePrize")
+      return {
+        action,
+        to: NFT,
+        data: encodeFunctionData({ abi: erc721Abi, functionName: "approve", args: [c.manifest.address, draft.tokenId] }),
+        value: 0n
+      } as never;
+    if (action.kind === "escrow")
+      return {
+        action,
+        to: c.manifest.address,
+        data: encodeFunctionData({ abi: raffleAbi, functionName: "escrow", args: [action.id] }),
+        value: 0n
+      } as never;
     throw new Error(`This Create does not send ${action.kind}.`);
   });
   vi.spyOn(c.service, "submit").mockImplementation(async ({ prepared, beforeRequest }) => {
@@ -198,12 +340,14 @@ function createSends(c: ReturnType<typeof chain>) {
 }
 
 async function connectWallet(account: Address = SELLER) {
-  const provider: WalletProvider = { async request({ method }) {
-    if (method === "eth_accounts" || method === "eth_requestAccounts") return [account];
-    if (method === "eth_chainId") return "0x7a69";
-    if (method === "wallet_switchEthereumChain") return null;
-    throw new Error(`Unexpected wallet request ${method}`);
-  } };
+  const provider: WalletProvider = {
+    async request({ method }) {
+      if (method === "eth_accounts" || method === "eth_requestAccounts") return [account];
+      if (method === "eth_chainId") return "0x7a69";
+      if (method === "wallet_switchEthereumChain") return null;
+      throw new Error(`Unexpected wallet request ${method}`);
+    }
+  };
   const wallet = new WalletSession(provider, 31337);
   await wallet.connect();
   return wallet;
@@ -213,8 +357,13 @@ async function connectWallet(account: Address = SELLER) {
 async function create(c: ReturnType<typeof chain>, wallet: WalletSession) {
   createSends(c);
   return finishCreate({
-    service: c.service, wallet, draft, record: { kind: "draft", data: encodeDraft(draft), creationHash: null, id: ID.toString(), pending: null },
-    save: () => undefined, assertIntent: () => undefined, onStep: () => undefined
+    service: c.service,
+    wallet,
+    draft,
+    record: { kind: "draft", data: encodeDraft(draft), creationHash: null, id: ID.toString(), pending: null },
+    save: () => undefined,
+    assertIntent: () => undefined,
+    onStep: () => undefined
   });
 }
 
@@ -234,14 +383,28 @@ afterEach(async () => {
  * `ready` holds, for up to ten seconds, `remount` unmounts the page and mounts it again, as a client-side navigation away
  * and back does, running `away` in between, and `click` presses the one button with that text.
  */
-async function render<P extends object>(load: () => Promise<(props: P) => React.ReactNode>, props: P, saved: Record<string, string> = {}, visible = false) {
+async function render<P extends object>(
+  load: () => Promise<(props: P) => React.ReactNode>,
+  props: P,
+  saved: Record<string, string> = {},
+  visible = false
+) {
   const { container, window, document } = installFakeDom();
   if (visible) Object.assign(document, { visibilityState: "visible" });
   const stored = new Map(Object.entries(saved));
   Object.assign(window, {
     localStorage: {
-      get length() { return stored.size; }, key: (index: number) => [...stored.keys()][index] ?? null,
-      getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, String(value)); }, removeItem: (key: string) => { stored.delete(key); }
+      get length() {
+        return stored.size;
+      },
+      key: (index: number) => [...stored.keys()][index] ?? null,
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        stored.set(key, String(value));
+      },
+      removeItem: (key: string) => {
+        stored.delete(key);
+      }
     },
     setInterval: (handler: () => void, ms: number) => setInterval(handler, ms),
     clearInterval: (timer: ReturnType<typeof setInterval>) => clearInterval(timer)
@@ -249,37 +412,67 @@ async function render<P extends object>(load: () => Promise<(props: P) => React.
   const { createRoot } = await import("react-dom/client");
   const component = await load();
   const root = createRoot(container as unknown as Element);
-  unmount.push(() => act(async () => { root.unmount(); }));
-  await act(async () => { root.render(createElement(component, props)); });
+  unmount.push(() =>
+    act(async () => {
+      root.unmount();
+    })
+  );
+  await act(async () => {
+    root.render(createElement(component, props));
+  });
   const text = () => container.textContent;
   return {
     text,
     async settle(ready: () => boolean) {
-      for (let step = 0; step < 400 && !ready(); step++) await act(async () => { await vi.advanceTimersByTimeAsync(25); });
+      for (let step = 0; step < 400 && !ready(); step++)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(25);
+        });
       if (!ready()) throw new Error(`The page did not settle: ${text()}`);
     },
     async remount(away?: () => Promise<void>) {
-      await act(async () => { root.render(null); });
+      await act(async () => {
+        root.render(null);
+      });
       if (away) await act(away);
-      await act(async () => { root.render(createElement(component, props)); });
+      await act(async () => {
+        root.render(createElement(component, props));
+      });
     },
     click: (name: string) => click(container, name)
   };
 }
 
 /** The seller's page for raffle 1, as the studio opens it, once `ready` holds and no read is running. */
-async function sellerPage(c: ReturnType<typeof chain>, wallet: WalletSession, saved: Record<string, string> = {}, ready = (_text: string) => true) {
-  const page = await render(async () => (await import("../../components/workflow/RaffleWorkspace")).RaffleWorkspace, {
-    mode: "seller", browser: { kind: "configured", service: c.service, wallet }, id: ID, termsHash: PUBLISHED_TERMS_HASH, availableActions,
-    recoverCommitment: async () => { throw new Error("Unexpected commitment recovery"); }
-  }, saved);
+async function sellerPage(
+  c: ReturnType<typeof chain>,
+  wallet: WalletSession,
+  saved: Record<string, string> = {},
+  ready = (_text: string) => true
+) {
+  const page = await render(
+    async () => (await import("../../components/workflow/RaffleWorkspace")).RaffleWorkspace,
+    {
+      mode: "seller",
+      browser: { kind: "configured", service: c.service, wallet },
+      id: ID,
+      termsHash: PUBLISHED_TERMS_HASH,
+      availableActions,
+      recoverCommitment: async () => {
+        throw new Error("Unexpected commitment recovery");
+      }
+    },
+    saved
+  );
   await page.settle(() => ready(page.text()) && !page.text().includes("Loading raffle") && !page.text().includes("Updating"));
   return page;
 }
 
 /** The seller's studio, as LiveSeller renders it, once its scan of the seller's raffles ends. */
 async function studio(c: ReturnType<typeof chain>, wallet: WalletSession) {
-  const page = await render(async () => (await import("../../components/workflow/SellerDashboard")).SellerDashboard, { browser: { kind: "configured", service: c.service, wallet } });
+  const page = await render(async () => (await import("../../components/workflow/SellerDashboard")).SellerDashboard, {
+    browser: { kind: "configured", service: c.service, wallet }
+  });
   await page.settle(() => page.text().includes(" total") || page.text().includes("couldn't be loaded"));
   return page;
 }
@@ -364,11 +557,24 @@ describe("FU-4 the raffle page's refresh after the recovery panel confirms a sen
   it("reads from the confirmed List's block while the node answering latest is behind it", async () => {
     vi.useFakeTimers();
     // LABx approved the draft at 103 and the seller's List was mined at 105, two blocks deep at head 106.
-    const c = chain("0x6666666666666666666666666666666666666604", 106n, { created: 100n, nftApproved: 101n, locked: 102n, reviewed: 103n, opened: 105n });
+    const c = chain("0x6666666666666666666666666666666666666604", 106n, {
+      created: 100n,
+      nftApproved: 101n,
+      locked: 102n,
+      reviewed: 103n,
+      opened: 105n
+    });
     const list = keccak256(toBytes("list raffle 1"));
-    c.state.mined.set(list, { to: c.manifest.address, input: encodeFunctionData({ abi: raffleAbi, functionName: "openWithPolicy", args: [ID, POLICY_HASH] }), nonce: 3, block: 105n });
+    c.state.mined.set(list, {
+      to: c.manifest.address,
+      input: encodeFunctionData({ abi: raffleAbi, functionName: "openWithPolicy", args: [ID, POLICY_HASH] }),
+      nonce: 3,
+      block: 105n
+    });
     // The seller reloaded while List was confirming, so its outcome checkpoint is saved and the new page's recovery checks it.
-    const saved = { [`labx:outcome:v1:31337:${c.manifest.address.toLowerCase()}:${c.manifest.runtimeCodeHash}:${SELLER.toLowerCase()}:${list}`]: list };
+    const saved = {
+      [`labx:outcome:v1:31337:${c.manifest.address.toLowerCase()}:${c.manifest.runtimeCodeHash}:${SELLER.toLowerCase()}:${list}`]: list
+    };
     const wallet = await connectWallet();
     // For the next second, "latest" comes from a node at block 104, before the List.
     c.state.lag = { block: 104n, until: Date.now() + 1_000 };
@@ -382,7 +588,13 @@ describe("FU-4 the raffle page's refresh after the recovery panel confirms a sen
 describe("FU2-2 the pages that mount after a List the raffle page confirmed", () => {
   it("control: with nothing confirmed in this page session, as after a full reload, the seller's page and the studio show the draft before its List", async () => {
     vi.useFakeTimers();
-    const c = chain("0x6666666666666666666666666666666666666607", 106n, { created: 100n, nftApproved: 101n, locked: 102n, reviewed: 103n, opened: 105n });
+    const c = chain("0x6666666666666666666666666666666666666607", 106n, {
+      created: 100n,
+      nftApproved: 101n,
+      locked: 102n,
+      reviewed: 103n,
+      opened: 105n
+    });
     const wallet = await connectWallet();
     // For the next second, "latest" comes from a node at block 104, before the List.
     c.state.lag = { block: 104n, until: Date.now() + 1_000 };
@@ -402,8 +614,15 @@ describe("FU2-2 the pages that mount after a List the raffle page confirmed", ()
   async function afterConfirmedList(contract: Address) {
     const c = chain(contract, 106n, { created: 100n, nftApproved: 101n, locked: 102n, reviewed: 103n, opened: 105n });
     const list = keccak256(toBytes("list raffle 1"));
-    c.state.mined.set(list, { to: c.manifest.address, input: encodeFunctionData({ abi: raffleAbi, functionName: "openWithPolicy", args: [ID, POLICY_HASH] }), nonce: 3, block: 105n });
-    const saved = { [`labx:outcome:v1:31337:${c.manifest.address.toLowerCase()}:${c.manifest.runtimeCodeHash}:${SELLER.toLowerCase()}:${list}`]: list };
+    c.state.mined.set(list, {
+      to: c.manifest.address,
+      input: encodeFunctionData({ abi: raffleAbi, functionName: "openWithPolicy", args: [ID, POLICY_HASH] }),
+      nonce: 3,
+      block: 105n
+    });
+    const saved = {
+      [`labx:outcome:v1:31337:${c.manifest.address.toLowerCase()}:${c.manifest.runtimeCodeHash}:${SELLER.toLowerCase()}:${list}`]: list
+    };
     const wallet = await connectWallet();
     c.state.lag = { block: 104n, until: Date.now() + 1_000 };
     const page = await sellerPage(c, wallet, saved, text => text.includes("Transaction confirmed"));
@@ -439,30 +658,66 @@ describe("FU2-2 the pages that mount after a List the raffle page confirmed", ()
  * before the page's first check, and otherwise that check finds the execution still pending. `locks` grants the page's Web
  * Locks, at once by default.
  */
-async function ownerReviewPage(contract: Address, executedBeforeCheck: boolean, locks = { request: async (_name: string, run: () => unknown) => run() }) {
+async function ownerReviewPage(
+  contract: Address,
+  executedBeforeCheck: boolean,
+  locks = { request: async (_name: string, run: () => unknown) => run() }
+) {
   const c = chain(contract, 105n, { created: 100n, nftApproved: 101n, locked: 102n });
   const owner = fixtureTrust.expectedOwner;
   const wallet = await connectWallet(owner);
   // Retiring the saved intent takes a Web Lock; react-dom reads the user agent when it loads.
   vi.stubGlobal("navigator", { userAgent: navigator.userAgent, locks });
   const execution = keccak256(toBytes("safe execution"));
-  const execute = () => { c.state.steps.reviewed = 106n; c.state.head = 107n; };
+  const execute = () => {
+    c.state.steps.reviewed = 106n;
+    c.state.head = 107n;
+  };
   vi.spyOn(c.service, "discoverOwnerExecutions").mockImplementation(async () => {
     if (executedBeforeCheck) execute();
-    return { candidates: [execution], cursor: undefined as never, scanned: { fromBlock: 105n, toBlock: c.state.head }, head: { number: c.state.head, hash: blockHash(c.state.head), timestamp: blockTime(c.state.head) }, caughtUp: true, reset: false };
+    return {
+      candidates: [execution],
+      cursor: undefined as never,
+      scanned: { fromBlock: 105n, toBlock: c.state.head },
+      head: { number: c.state.head, hash: blockHash(c.state.head), timestamp: blockTime(c.state.head) },
+      caughtUp: true,
+      reset: false
+    };
   });
-  vi.spyOn(c.service, "confirmOwnerExecution").mockImplementation(async () => c.state.steps.reviewed === undefined
-    ? { kind: "pending", hash: execution }
-    : { kind: "executed", hash: execution, blockNumber: 106n, state: "approved", review: await c.service.readAdmission({ id: ID }) });
+  vi.spyOn(c.service, "confirmOwnerExecution").mockImplementation(async () =>
+    c.state.steps.reviewed === undefined
+      ? { kind: "pending", hash: execution }
+      : { kind: "executed", hash: execution, blockNumber: 106n, state: "approved", review: await c.service.readAdmission({ id: ID }) }
+  );
   bench.browser = { kind: "configured", service: c.service, wallet };
   const intent: OwnerExecutionIntent = {
-    action: { kind: "approveRaffle", id: ID, expectedReviewHash: REVIEW_HASH, attestations: { canonicalProvenance: true, transferRestrictions: true, drawFunding: true } },
-    runtimeCodeHash: c.manifest.runtimeCodeHash, chainId: 31337, from: owner, to: c.manifest.address, value: 0n,
+    action: {
+      kind: "approveRaffle",
+      id: ID,
+      expectedReviewHash: REVIEW_HASH,
+      attestations: { canonicalProvenance: true, transferRestrictions: true, drawFunding: true }
+    },
+    runtimeCodeHash: c.manifest.runtimeCodeHash,
+    chainId: 31337,
+    from: owner,
+    to: c.manifest.address,
+    value: 0n,
     data: encodeFunctionData({ abi: raffleAbi, functionName: "approveRaffle", args: [ID, REVIEW_HASH] }),
-    reviewBlock: { number: 105n, hash: blockHash(105n), timestamp: blockTime(105n) }, ownerGeneration: 0n, openingPolicyGeneration: 0n, reviewRevision: 1n
+    reviewBlock: { number: 105n, hash: blockHash(105n), timestamp: blockTime(105n) },
+    ownerGeneration: 0n,
+    openingPolicyGeneration: 0n,
+    reviewRevision: 1n
   };
-  const saved = { [`labx:owner-review:v1:31337:${c.manifest.address.toLowerCase()}:${c.manifest.runtimeCodeHash}:${owner.toLowerCase()}:${ID}`]: serializeOwnerExecutionIntent(intent) };
-  const page = await render(async () => (await import("../../components/review/OwnerReview")).LiveOwnerReviewDetail, { id: ID.toString() }, saved, true);
+  const saved = {
+    [`labx:owner-review:v1:31337:${c.manifest.address.toLowerCase()}:${c.manifest.runtimeCodeHash}:${owner.toLowerCase()}:${ID}`]:
+      serializeOwnerExecutionIntent(intent)
+  };
+  const page = await render(
+    async () => (await import("../../components/review/OwnerReview")).LiveOwnerReviewDetail,
+    { id: ID.toString() },
+    saved,
+    true
+  );
   return { c, page, execute };
 }
 
@@ -480,7 +735,9 @@ describe("FU-11 the owner review page after a confirmed approval", () => {
   it("does not offer Approve again when it mounts again behind an approval its automatic check confirmed", async () => {
     vi.useFakeTimers();
     const review = await ownerReviewPage("0x6666666666666666666666666666666666666605", true);
-    await review.page.settle(() => review.page.text().includes("Approval recorded") && review.page.text().includes("Approved for current draft"));
+    await review.page.settle(
+      () => review.page.text().includes("Approval recorded") && review.page.text().includes("Approved for current draft")
+    );
     await reopenBehindApproval(review);
     expect(review.page.text()).toContain("Approved for current draft");
     expect(review.page.text()).not.toContain("Approve this raffle");
@@ -492,8 +749,12 @@ describe("FU-11 the owner review page after a confirmed approval", () => {
     const review = await ownerReviewPage("0x6666666666666666666666666666666666666606", false);
     await review.page.settle(() => review.page.text().includes("Check execution again"));
     review.execute();
-    await act(async () => { review.page.click("Check execution again"); });
-    await review.page.settle(() => review.page.text().includes("Approval recorded") && review.page.text().includes("Approved for current draft"));
+    await act(async () => {
+      review.page.click("Check execution again");
+    });
+    await review.page.settle(
+      () => review.page.text().includes("Approval recorded") && review.page.text().includes("Approved for current draft")
+    );
     await reopenBehindApproval(review);
     expect(review.page.text()).toContain("Approved for current draft");
     expect(review.page.text()).not.toContain("Approve this raffle");
@@ -506,9 +767,19 @@ function heldLock() {
   const queue: (() => void)[] = [];
   let held = true;
   return {
-    get waiting() { return queue.length; },
-    locks: { request: async (_name: string, run: () => unknown) => { if (held) await new Promise<void>(resolve => queue.push(resolve)); return run(); } },
-    release() { held = false; for (const resume of queue.splice(0)) resume(); }
+    get waiting() {
+      return queue.length;
+    },
+    locks: {
+      request: async (_name: string, run: () => unknown) => {
+        if (held) await new Promise<void>(resolve => queue.push(resolve));
+        return run();
+      }
+    },
+    release() {
+      held = false;
+      for (const resume of queue.splice(0)) resume();
+    }
   };
 }
 
@@ -520,7 +791,9 @@ describe("FU2-6 the owner review page left while its confirmed approval waits fo
     // The automatic check confirmed the approval and waits for the lock to retire the saved intent.
     await review.page.settle(() => lock.waiting > 0);
     // The owner goes back to the queue, the other tab releases the lock, and the owner opens the raffle again.
-    await reopenBehindApproval(review, async () => { lock.release(); });
+    await reopenBehindApproval(review, async () => {
+      lock.release();
+    });
     expect(review.page.text()).toContain("Approved for current draft");
     expect(review.page.text()).not.toContain("Approve this raffle");
     expect(review.page.text()).toContain("Review block107");
@@ -532,9 +805,13 @@ describe("FU2-6 the owner review page left while its confirmed approval waits fo
     const review = await ownerReviewPage("0x666666666666666666666666666666666666660d", false, lock.locks);
     await review.page.settle(() => review.page.text().includes("Check execution again"));
     review.execute();
-    await act(async () => { review.page.click("Check execution again"); });
+    await act(async () => {
+      review.page.click("Check execution again");
+    });
     await review.page.settle(() => lock.waiting > 0);
-    await reopenBehindApproval(review, async () => { lock.release(); });
+    await reopenBehindApproval(review, async () => {
+      lock.release();
+    });
     expect(review.page.text()).toContain("Approved for current draft");
     expect(review.page.text()).not.toContain("Approve this raffle");
     expect(review.page.text()).toContain("Review block107");

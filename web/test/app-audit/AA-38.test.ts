@@ -23,36 +23,56 @@ type ProviderAnswer = { response: Response; drained: boolean; cancelled: boolean
 function providerAnswer(status: number, text: string): ProviderAnswer {
   let sent = false;
   const answer = { drained: false, cancelled: false } as ProviderAnswer;
-  const body = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (sent) {
-        answer.drained = true;
-        controller.close();
-        return;
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        if (sent) {
+          answer.drained = true;
+          controller.close();
+          return;
+        }
+        sent = true;
+        controller.enqueue(new TextEncoder().encode(text));
+      },
+      cancel() {
+        answer.cancelled = true;
       }
-      sent = true;
-      controller.enqueue(new TextEncoder().encode(text));
     },
-    cancel() { answer.cancelled = true; }
-  }, { highWaterMark: 0 });
+    { highWaterMark: 0 }
+  );
   answer.response = new Response(body, { status, headers: { "Content-Type": "application/json" } });
   return answer;
 }
 
 /** Global fetch that answers with `answer`. Like undici, aborting the request cancels a body still unread. */
 function provider(answer: ProviderAnswer) {
-  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (_input, init) => {
-    const signal = init?.signal;
-    signal?.addEventListener("abort", () => { answer.response.body?.cancel(signal.reason).catch(() => undefined); }, { once: true });
-    return answer.response;
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (_input, init) => {
+      const signal = init?.signal;
+      signal?.addEventListener(
+        "abort",
+        () => {
+          answer.response.body?.cancel(signal.reason).catch(() => undefined);
+        },
+        { once: true }
+      );
+      return answer.response;
+    })
+  );
 }
 
 function released(answer: ProviderAnswer) {
   return answer.drained || answer.cancelled;
 }
 
-const payload: MailPayload = { from: "LABx <receipts@example.com>", to: "buyer@example.com", subject: "fixture", html: "<p>fixture</p>", text: "fixture" };
+const payload: MailPayload = {
+  from: "LABx <receipts@example.com>",
+  to: "buyer@example.com",
+  subject: "fixture",
+  html: "<p>fixture</p>",
+  text: "fixture"
+};
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -78,14 +98,18 @@ describe("Upstash store response bodies (AA-38)", () => {
   it("control: reads a successful read's body to the end", async () => {
     const answer = providerAnswer(200, JSON.stringify({ result: "saved commitment" }));
     provider(answer);
-    const read = await upstashStore("https://redis.example", "test-token").get("reserve:existing").catch((error: Error) => error.message);
+    const read = await upstashStore("https://redis.example", "test-token")
+      .get("reserve:existing")
+      .catch((error: Error) => error.message);
     expect({ read, bodyReleased: released(answer) }).toEqual({ read: "saved commitment", bodyReleased: true });
   });
 
   it("releases a refused read's body before failing the read", async () => {
     const answer = providerAnswer(503, JSON.stringify({ error: "unavailable" }));
     provider(answer);
-    const read = await upstashStore("https://redis.example", "test-token").get("reserve:existing").catch((error: Error) => error.message);
+    const read = await upstashStore("https://redis.example", "test-token")
+      .get("reserve:existing")
+      .catch((error: Error) => error.message);
     expect({ read, bodyReleased: released(answer) }).toEqual({ read: "Store request failed.", bodyReleased: true });
   });
 });

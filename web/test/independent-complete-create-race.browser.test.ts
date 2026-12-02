@@ -41,7 +41,8 @@ run("CompleteCreate identity refresh race", () => {
     const port = await freePort();
     baseUrl = `http://127.0.0.1:${port}`;
     server = spawn("npm", ["run", "dev", "--", "--hostname", "127.0.0.1", "--port", String(port)], {
-      cwd: process.cwd(), detached: true,
+      cwd: process.cwd(),
+      detached: true,
       env: { ...process.env, NEXT_PUBLIC_SITE_URL: baseUrl, LABX_NEXT_DIST_DIR: ".next-independent-complete-create-race" },
       stdio: ["ignore", "pipe", "pipe"]
     });
@@ -50,7 +51,9 @@ run("CompleteCreate identity refresh race", () => {
     const deadline = Date.now() + 90_000;
     while (Date.now() < deadline) {
       if (server.exitCode !== null) throw new Error(`Next exited ${server.exitCode}: ${output.join("")}`);
-      try { if ((await fetch(`${baseUrl}/verify-independent-complete-create-race`)).status < 500) break; } catch {}
+      try {
+        if ((await fetch(`${baseUrl}/verify-independent-complete-create-race`)).status < 500) break;
+      } catch {}
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
@@ -59,12 +62,17 @@ run("CompleteCreate identity refresh race", () => {
   }, 120_000);
 
   afterAll(async () => {
-    try { await browser?.close(); }
-    finally {
+    try {
+      await browser?.close();
+    } finally {
       if (server?.pid) {
-        try { process.kill(-server.pid, "SIGTERM"); } catch {}
+        try {
+          process.kill(-server.pid, "SIGTERM");
+        } catch {}
         await new Promise(resolve => setTimeout(resolve, 300));
-        try { process.kill(-server.pid, "SIGKILL"); } catch {}
+        try {
+          process.kill(-server.pid, "SIGKILL");
+        } catch {}
       }
       rmSync(routePath, { recursive: true, force: true });
       rmSync(distPath, { recursive: true, force: true });
@@ -85,6 +93,9 @@ run("CompleteCreate identity refresh race", () => {
     await expect.poll(() => create.textContent()).toBe("Create");
     expect(await create.isEnabled()).toBe(true);
     expect(await page.evaluate(() => window.__independentCompleteSubmitCalls)).toBe(0);
-    await page.getByRole("alert").filter({ hasText: /changed|resume/i }).waitFor();
+    await page
+      .getByRole("alert")
+      .filter({ hasText: /changed|resume/i })
+      .waitFor();
   }, 45_000);
 });

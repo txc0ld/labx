@@ -21,22 +21,38 @@ import { BUYER, replaceableSend, SENT } from "../fixtures/replaceable-send";
 function savedHashCheck(owner: TransactionOutcomes, service: RaffleService, wallet: WalletSessionPort) {
   return new Promise<"attention" | "settled" | "replaced">(resolve => {
     const run = { stop: undefined as (() => void) | undefined, done: false };
-    const report = (status: "attention" | "settled" | "replaced") => { run.done = true; run.stop?.(); resolve(status); };
-    run.stop = startSavedHashCheck({ owner, service, wallet, account: BUYER, hash: SENT, onAttention: () => report("attention"),
-      onSettled: replaced => report(replaced ? "replaced" : "settled"), visibility: { visible: () => true, onVisible: () => () => {} } });
+    const report = (status: "attention" | "settled" | "replaced") => {
+      run.done = true;
+      run.stop?.();
+      resolve(status);
+    };
+    run.stop = startSavedHashCheck({
+      owner,
+      service,
+      wallet,
+      account: BUYER,
+      hash: SENT,
+      onAttention: () => report("attention"),
+      onSettled: replaced => report(replaced ? "replaced" : "settled"),
+      visibility: { visible: () => true, onVisible: () => () => {} }
+    });
     if (run.done) run.stop();
   });
 }
 
 describe("AA-30 the recovery panel's manual check of a replaced send", () => {
   it("reports the send as replaced, so the checkout returns to its button and the panel re-reads the page", async () => {
-    const send = replaceableSend(), owner = createTransactionOutcomes(send.service, () => send.storage);
+    const send = replaceableSend(),
+      owner = createTransactionOutcomes(send.service, () => send.storage);
     await owner.recover(BUYER);
     send.cancel();
 
     // ResumeTransaction.check: resume the hash; the chain no longer knows it, so the account's nonces decide.
     const saved = await send.service.pending({ wallet: send.wallet });
-    const resumed = await owner.resume(SENT, send.wallet).then(() => null, (error: unknown) => error);
+    const resumed = await owner.resume(SENT, send.wallet).then(
+      () => null,
+      (error: unknown) => error
+    );
     expect(isTransactionNotFound(resumed)).toBe(true);
     if (!saved) throw new Error("The purchase's pending record is missing.");
     expect(await owner.settlePending({ wallet: send.wallet, expected: saved })).toEqual({ kind: "spent" });

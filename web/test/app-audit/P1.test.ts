@@ -5,7 +5,19 @@
  *
  * The reads go through the real raffle service. The RPC is a fake node whose head moves one block per tick.
  */
-import { createPublicClient, custom, decodeFunctionData, encodeFunctionResult, keccak256, numberToHex, toBytes, zeroAddress, zeroHash, type Address, type Hex } from "viem";
+import {
+  createPublicClient,
+  custom,
+  decodeFunctionData,
+  encodeFunctionResult,
+  keccak256,
+  numberToHex,
+  toBytes,
+  zeroAddress,
+  zeroHash,
+  type Address,
+  type Hex
+} from "viem";
 import { describe, expect, it } from "vitest";
 import { raffleAbi } from "../../lib/chain/abi";
 import { createRaffleService } from "../../lib/chain/service";
@@ -26,50 +38,106 @@ const blockTime = (number: bigint) => 1_800_000_000n + number * 12n;
 function result(functionName: string, args: readonly unknown[]): Hex {
   const encode = (value: unknown) => encodeFunctionResult({ abi: raffleAbi, functionName: functionName as never, result: value as never });
   switch (functionName) {
-    case "contractVersion": return encode(3n);
-    case "usdc": return encode(USDC);
-    case "getRaffle": return encode({
-      seller: SELLER, nft: NFT, tokenId: ID, salesEnd: blockTime(200n), createdAt: blockTime(1n), drawnAt: 0n, vrfRequestedAt: 0n,
-      phase: 1, escrowed: true, snapshotted: false, revealed: false, reserveNonce: zeroHash, reserveCommit: zeroHash, publicHash: zeroHash,
-      lotCursor: 0n, snapshotTotal: 0n, principalEscrow: 0n, feeEscrow: 0n, vrfRequestId: 0n, randomWord: 0n, winner: zeroAddress,
-      packCount: PACKS, title: "Raffle 7"
-    });
-    case "paused": return encode(false);
-    case "owner": return encode(fixtureTrust.expectedOwner);
-    case "ethPathEnabled": return encode(false);
-    case "DRAW_START_GRACE": case "VRF_ABORT_AFTER": case "REVEAL_GRACE": return encode(604_800n);
-    case "getRafflePolicy": return encode(fixtureTrust.expectedPolicy);
-    case "lotCount": return encode(0n);
-    case "getRaffleAccounting": return encode({ grossPrincipal: 0n, buyerFees: 0n });
-    case "getPack": return encode({ name: `Tier ${args[1]}`, priceUsdc: 5_000_000n, bonusEntries: 1, maxSupply: 500, sold: 0, active: true });
-    case "getRaffleAdmission": return encode({ reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: fixtureTrust.expectedOwner, approvedAtOpening: true });
-    default: throw new Error(`Unexpected call ${functionName}`);
+    case "contractVersion":
+      return encode(3n);
+    case "usdc":
+      return encode(USDC);
+    case "getRaffle":
+      return encode({
+        seller: SELLER,
+        nft: NFT,
+        tokenId: ID,
+        salesEnd: blockTime(200n),
+        createdAt: blockTime(1n),
+        drawnAt: 0n,
+        vrfRequestedAt: 0n,
+        phase: 1,
+        escrowed: true,
+        snapshotted: false,
+        revealed: false,
+        reserveNonce: zeroHash,
+        reserveCommit: zeroHash,
+        publicHash: zeroHash,
+        lotCursor: 0n,
+        snapshotTotal: 0n,
+        principalEscrow: 0n,
+        feeEscrow: 0n,
+        vrfRequestId: 0n,
+        randomWord: 0n,
+        winner: zeroAddress,
+        packCount: PACKS,
+        title: "Raffle 7"
+      });
+    case "paused":
+      return encode(false);
+    case "owner":
+      return encode(fixtureTrust.expectedOwner);
+    case "ethPathEnabled":
+      return encode(false);
+    case "DRAW_START_GRACE":
+    case "VRF_ABORT_AFTER":
+    case "REVEAL_GRACE":
+      return encode(604_800n);
+    case "getRafflePolicy":
+      return encode(fixtureTrust.expectedPolicy);
+    case "lotCount":
+      return encode(0n);
+    case "getRaffleAccounting":
+      return encode({ grossPrincipal: 0n, buyerFees: 0n });
+    case "getPack":
+      return encode({ name: `Tier ${args[1]}`, priceUsdc: 5_000_000n, bonusEntries: 1, maxSupply: 500, sold: 0, active: true });
+    case "getRaffleAdmission":
+      return encode({ reviewRevision: 1n, approvedReviewHash: zeroHash, approvedBy: fixtureTrust.expectedOwner, approvedAtOpening: true });
+    default:
+      throw new Error(`Unexpected call ${functionName}`);
   }
 }
 
 /** A node at `head` serving `code` at the raffle address. `requests` counts every request by method and every eth_call by function. */
 function fakeNode(code: Hex = CODE) {
   const node = { head: 100n, requests: {} as Record<string, number> };
-  const count = (key: string) => { node.requests[key] = (node.requests[key] ?? 0) + 1; };
-  const client = createPublicClient({ transport: custom({ async request({ method, params }: { method: string; params?: unknown }) {
-    const args = (params ?? []) as readonly unknown[];
-    count(method);
-    switch (method) {
-      case "eth_chainId": return numberToHex(31337);
-      case "eth_getBlockByNumber": {
-        const number = args[0] === "latest" ? node.head : BigInt(args[0] as Hex);
-        return number > node.head ? null : { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
-      }
-      case "eth_getCode": return code;
-      case "eth_call": {
-        const { functionName, args: callArgs } = decodeFunctionData({ abi: raffleAbi, data: (args[0] as { data: Hex }).data });
-        count(functionName);
-        return result(functionName, callArgs ?? []);
-      }
-      default: throw new Error(`Unexpected RPC ${method}`);
-    }
-  } }, { retryCount: 0 }) });
-  const manifest: DeploymentManifest = { ...fixtureTrust, chainId: 31337, address: LABX, runtimeCodeHash: keccak256(CODE), version: 3, deploymentBlock: 1n, usdc: USDC };
+  const count = (key: string) => {
+    node.requests[key] = (node.requests[key] ?? 0) + 1;
+  };
+  const client = createPublicClient({
+    transport: custom(
+      {
+        async request({ method, params }: { method: string; params?: unknown }) {
+          const args = (params ?? []) as readonly unknown[];
+          count(method);
+          switch (method) {
+            case "eth_chainId":
+              return numberToHex(31337);
+            case "eth_getBlockByNumber": {
+              const number = args[0] === "latest" ? node.head : BigInt(args[0] as Hex);
+              return number > node.head
+                ? null
+                : { number: numberToHex(number), hash: blockHash(number), timestamp: numberToHex(blockTime(number)) };
+            }
+            case "eth_getCode":
+              return code;
+            case "eth_call": {
+              const { functionName, args: callArgs } = decodeFunctionData({ abi: raffleAbi, data: (args[0] as { data: Hex }).data });
+              count(functionName);
+              return result(functionName, callArgs ?? []);
+            }
+            default:
+              throw new Error(`Unexpected RPC ${method}`);
+          }
+        }
+      },
+      { retryCount: 0 }
+    )
+  });
+  const manifest: DeploymentManifest = {
+    ...fixtureTrust,
+    chainId: 31337,
+    address: LABX,
+    runtimeCodeHash: keccak256(CODE),
+    version: 3,
+    deploymentBlock: 1n,
+    usdc: USDC
+  };
   return { node, service: createRaffleService(client, manifest) };
 }
 
@@ -92,10 +160,22 @@ describe("P1 attest() and the read after it", () => {
       expect(snapshot.block).toEqual({ number: node.head, hash: blockHash(node.head), timestamp: blockTime(node.head) });
       expect(snapshot.raffle.title).toBe("Raffle 7");
     };
-    expect(await attestationRequests(node, tick)).toEqual({ eth_chainId: 3, eth_getBlockByNumber: 3, eth_getCode: 1, contractVersion: 1, usdc: 1 });
+    expect(await attestationRequests(node, tick)).toEqual({
+      eth_chainId: 3,
+      eth_getBlockByNumber: 3,
+      eth_getCode: 1,
+      contractVersion: 1,
+      usdc: 1
+    });
     for (let block = 101n; block <= 103n; block++) {
       node.head = block;
-      expect(await attestationRequests(node, tick), `block ${block}`).toEqual({ eth_chainId: 3, eth_getBlockByNumber: 3, eth_getCode: 1, contractVersion: 1, usdc: 1 });
+      expect(await attestationRequests(node, tick), `block ${block}`).toEqual({
+        eth_chainId: 3,
+        eth_getBlockByNumber: 3,
+        eth_getCode: 1,
+        contractVersion: 1,
+        usdc: 1
+      });
     }
   });
 

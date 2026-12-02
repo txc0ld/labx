@@ -28,7 +28,9 @@ run("independent wallet reload and explicit disconnect journey", () => {
       Object.defineProperty(window, "ethereum", {
         configurable: true,
         get: () => current,
-        set: (provider: Provider) => { current = wrap(provider); }
+        set: (provider: Provider) => {
+          current = wrap(provider);
+        }
       });
     });
   }, 90_000);
@@ -48,7 +50,9 @@ run("independent wallet reload and explicit disconnect journey", () => {
     await page.reload();
     await page.locator(".wallet-identity").waitFor({ timeout: 15_000 });
     expect(await page.locator(".wallet-identity").textContent()).toBe(originalIdentity);
-    const restorationMethods = await page.evaluate(() => (window as unknown as { __independentRestoreMethods: string[] }).__independentRestoreMethods);
+    const restorationMethods = await page.evaluate(
+      () => (window as unknown as { __independentRestoreMethods: string[] }).__independentRestoreMethods
+    );
     expect(restorationMethods.length).toBeGreaterThanOrEqual(4);
     expect(restorationMethods.every(method => method === "eth_accounts" || method === "eth_chainId")).toBe(true);
 
@@ -61,6 +65,8 @@ run("independent wallet reload and explicit disconnect journey", () => {
     await page.reload();
     await page.getByRole("button", { name: "Connect wallet", exact: true }).waitFor();
     expect(await page.locator(".wallet-identity").count()).toBe(0);
-    expect(await page.evaluate(() => (window as unknown as { __independentRestoreMethods: string[] }).__independentRestoreMethods)).toEqual([]);
+    expect(await page.evaluate(() => (window as unknown as { __independentRestoreMethods: string[] }).__independentRestoreMethods)).toEqual(
+      []
+    );
   }, 90_000);
 });

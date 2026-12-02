@@ -1,6 +1,16 @@
 import {
-  decodeFunctionResult, encodeFunctionData, keccak256, NonceTooLowError, parseAbi, toHex, TransactionNotFoundError, zeroAddress,
-  type Address, type Hex, type PrivateKeyAccount, type PublicClient
+  decodeFunctionResult,
+  encodeFunctionData,
+  keccak256,
+  NonceTooLowError,
+  parseAbi,
+  toHex,
+  TransactionNotFoundError,
+  zeroAddress,
+  type Address,
+  type Hex,
+  type PrivateKeyAccount,
+  type PublicClient
 } from "viem";
 import { raffleAbi } from "../chain/abi";
 import { actionBuilder } from "../chain/actions";
@@ -64,12 +74,19 @@ async function safeControllers(client: Client, address: Address, blockNumber: bi
     if (!delegateCode || delegateCode === "0x") return [];
   }
   const [owners, [modules, next]] = await Promise.all([
-    safeCall(client, address, blockNumber, encodeFunctionData({ abi: safeAbi, functionName: "getOwners" }),
-      data => decodeFunctionResult({ abi: safeAbi, functionName: "getOwners", data })),
-    safeCall(client, address, blockNumber, encodeFunctionData({ abi: safeAbi, functionName: "getModulesPaginated", args: [SAFE_SENTINEL, SAFE_MODULE_PAGE] }),
-      data => decodeFunctionResult({ abi: safeAbi, functionName: "getModulesPaginated", data }))
+    safeCall(client, address, blockNumber, encodeFunctionData({ abi: safeAbi, functionName: "getOwners" }), data =>
+      decodeFunctionResult({ abi: safeAbi, functionName: "getOwners", data })
+    ),
+    safeCall(
+      client,
+      address,
+      blockNumber,
+      encodeFunctionData({ abi: safeAbi, functionName: "getModulesPaginated", args: [SAFE_SENTINEL, SAFE_MODULE_PAGE] }),
+      data => decodeFunctionResult({ abi: safeAbi, functionName: "getModulesPaginated", data })
+    )
   ]);
-  if (!sameAddress(next, SAFE_SENTINEL) && !sameAddress(next, zeroAddress)) throw new Error("A Safe has more modules than the runner reads.");
+  if (!sameAddress(next, SAFE_SENTINEL) && !sameAddress(next, zeroAddress))
+    throw new Error("A Safe has more modules than the runner reads.");
   return [...owners, ...modules];
 }
 
@@ -81,8 +98,17 @@ async function safeCall<T>(client: Client, address: Address, blockNumber: bigint
   return decode(await client.request({ method: "eth_call", params: [{ to: address, data }, toHex(blockNumber)] }));
 }
 
-export function createDrawChain({ client, manifest, account }: { client: PublicClient; manifest: DeploymentManifest; account: PrivateKeyAccount }): DrawChain {
-  const reader = createReader(client, manifest), build = actionBuilder(client, manifest, reader);
+export function createDrawChain({
+  client,
+  manifest,
+  account
+}: {
+  client: PublicClient;
+  manifest: DeploymentManifest;
+  account: PrivateKeyAccount;
+}): DrawChain {
+  const reader = createReader(client, manifest),
+    build = actionBuilder(client, manifest, reader);
   const runner = account.address;
   const session = { kind: "connected", account: runner, chainId: manifest.chainId, revision: 0 } as const;
   return {
@@ -98,13 +124,21 @@ export function createDrawChain({ client, manifest, account }: { client: PublicC
       const end = Date.now() + timeoutMs;
       const at = await within(reader.checkedBlock(), timeoutMs);
       const base = { address: manifest.address, abi: raffleAbi, blockNumber: at.number } as const;
-      const [nextId, drawStartGrace, revealGrace] = await within(Promise.all([
-        client.readContract({ ...base, functionName: "nextId" }),
-        client.readContract({ ...base, functionName: "DRAW_START_GRACE" }),
-        client.readContract({ ...base, functionName: "REVEAL_GRACE" })
-      ]), end - Date.now());
+      const [nextId, drawStartGrace, revealGrace] = await within(
+        Promise.all([
+          client.readContract({ ...base, functionName: "nextId" }),
+          client.readContract({ ...base, functionName: "DRAW_START_GRACE" }),
+          client.readContract({ ...base, functionName: "REVEAL_GRACE" })
+        ]),
+        end - Date.now()
+      );
       const result = await scanRaffles({
-        cursor, lowWater, open, nextId, limit, timeoutMs: end - Date.now(),
+        cursor,
+        lowWater,
+        open,
+        nextId,
+        limit,
+        timeoutMs: end - Date.now(),
         read: id => client.readContract({ ...base, functionName: "getRaffle", args: [id] }),
         keep: raffle => mayNeedRunner(raffle, { now: at.timestamp, drawStartGrace, revealGrace }),
         final: finalPhase
@@ -129,7 +163,7 @@ export function createDrawChain({ client, manifest, account }: { client: PublicC
         suggestFees(client),
         client.estimateGas({ account: runner, to: prepared.to, data: prepared.data, value: 0n })
       ]);
-      return { gasLimit: gas * 6n / 5n, ...fees };
+      return { gasLimit: (gas * 6n) / 5n, ...fees };
     },
     async pendingAt(hash, nonce) {
       try {
@@ -142,8 +176,15 @@ export function createDrawChain({ client, manifest, account }: { client: PublicC
     },
     async sign(prepared, nonce, quote) {
       const serializedTransaction = await account.signTransaction({
-        type: "eip1559", chainId: manifest.chainId, to: prepared.to, data: prepared.data, value: 0n, nonce,
-        gas: quote.gasLimit, maxFeePerGas: quote.maxFeePerGas, maxPriorityFeePerGas: quote.maxPriorityFeePerGas
+        type: "eip1559",
+        chainId: manifest.chainId,
+        to: prepared.to,
+        data: prepared.data,
+        value: 0n,
+        nonce,
+        gas: quote.gasLimit,
+        maxFeePerGas: quote.maxFeePerGas,
+        maxPriorityFeePerGas: quote.maxPriorityFeePerGas
       });
       return { hash: keccak256(serializedTransaction), serializedTransaction };
     },
@@ -152,7 +193,9 @@ export function createDrawChain({ client, manifest, account }: { client: PublicC
         await within(client.sendRawTransaction({ serializedTransaction }), timeoutMs);
         return { kind: "sent", hash };
       } catch (error) {
-        return broadcastRefused(error) ? { kind: "refused", error: errorCategory(error) } : { kind: "unknown", hash, error: errorCategory(error) };
+        return broadcastRefused(error)
+          ? { kind: "refused", error: errorCategory(error) }
+          : { kind: "unknown", hash, error: errorCategory(error) };
       }
     },
     async wait(hash, timeoutMs) {

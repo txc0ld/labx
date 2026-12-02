@@ -20,7 +20,9 @@ type DeliveryReservation = {
 };
 
 export class NotificationSendCapacityError extends Error {
-  constructor() { super("Notification send capacity is unavailable."); }
+  constructor() {
+    super("Notification send capacity is unavailable.");
+  }
 }
 
 export type NotificationDeliveryResult =
@@ -157,7 +159,7 @@ async function deliverReservedMail(args: {
     return { status: "reconciliation-required", reason: parseReconciliation(reconciliationAfterSend), key: args.key };
   }
   const firstAcceptance = await args.store.setIfAbsent({ [acceptedKey]: "accepted" });
-  if (await args.store.get(acceptedKey) !== "accepted") throw new Error("Notification acceptance was not persisted.");
+  if ((await args.store.get(acceptedKey)) !== "accepted") throw new Error("Notification acceptance was not persisted.");
   return { status: "accepted", repeated: !firstAcceptance, key: args.key };
 }
 
@@ -183,30 +185,20 @@ function requireDeliveryConfig(from: string, transportIdentity: string, origin: 
     throw new Error("Notification delivery configuration is invalid.");
   }
   requireMailConfig(from, transportIdentity, now);
-  if (
-    parsedOrigin.origin !== origin
-    || (parsedOrigin.protocol !== "https:" && parsedOrigin.hostname !== "localhost")
-  ) throw new Error("Notification delivery configuration is invalid.");
+  if (parsedOrigin.origin !== origin || (parsedOrigin.protocol !== "https:" && parsedOrigin.hostname !== "localhost"))
+    throw new Error("Notification delivery configuration is invalid.");
 }
 
 function requireMailConfig(from: string, transportIdentity: string, now: number): void {
-  if (
-    !from || /[\r\n]/.test(from)
-    || !/^[0-9a-f]{64}$/.test(transportIdentity)
-    || !Number.isSafeInteger(now) || now < 0
-  ) throw new Error("Notification delivery configuration is invalid.");
+  if (!from || /[\r\n]/.test(from) || !/^[0-9a-f]{64}$/.test(transportIdentity) || !Number.isSafeInteger(now) || now < 0)
+    throw new Error("Notification delivery configuration is invalid.");
 }
 
 function notificationPayload(from: string, origin: string, event: NotificationEvent): MailPayload {
   const link = new URL(event.href, origin).href;
   const subject = `[LABx] ${event.label}: Raffle #${event.raffleId}`;
   const network = NETWORKS[configuredChainId()].shortName;
-  const text = [
-    event.label,
-    `Raffle #${event.raffleId}`,
-    `Recorded on ${network} at ${event.occurredAt}.`,
-    link
-  ].join("\n");
+  const text = [event.label, `Raffle #${event.raffleId}`, `Recorded on ${network} at ${event.occurredAt}.`, link].join("\n");
   const anchor = ["<a", `href=${JSON.stringify(link)}`, ">View raffle</a>"].join(" ");
   const html = `<p><strong>${event.label}</strong></p><p>Raffle #${event.raffleId}</p><p>Recorded on ${network} at ${event.occurredAt}.</p><p>${anchor}</p>`;
   return { from, to: ADMIN_NOTIFICATION_RECIPIENT, subject, text, html };
@@ -219,10 +211,7 @@ function connectionTestPayload(from: string): MailPayload {
   return { from, to: ADMIN_NOTIFICATION_RECIPIENT, subject, text, html };
 }
 
-function parseReservation(
-  raw: string,
-  expected: { identity: string; deployment: string; binding: unknown }
-): DeliveryReservation {
+function parseReservation(raw: string, expected: { identity: string; deployment: string; binding: unknown }): DeliveryReservation {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -238,12 +227,17 @@ function parseReservation(
   const transportIdentity = Reflect.get(value, "transportIdentity");
   const payload = Reflect.get(value, "payload");
   if (
-    version !== 1 || identity !== expected.identity || deployment !== expected.deployment
-    || !Number.isSafeInteger(createdAt) || createdAt < 0
-    || typeof transportIdentity !== "string" || !/^[0-9a-f]{64}$/.test(transportIdentity)
-    || JSON.stringify(binding) !== JSON.stringify(expected.binding)
-    || !isMailPayload(payload)
-  ) throw new Error("Notification delivery record is invalid.");
+    version !== 1 ||
+    identity !== expected.identity ||
+    deployment !== expected.deployment ||
+    !Number.isSafeInteger(createdAt) ||
+    createdAt < 0 ||
+    typeof transportIdentity !== "string" ||
+    !/^[0-9a-f]{64}$/.test(transportIdentity) ||
+    JSON.stringify(binding) !== JSON.stringify(expected.binding) ||
+    !isMailPayload(payload)
+  )
+    throw new Error("Notification delivery record is invalid.");
   return {
     version,
     identity,
@@ -255,11 +249,7 @@ function parseReservation(
   };
 }
 
-function reconciliationReason(
-  reservation: DeliveryReservation,
-  transportIdentity: string,
-  now: number
-): ReconciliationReason | null {
+function reconciliationReason(reservation: DeliveryReservation, transportIdentity: string, now: number): ReconciliationReason | null {
   if (reservation.transportIdentity !== transportIdentity) return "provider-identity-changed";
   if (reservation.createdAt - now > CLOCK_SKEW_MS || now - reservation.createdAt >= RETRY_WINDOW_MS) return "retry-window-ended";
   return null;
@@ -278,19 +268,26 @@ function parseReconciliation(raw: string): ReconciliationReason {
   const reason = Reflect.get(value, "reason");
   const recordedAt = Reflect.get(value, "recordedAt");
   if (
-    (reason !== "provider-identity-changed" && reason !== "payload-configuration-changed" && reason !== "retry-window-ended" && reason !== "invalid-record")
-    || !Number.isSafeInteger(recordedAt) || recordedAt < 0
-  ) throw new Error("Notification reconciliation record is invalid.");
+    (reason !== "provider-identity-changed" &&
+      reason !== "payload-configuration-changed" &&
+      reason !== "retry-window-ended" &&
+      reason !== "invalid-record") ||
+    !Number.isSafeInteger(recordedAt) ||
+    recordedAt < 0
+  )
+    throw new Error("Notification reconciliation record is invalid.");
   return reason;
 }
 
 function isMailPayload(value: unknown): value is MailPayload {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  return typeof Reflect.get(value, "from") === "string"
-    && Reflect.get(value, "to") === ADMIN_NOTIFICATION_RECIPIENT
-    && typeof Reflect.get(value, "subject") === "string"
-    && typeof Reflect.get(value, "text") === "string"
-    && typeof Reflect.get(value, "html") === "string";
+  return (
+    typeof Reflect.get(value, "from") === "string" &&
+    Reflect.get(value, "to") === ADMIN_NOTIFICATION_RECIPIENT &&
+    typeof Reflect.get(value, "subject") === "string" &&
+    typeof Reflect.get(value, "text") === "string" &&
+    typeof Reflect.get(value, "html") === "string"
+  );
 }
 
 function checkedClock(clock: () => number): number {

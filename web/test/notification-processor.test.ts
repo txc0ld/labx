@@ -12,10 +12,14 @@ const event = (id: number, kind: NotificationEvent["kind"] = "draft-created"): N
   kind,
   eventName: kind === "draft-created" ? "RaffleCreated" : "Opened",
   label: kind === "draft-created" ? "Draft awaiting review" : "Raffle live",
-  raffleId: String(id), blockNumber: "101", blockHash: finalizedHash,
-  transactionHash: `0x${id.toString(16).padStart(64, "0")}`, logIndex: id,
+  raffleId: String(id),
+  blockNumber: "101",
+  blockHash: finalizedHash,
+  transactionHash: `0x${id.toString(16).padStart(64, "0")}`,
+  logIndex: id,
   transactionIndex: id,
-  occurredAt: "2026-10-09T01:00:00.000Z", href: kind === "draft-created" ? `/review/${id}` : `/piece/${id}`
+  occurredAt: "2026-10-09T01:00:00.000Z",
+  href: kind === "draft-created" ? `/review/${id}` : `/piece/${id}`
 });
 
 function source(events: NotificationEvent[] = []): NotificationProcessorSource {
@@ -23,8 +27,14 @@ function source(events: NotificationEvent[] = []): NotificationProcessorSource {
     deployment: "11155111:0x8b0332d0ca48908e174f42ea1b3123e63f3f4327",
     origin: "https://labx.example",
     latest: { number: 100n, hash: activationHash, timestamp: 1n },
-    async finalized() { return { number: 101n, hash: finalizedHash, timestamp: 2n }; },
-    async block(number) { return number === 100n ? { number, hash: activationHash, timestamp: 1n, gasLimit: 30_000_000n } : { number, hash: finalizedHash, timestamp: 2n, gasLimit: 30_000_000n }; },
+    async finalized() {
+      return { number: 101n, hash: finalizedHash, timestamp: 2n };
+    },
+    async block(number) {
+      return number === 100n
+        ? { number, hash: activationHash, timestamp: 1n, gasLimit: 30_000_000n }
+        : { number, hash: finalizedHash, timestamp: 2n, gasLimit: 30_000_000n };
+    },
     async events(fromBlock, toBlock) {
       return {
         events,
@@ -37,7 +47,8 @@ function source(events: NotificationEvent[] = []): NotificationProcessorSource {
 }
 
 const config = { from: "LABx <alerts@example.com>", transportIdentity: "a".repeat(64) };
-const reservationKey = (item: NotificationEvent, deployment: string) => `raffle-notification:${keccak256(toBytes(`${deployment}:${item.blockHash}:${item.transactionHash}:${item.logIndex}:${item.eventName}`))}`;
+const reservationKey = (item: NotificationEvent, deployment: string) =>
+  `raffle-notification:${keccak256(toBytes(`${deployment}:${item.blockHash}:${item.transactionHash}:${item.logIndex}:${item.eventName}`))}`;
 
 describe("notification processor", () => {
   it("only records the activation boundary on the first run", async () => {
@@ -73,7 +84,10 @@ describe("notification processor", () => {
     input.block = async number => ({ number, hash: number === 100n ? canonicalHash : finalizedHash, timestamp: 1n, gasLimit: 30_000_000n });
     const events = vi.spyOn(input, "events");
     const sender = vi.fn(async () => true);
-    expect(await processNotifications({ store, source: input, sender, ...config, now: 2_000 })).toMatchObject({ status: "idle", finalizedBlock: "99" });
+    expect(await processNotifications({ store, source: input, sender, ...config, now: 2_000 })).toMatchObject({
+      status: "idle",
+      finalizedBlock: "99"
+    });
     expect(events).not.toHaveBeenCalled();
     expect(sender).not.toHaveBeenCalled();
     expect(await store.get(`${prefix}:activation-verified`)).toBeNull();
@@ -82,8 +96,17 @@ describe("notification processor", () => {
     const report = await processNotifications({ store, source: input, sender, ...config, now: 3_000 });
     expect(report).toMatchObject({ status: "ok", activationBlock: "100", ingestedEvents: 1, accepted: 1 });
     expect(sender).toHaveBeenCalledTimes(1);
-    expect(JSON.parse((await store.get(`${prefix}:activation`))!)).toEqual({ version: 1, deployment: input.deployment, blockNumber: "100", blockHash: canonicalHash });
-    expect(JSON.parse((await store.get(`${prefix}:activation-verified`))!)).toEqual({ version: 1, blockNumber: "100", blockHash: canonicalHash });
+    expect(JSON.parse((await store.get(`${prefix}:activation`))!)).toEqual({
+      version: 1,
+      deployment: input.deployment,
+      blockNumber: "100",
+      blockHash: canonicalHash
+    });
+    expect(JSON.parse((await store.get(`${prefix}:activation-verified`))!)).toEqual({
+      version: 1,
+      blockNumber: "100",
+      blockHash: canonicalHash
+    });
     expect(await store.get(`${prefix}:activation-reconciliation`)).toBeNull();
   });
 
@@ -93,7 +116,9 @@ describe("notification processor", () => {
     const prefix = `raffle-notifications:v1:${input.deployment}`;
     const canonicalHash = `0x${"44".repeat(32)}` as const;
     await processNotifications({ store, source: input, sender: async () => true, ...config, now: 1_000 });
-    await store.setIfAbsent({ [`${prefix}:activation-reconciliation`]: JSON.stringify({ version: 1, reason: "activation-boundary-changed", recordedAt: 1_500 }) });
+    await store.setIfAbsent({
+      [`${prefix}:activation-reconciliation`]: JSON.stringify({ version: 1, reason: "activation-boundary-changed", recordedAt: 1_500 })
+    });
     input.block = async number => ({ number, hash: number === 100n ? canonicalHash : finalizedHash, timestamp: 1n, gasLimit: 30_000_000n });
     const sender = vi.fn(async () => true);
     const report = await processNotifications({ store, source: input, sender, ...config, now: 2_000 });
@@ -162,7 +187,8 @@ describe("notification processor", () => {
       finalized: { number: finalized, hash: finalizedHash, timestamp: 2n }
     });
     // The first page's event can never be reserved, so the retry cursor stays on it for the whole test.
-    const blockedKey = reservationKey(blocker, input.deployment), laterKey = reservationKey(later, input.deployment);
+    const blockedKey = reservationKey(blocker, input.deployment),
+      laterKey = reservationKey(later, input.deployment);
     const store: Store = {
       get: key => backing.get(key),
       set: (key, value) => backing.set(key, value),
@@ -203,17 +229,39 @@ describe("notification processor", () => {
     // The provider keeps one message per idempotency key, as Resend does for 24 hours.
     const mailed = new Set<string>();
     let reached!: () => void, acknowledge!: (accepted: boolean) => void;
-    const inFlight = new Promise<void>(resolve => { reached = resolve; });
-    const answer = new Promise<boolean>(resolve => { acknowledge = resolve; });
+    const inFlight = new Promise<void>(resolve => {
+      reached = resolve;
+    });
+    const answer = new Promise<boolean>(resolve => {
+      acknowledge = resolve;
+    });
     // The first run's clock is 250 ms ahead. It reserves the event, and its provider request is still in flight.
     const ahead = processNotifications({
-      store, source: input, ...config, now: 5_250, clock: () => 5_250,
-      sender: async (_payload, sendKey) => { mailed.add(sendKey); reached(); return answer; }
+      store,
+      source: input,
+      ...config,
+      now: 5_250,
+      clock: () => 5_250,
+      sender: async (_payload, sendKey) => {
+        mailed.add(sendKey);
+        reached();
+        return answer;
+      }
     });
     await inFlight;
     expect(JSON.parse((await store.get(key))!).createdAt).toBe(5_250);
     // The second run starts while that request is in flight and finishes first.
-    const behind = await processNotifications({ store, source: input, ...config, now: 5_000, clock: () => 5_000, sender: async (_payload, sendKey) => { mailed.add(sendKey); return true; } });
+    const behind = await processNotifications({
+      store,
+      source: input,
+      ...config,
+      now: 5_000,
+      clock: () => 5_000,
+      sender: async (_payload, sendKey) => {
+        mailed.add(sendKey);
+        return true;
+      }
+    });
     acknowledge(true);
     const first = await ahead;
     expect([...mailed]).toEqual([key]);
@@ -271,8 +319,9 @@ describe("notification processor", () => {
     await processNotifications({ store, source: input, sender: async () => false, ...config, now: 2_000 });
     const prefix = `raffle-notifications:v1:${input.deployment}`;
     await store.set(`${prefix}:ingestion-proof:102`, "not-a-block");
-    await expect(processNotifications({ store, source: input, sender: async () => true, ...config, now: 3_000 }))
-      .rejects.toThrow(/progress proof is invalid/);
+    await expect(processNotifications({ store, source: input, sender: async () => true, ...config, now: 3_000 })).rejects.toThrow(
+      /progress proof is invalid/
+    );
   });
 
   it("retries a durable delivery before reporting a later ingestion failure", async () => {
@@ -282,12 +331,13 @@ describe("notification processor", () => {
     const input = source([item]);
     input.finalized = async () => ({ number: finalized, hash: finalized === 101n ? finalizedHash : `0x${"33".repeat(32)}`, timestamp: 2n });
     input.events = async (fromBlock, toBlock) => {
-      if (fromBlock === 101n) return {
-        events: [item],
-        range: { fromBlock, toBlock },
-        finalized: { number: 101n, hash: finalizedHash, timestamp: 2n },
-        singleBlock: { number: 101n, hash: finalizedHash, gasLimit: 30_000_000n }
-      };
+      if (fromBlock === 101n)
+        return {
+          events: [item],
+          range: { fromBlock, toBlock },
+          finalized: { number: 101n, hash: finalizedHash, timestamp: 2n },
+          singleBlock: { number: 101n, hash: finalizedHash, gasLimit: 30_000_000n }
+        };
       throw new Error("temporary ingestion fault");
     };
     await processNotifications({ store, source: input, sender: async () => false, ...config, now: 1_000 });
@@ -352,9 +402,16 @@ describe("notification processor", () => {
       [`${prefix}:activation`]: JSON.stringify({ version: 1, deployment: input.deployment, blockNumber: "100", blockHash: activationHash }),
       [`${prefix}:activation-verified`]: JSON.stringify({ version: 1, blockNumber: "100", blockHash: activationHash }),
       [pageKey]: JSON.stringify({
-        version: 2, kind: "single-block", deployment: input.deployment,
-        startBlock: "101", actualEnd: "101", nextBlock: "102",
-        blockNumber: "101", blockHash: finalizedHash, gasLimit: "30000000", events
+        version: 2,
+        kind: "single-block",
+        deployment: input.deployment,
+        startBlock: "101",
+        actualEnd: "101",
+        nextBlock: "102",
+        blockNumber: "101",
+        blockHash: finalizedHash,
+        gasLimit: "30000000",
+        events
       }),
       [`${prefix}:ingestion-proof:102`]: "101"
     });
@@ -376,7 +433,12 @@ describe("notification processor", () => {
     Date.now = () => fakeNow;
     try {
       const report = await processNotifications({
-        store, source: input, sender: async () => true, ...config, now: 2_000, deadline: 31_000
+        store,
+        source: input,
+        sender: async () => true,
+        ...config,
+        now: 2_000,
+        deadline: 31_000
       });
       expect(report).toMatchObject({ retryNextBlock: "101", sends: 3 });
       expect(fakeNow).toBeLessThanOrEqual(12_000);
@@ -387,7 +449,11 @@ describe("notification processor", () => {
     }
   });
 
-  it.each([{ latency: 30, gap: null }, { latency: 100, gap: null }, { latency: 100, gap: 45 }])("checkpoints terminal prefixes with $latency ms storage and marker gap $gap, then reaches pending pages", async ({ latency, gap }) => {
+  it.each([
+    { latency: 30, gap: null },
+    { latency: 100, gap: null },
+    { latency: 100, gap: 45 }
+  ])("checkpoints terminal prefixes with $latency ms storage and marker gap $gap, then reaches pending pages", async ({ latency, gap }) => {
     const backing = new MemoryStore();
     const input = source();
     const prefix = `raffle-notifications:v1:${input.deployment}`;
@@ -398,29 +464,61 @@ describe("notification processor", () => {
       [`${prefix}:activation`]: JSON.stringify({ version: 1, deployment: input.deployment, blockNumber: "100", blockHash: activationHash }),
       [`${prefix}:activation-verified`]: JSON.stringify({ version: 1, blockNumber: "100", blockHash: activationHash }),
       [pageKey]: JSON.stringify({
-        version: 2, kind: "single-block", deployment: input.deployment,
-        startBlock: "101", actualEnd: "101", nextBlock: "102",
-        blockNumber: "101", blockHash: finalizedHash, gasLimit: "30000000", events
+        version: 2,
+        kind: "single-block",
+        deployment: input.deployment,
+        startBlock: "101",
+        actualEnd: "101",
+        nextBlock: "102",
+        blockNumber: "101",
+        blockHash: finalizedHash,
+        gasLimit: "30000000",
+        events
       }),
-      [`${prefix}:page:102`]: JSON.stringify({ version: 1, deployment: input.deployment, startBlock: "102", actualEnd: "102", nextBlock: "103", events: [later] }),
+      [`${prefix}:page:102`]: JSON.stringify({
+        version: 1,
+        deployment: input.deployment,
+        startBlock: "102",
+        actualEnd: "102",
+        nextBlock: "103",
+        events: [later]
+      }),
       [`${prefix}:ingestion-proof:103`]: "102"
     });
     await backing.set(`${prefix}:ingestion-hint`, "103");
     await backing.set(`${prefix}:last-ingested-page`, "102");
     for (const [index, item] of events.entries()) {
-      await deliverNotification({ store: backing, event: item, deployment: input.deployment, origin: input.origin, sender: async () => true, ...config, now: 1_000 });
+      await deliverNotification({
+        store: backing,
+        event: item,
+        deployment: input.deployment,
+        origin: input.origin,
+        sender: async () => true,
+        ...config,
+        now: 1_000
+      });
       if (index !== gap) await backing.set(`${pageKey}:terminal:${index}`, "terminal");
     }
     let fakeNow = 0;
     const store: Store = {
-      async get(key) { fakeNow += latency; return backing.get(key); },
-      async set(key, value) { fakeNow += latency; return backing.set(key, value); },
-      async setIfAbsent(entries) { fakeNow += latency; return backing.setIfAbsent(entries); }
+      async get(key) {
+        fakeNow += latency;
+        return backing.get(key);
+      },
+      async set(key, value) {
+        fakeNow += latency;
+        return backing.set(key, value);
+      },
+      async setIfAbsent(entries) {
+        fakeNow += latency;
+        return backing.setIfAbsent(entries);
+      }
     };
     let finalized = 103n;
     input.finalized = async () => ({ number: finalized, hash: finalizedHash, timestamp: 2n });
     const eventReads = vi.fn(async (fromBlock: bigint, toBlock: bigint) => ({
-      events: [], range: { fromBlock, toBlock },
+      events: [],
+      range: { fromBlock, toBlock },
       finalized: { number: finalized, hash: finalizedHash, timestamp: 2n },
       singleBlock: { number: fromBlock, hash: finalizedHash, gasLimit: 30_000_000n }
     }));
@@ -463,7 +561,14 @@ describe("notification processor", () => {
     const key = reservationKey(item, input.deployment);
     await backing.setIfAbsent({
       [`${prefix}:activation`]: JSON.stringify({ version: 1, deployment: input.deployment, blockNumber: "100", blockHash: activationHash }),
-      [`${prefix}:page:101`]: JSON.stringify({ version: 1, deployment: input.deployment, startBlock: "101", actualEnd: "101", nextBlock: "102", events: [item] }),
+      [`${prefix}:page:101`]: JSON.stringify({
+        version: 1,
+        deployment: input.deployment,
+        startBlock: "101",
+        actualEnd: "101",
+        nextBlock: "102",
+        events: [item]
+      }),
       [`${prefix}:ingestion-proof:102`]: "101"
     });
     await backing.set(`${prefix}:ingestion-hint`, "102");
@@ -471,11 +576,22 @@ describe("notification processor", () => {
     let fakeNow = 12_000;
     let slow = true;
     let sent = false;
-    const delay = () => { if (sent && slow) fakeNow += 2_000; };
+    const delay = () => {
+      if (sent && slow) fakeNow += 2_000;
+    };
     const store: Store = {
-      async get(key) { delay(); return backing.get(key); },
-      async set(key, value) { delay(); return backing.set(key, value); },
-      async setIfAbsent(entries) { delay(); return backing.setIfAbsent(entries); }
+      async get(key) {
+        delay();
+        return backing.get(key);
+      },
+      async set(key, value) {
+        delay();
+        return backing.set(key, value);
+      },
+      async setIfAbsent(entries) {
+        delay();
+        return backing.setIfAbsent(entries);
+      }
     };
     input.finalized = async () => {
       if (slow) fakeNow += 6_000;
@@ -486,12 +602,17 @@ describe("notification processor", () => {
       return { number, hash: activationHash, timestamp: 1n };
     };
     const eventReads = vi.fn(async (fromBlock: bigint, toBlock: bigint) => ({
-      events: [], range: { fromBlock, toBlock },
+      events: [],
+      range: { fromBlock, toBlock },
       finalized: { number: 102n, hash: finalizedHash, timestamp: 2n },
       singleBlock: { number: 102n, hash: finalizedHash, gasLimit: 30_000_000n }
     }));
     input.events = eventReads;
-    const sender = vi.fn(async () => { fakeNow += 10_000; sent = true; return true; });
+    const sender = vi.fn(async () => {
+      fakeNow += 10_000;
+      sent = true;
+      return true;
+    });
     const time = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
     try {
       const report = await processNotifications({ store, source: input, sender, ...config, deadline: 56_000 });
@@ -521,7 +642,11 @@ describe("notification processor", () => {
     await processNotifications({ store, source: input, sender: async () => true, ...config });
     let fakeNow = 0;
     const keys: string[] = [];
-    const sender = vi.fn(async (_payload, key: string) => { keys.push(key); fakeNow = 31_001; return true; });
+    const sender = vi.fn(async (_payload, key: string) => {
+      keys.push(key);
+      fakeNow = 31_001;
+      return true;
+    });
     const time = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
     const key = reservationKey(event(1), input.deployment);
     const prefix = `raffle-notifications:v1:${input.deployment}`;
@@ -534,8 +659,14 @@ describe("notification processor", () => {
       expect(await store.get(`${prefix}:page:101:terminal:0`)).toBeNull();
       expect(await store.get(`${prefix}:retry-proof:102`)).toBeNull();
       const recovered = await processNotifications({
-        store, source: input, ...config, deadline: fakeNow + 56_000,
-        sender: async (_payload, retryKey) => { keys.push(retryKey); return true; }
+        store,
+        source: input,
+        ...config,
+        deadline: fakeNow + 56_000,
+        sender: async (_payload, retryKey) => {
+          keys.push(retryKey);
+          return true;
+        }
       });
       expect(recovered).toMatchObject({ status: "ok", accepted: 1, retryNextBlock: "102" });
       expect(keys).toEqual([key, key]);
@@ -549,12 +680,24 @@ describe("notification processor", () => {
     const backing = new MemoryStore();
     const input = source();
     let release = () => {};
-    const held = new Promise<void>(resolve => { release = resolve; });
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
     const calls: string[] = [];
     const store: Store = {
-      async get(key) { calls.push(key); await held; return backing.get(key); },
-      async set(key, value) { calls.push(key); return backing.set(key, value); },
-      async setIfAbsent(entries) { calls.push(...Object.keys(entries)); return backing.setIfAbsent(entries); }
+      async get(key) {
+        calls.push(key);
+        await held;
+        return backing.get(key);
+      },
+      async set(key, value) {
+        calls.push(key);
+        return backing.set(key, value);
+      },
+      async setIfAbsent(entries) {
+        calls.push(...Object.keys(entries));
+        return backing.setIfAbsent(entries);
+      }
     };
     const sender = vi.fn(async () => true);
     const finalized = vi.spyOn(input, "finalized");
@@ -649,15 +792,19 @@ describe("notification processor", () => {
     });
     await store.set(`${prefix}:ingestion-hint`, "102");
     await store.set(`${pageKey}:resume`, "1000");
-    await Promise.all(events.map(item => deliverNotification({
-      store,
-      event: item,
-      deployment: input.deployment,
-      origin: input.origin,
-      sender: async () => true,
-      ...config,
-      now: 1_500
-    })));
+    await Promise.all(
+      events.map(item =>
+        deliverNotification({
+          store,
+          event: item,
+          deployment: input.deployment,
+          origin: input.origin,
+          sender: async () => true,
+          ...config,
+          now: 1_500
+        })
+      )
+    );
     const sender = vi.fn(async () => true);
     await processNotifications({ store, source: input, sender, ...config, now: 2_000 });
     await processNotifications({ store, source: input, sender, ...config, now: 3_000 });

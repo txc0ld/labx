@@ -36,10 +36,13 @@ const malformations: readonly Malformation[] = [
   ["string callback gas", value => ({ ...value, expectedPolicy: { ...value.expectedPolicy, callbackGasLimit: "500000" } })],
   ["fractional buyer fee", value => ({ ...value, expectedPolicy: { ...value.expectedPolicy, buyerFeeBps: 200.5 } })],
   ["string native billing", value => ({ ...value, expectedPolicy: { ...value.expectedPolicy, nativePayment: "true" } })],
-  ["missing policy member", value => {
-    const { requestConfirmations: _ignored, ...expectedPolicy } = value.expectedPolicy;
-    return { ...value, expectedPolicy };
-  }]
+  [
+    "missing policy member",
+    value => {
+      const { requestConfirmations: _ignored, ...expectedPolicy } = value.expectedPolicy;
+      return { ...value, expectedPolicy };
+    }
+  ]
 ];
 
 describe("independent v3 authority manifest parsing", () => {

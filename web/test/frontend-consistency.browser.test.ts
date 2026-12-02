@@ -17,7 +17,11 @@ const run = process.env.RUN_FRONTEND_CONSISTENCY_BROWSER === "1" ? describe : de
 const PRICE = 10_000_000n;
 /** The membership price plus the 2.50 USDC minimum processing fee. */
 const TOTAL = PRICE + 2_500_000n;
-const APPROVE = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: ["0x0000000000000000000000000000000000000000", 0n] }).slice(0, 10);
+const APPROVE = encodeFunctionData({
+  abi: erc20Abi,
+  functionName: "approve",
+  args: ["0x0000000000000000000000000000000000000000", 0n]
+}).slice(0, 10);
 const CLOSE = encodeFunctionData({ abi: raffleAbi, functionName: "close", args: [0n] }).slice(0, 10);
 const GET_RAFFLE = encodeFunctionData({ abi: raffleAbi, functionName: "getRaffle", args: [0n] }).slice(0, 10);
 
@@ -25,8 +29,14 @@ type RpcRequest = { method: string; params: unknown[] };
 /** The page's read transport sends one JSON-RPC request per HTTP request. */
 function rpcRequest(route: Route): RpcRequest | null {
   const body: unknown = route.request().postDataJSON();
-  return body && typeof body === "object" && "method" in body && typeof body.method === "string" && "params" in body && Array.isArray(body.params)
-    ? { method: body.method, params: body.params } : null;
+  return body &&
+    typeof body === "object" &&
+    "method" in body &&
+    typeof body.method === "string" &&
+    "params" in body &&
+    Array.isArray(body.params)
+    ? { method: body.method, params: body.params }
+    : null;
 }
 
 /**
@@ -50,10 +60,17 @@ run("frontend consistency sequences", () => {
   async function createDraft(tokenId: bigint, title: string, salesSeconds: bigint) {
     const latest = await chain.client.getBlock();
     const reserve = keccak256(toBytes(`frontend-consistency-${tokenId.toString()}`));
-    const draft: DraftInput = { nft: chain.nft.address, tokenId, salesEnd: latest.timestamp + salesSeconds, reserveNonce: reserve, reserveCommit: reserve, title,
-      packs: standardMembershipPacks(() => ({ priceUsdc: PRICE, bonusEntries: 1, maxSupply: 20 })) };
+    const draft: DraftInput = {
+      nft: chain.nft.address,
+      tokenId,
+      salesEnd: latest.timestamp + salesSeconds,
+      reserveNonce: reserve,
+      reserveCommit: reserve,
+      title,
+      packs: standardMembershipPacks(() => ({ priceUsdc: PRICE, bonusEntries: 1, maxSupply: 20 }))
+    };
     await act({ kind: "createDraft", draft }, seller);
-    return await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" }) - 1n;
+    return (await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" })) - 1n;
   }
 
   async function createOpenRaffle(tokenId: bigint, title: string, salesSeconds: bigint) {
@@ -66,12 +83,18 @@ run("frontend consistency sequences", () => {
     return id;
   }
 
-  const identity = (account: Address) => fixture.page.locator(".wallet-identity", { hasText: `${account.slice(0, 6)}…${account.slice(-4)}` });
+  const identity = (account: Address) =>
+    fixture.page.locator(".wallet-identity", { hasText: `${account.slice(0, 6)}…${account.slice(-4)}` });
   async function openPiece(id: bigint, account: Address) {
     await fixture.switchAccount(account);
     const response = await fixture.page.goto(`${fixture.baseUrl}/piece/${id.toString()}`, { waitUntil: "domcontentloaded" });
     expect(response?.status()).toBe(200);
-    await connectWallet(fixture.page, identity(account).or(fixture.page.getByText("Membership price paid", { exact: true })).first());
+    await connectWallet(
+      fixture.page,
+      identity(account)
+        .or(fixture.page.getByText("Membership price paid", { exact: true }))
+        .first()
+    );
   }
   /**
    * While `behind` is set, the page's RPC answers "latest" with that block, as a load-balanced node behind the chain does.
@@ -81,7 +104,7 @@ run("frontend consistency sequences", () => {
     const lag = { behind: null as Hex | null, staleReads: 0 };
     await fixture.page.route(`${chain.url}/`, async route => {
       const request = rpcRequest(route);
-      if (lag.behind && request?.method === "eth_getBlockByNumber" && request.params[0] === "latest" && await only()) {
+      if (lag.behind && request?.method === "eth_getBlockByNumber" && request.params[0] === "latest" && (await only())) {
         lag.staleReads++;
         await route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), params: [lag.behind, request.params[1]] }) });
         return;
@@ -91,10 +114,13 @@ run("frontend consistency sequences", () => {
     return lag;
   }
   /** The block of the raffle the page shows, from "State block" under Contract and review details. */
-  const stateBlock = () => fixture.page.evaluate(() => {
-    const term = [...document.querySelectorAll("dt")].find(item => item.textContent === "State block");
-    return BigInt(term?.nextElementSibling?.textContent ?? "0").toString();
-  }).then(BigInt);
+  const stateBlock = () =>
+    fixture.page
+      .evaluate(() => {
+        const term = [...document.querySelectorAll("dt")].find(item => item.textContent === "State block");
+        return BigInt(term?.nextElementSibling?.textContent ?? "0").toString();
+      })
+      .then(BigInt);
   const agreement = () => fixture.page.getByRole("checkbox", { name: /I’m 18 or older and agree to the membership terms and draw rules/ });
   const buy = () => fixture.page.getByRole("button", { name: `Buy for ${formatUsdcAmount(TOTAL)} USDC`, exact: true });
   const opening = () => fixture.page.getByRole("button", { name: "Approved. Opening your purchase…", exact: true });
@@ -106,7 +132,8 @@ run("frontend consistency sequences", () => {
     return (await chain.client.getTransactionReceipt({ hash: (await wallet.requests())[0].hash as Hex })).blockNumber;
   }
   function call(request: WalletRequest) {
-    if (request.data?.startsWith(APPROVE)) return { name: "approve", args: decodeFunctionData({ abi: erc20Abi, data: request.data as Hex }).args };
+    if (request.data?.startsWith(APPROVE))
+      return { name: "approve", args: decodeFunctionData({ abi: erc20Abi, data: request.data as Hex }).args };
     return { name: "buyPack", args: decodeFunctionData({ abi: raffleAbi, data: request.data as Hex }).args };
   }
 
@@ -123,7 +150,8 @@ run("frontend consistency sequences", () => {
     expect(await createOpenRaffle(1n, "Lagging read raffle", 7_200n)).toBe(1n);
     expect(await createOpenRaffle(2n, "Late poll raffle", 3_600n)).toBe(2n);
     // Thirteen raffles: one more than the catalog's first page.
-    for (let tokenId = 3n; tokenId <= 13n; tokenId++) expect(await createDraft(tokenId, `Catalog raffle ${tokenId.toString()}`, 7_200n)).toBe(tokenId);
+    for (let tokenId = 3n; tokenId <= 13n; tokenId++)
+      expect(await createDraft(tokenId, `Catalog raffle ${tokenId.toString()}`, 7_200n)).toBe(tokenId);
     // The stranger holds one membership of raffle 2; the treasury account has no activity.
     await chain.write(chain.usdc, "approve", [chain.raffle.address, TOTAL], chain.stranger);
     await chain.write(chain.raffle, "buyPack", [2n, 0, 1, PUBLISHED_TERMS_HASH], chain.stranger);
@@ -143,7 +171,7 @@ run("frontend consistency sequences", () => {
     const lag = await lagLatest();
     fixture.setMineConfirmation(false);
     try {
-      lag.behind = numberToHex(await approvalBlock(wallet) - 1n);
+      lag.behind = numberToHex((await approvalBlock(wallet)) - 1n);
       await chain.mine();
       await opening().waitFor({ state: "visible", timeout: 30_000 });
       await expect.poll(() => lag.staleReads, { timeout: 15_000 }).toBeGreaterThan(0);
@@ -190,7 +218,11 @@ run("frontend consistency sequences", () => {
     const held: Route[] = [];
     let armed = true;
     await fixture.page.route(`${chain.url}/`, async route => {
-      if (armed && rpcRequest(route)?.method === "eth_getLogs") { armed = false; held.push(route); return; }
+      if (armed && rpcRequest(route)?.method === "eth_getLogs") {
+        armed = false;
+        held.push(route);
+        return;
+      }
       await route.continue();
     });
     try {
@@ -231,7 +263,8 @@ run("frontend consistency sequences", () => {
       scope.__labxStaleRaffles = false;
       new MutationObserver(() => {
         const region = document.querySelector("section[aria-labelledby=buyer-raffles-title]");
-        if (region?.textContent?.includes("Connect your wallet to see your raffles.") && region.querySelector("a[href^='/piece/']")) scope.__labxStaleRaffles = true;
+        if (region?.textContent?.includes("Connect your wallet to see your raffles.") && region.querySelector("a[href^='/piece/']"))
+          scope.__labxStaleRaffles = true;
       }).observe(document.body, { childList: true, subtree: true, characterData: true });
     });
     await disconnect.click();
@@ -254,13 +287,13 @@ run("frontend consistency sequences", () => {
     await agreement().check();
     // Only reads made once the page shows the raffle at or after the approval lag: the raffle read is current, the quote is not.
     let approved = 0n;
-    const lag = await lagLatest(async () => approved > 0n && await stateBlock() >= approved);
+    const lag = await lagLatest(async () => approved > 0n && (await stateBlock()) >= approved);
     fixture.setMineConfirmation(false);
     try {
       approved = await approvalBlock(wallet);
       lag.behind = numberToHex(approved - 1n);
       await chain.mine();
-      await expect.poll(async () => lag.staleReads > 0 && await stateBlock() >= approved, { timeout: 30_000 }).toBe(true);
+      await expect.poll(async () => lag.staleReads > 0 && (await stateBlock()) >= approved, { timeout: 30_000 }).toBe(true);
       await fixture.page.waitForTimeout(3_000);
       expect(await opening().count()).toBe(1);
     } finally {
@@ -314,7 +347,11 @@ run("frontend consistency sequences", () => {
     }
   }, 120_000);
 
-  async function openSellerDraft(tokenId: bigint, title: string, ready: (page: typeof fixture.page) => ReturnType<typeof fixture.page.locator>) {
+  async function openSellerDraft(
+    tokenId: bigint,
+    title: string,
+    ready: (page: typeof fixture.page) => ReturnType<typeof fixture.page.locator>
+  ) {
     await chain.write(chain.nft, "mint", [chain.seller, tokenId]);
     const id = await createDraft(tokenId, title, 7_200n);
     await fixture.switchAccount(chain.seller);
@@ -350,14 +387,18 @@ run("frontend consistency sequences", () => {
     try {
       await heading("Draft after the edit").waitFor({ state: "visible", timeout: 20_000 });
       expect(await heading("Draft before the edit").count()).toBe(0);
-      expect((await wallet.requests()).map(request => decodeFunctionData({ abi: raffleAbi, data: request.data as Hex }).functionName)).toEqual(["updateDraft"]);
+      expect(
+        (await wallet.requests()).map(request => decodeFunctionData({ abi: raffleAbi, data: request.data as Hex }).functionName)
+      ).toEqual(["updateDraft"]);
     } finally {
       await fixture.page.unroute(`${chain.url}/`);
     }
   }, 120_000);
 
   it("shows the locked NFT after Create finishes on the raffle page when the re-read after it comes from a node behind the escrow", async () => {
-    const id = await openSellerDraft(15n, "Finish creating raffle", page => page.getByRole("heading", { name: "Finish creating your raffle", exact: true }));
+    const id = await openSellerDraft(15n, "Finish creating raffle", page =>
+      page.getByRole("heading", { name: "Finish creating your raffle", exact: true })
+    );
     const wallet = await watchWallet(fixture.page);
     const lag = await lagLatest();
     // Create's own custody read after the escrow is current. From the next read on, the node answering "latest" is
@@ -367,9 +408,25 @@ run("frontend consistency sequences", () => {
     await fixture.page.route(`${chain.url}/`, async route => {
       const request = rpcRequest(route);
       const target: unknown = request?.method === "eth_call" ? request.params[0] : null;
-      if (armed && !!target && typeof target === "object" && "data" in target && typeof target.data === "string" && target.data.startsWith(principalOf)) {
-        const [escrowed] = await chain.client.getContractEvents({ address: chain.raffle.address, abi: raffleAbi, eventName: "Escrowed", args: { id }, fromBlock: chain.manifest.deploymentBlock });
-        if (escrowed) { armed = false; lag.behind = numberToHex(escrowed.blockNumber - 1n); }
+      if (
+        armed &&
+        !!target &&
+        typeof target === "object" &&
+        "data" in target &&
+        typeof target.data === "string" &&
+        target.data.startsWith(principalOf)
+      ) {
+        const [escrowed] = await chain.client.getContractEvents({
+          address: chain.raffle.address,
+          abi: raffleAbi,
+          eventName: "Escrowed",
+          args: { id },
+          fromBlock: chain.manifest.deploymentBlock
+        });
+        if (escrowed) {
+          armed = false;
+          lag.behind = numberToHex(escrowed.blockNumber - 1n);
+        }
       }
       await route.fallback();
     });
@@ -385,7 +442,13 @@ run("frontend consistency sequences", () => {
     try {
       await fixture.page.locator(".piece-deadline", { hasText: "Prize locked" }).waitFor({ state: "visible", timeout: 20_000 });
       expect(await heading("Finish creating your raffle").count()).toBe(0);
-      expect((await wallet.requests()).map(request => request.to === chain.nft.address.toLowerCase() ? "approve" : decodeFunctionData({ abi: raffleAbi, data: request.data as Hex }).functionName)).toEqual(["approve", "escrow"]);
+      expect(
+        (await wallet.requests()).map(request =>
+          request.to === chain.nft.address.toLowerCase()
+            ? "approve"
+            : decodeFunctionData({ abi: raffleAbi, data: request.data as Hex }).functionName
+        )
+      ).toEqual(["approve", "escrow"]);
     } finally {
       await fixture.page.unroute(`${chain.url}/`);
     }
@@ -401,13 +464,18 @@ run("frontend consistency sequences", () => {
     const wallet = await watchWallet(fixture.page);
     // Holds the next background read after it pinned its block: its raffle call, and the retry of that call after 15 seconds.
     const held: Route[] = [];
-    let armed = true, pinned: unknown = null;
+    let armed = true,
+      pinned: unknown = null;
     await fixture.page.route(`${chain.url}/`, async route => {
       const request = rpcRequest(route);
       const target: unknown = request?.method === "eth_call" ? request.params[0] : null;
-      const raffleCall = !!target && typeof target === "object" && "data" in target && typeof target.data === "string" && target.data.startsWith(GET_RAFFLE);
-      if (raffleCall && (armed || pinned !== null && request?.params[1] === pinned)) {
-        if (armed) { armed = false; pinned = request?.params[1]; }
+      const raffleCall =
+        !!target && typeof target === "object" && "data" in target && typeof target.data === "string" && target.data.startsWith(GET_RAFFLE);
+      if (raffleCall && (armed || (pinned !== null && request?.params[1] === pinned))) {
+        if (armed) {
+          armed = false;
+          pinned = request?.params[1];
+        }
         held.push(route);
         return;
       }
@@ -422,7 +490,9 @@ run("frontend consistency sequences", () => {
       await fixture.page.locator("summary", { hasText: "Other actions" }).click();
       await fixture.page.getByRole("button", { name: "Close sales", exact: true }).click();
       await fixture.page.getByRole("button", { name: "Confirm close sales", exact: true }).click();
-      await fixture.page.getByText("Cancelled in your wallet. Nothing was sent.", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+      await fixture.page
+        .getByText("Cancelled in your wallet. Nothing was sent.", { exact: true })
+        .waitFor({ state: "visible", timeout: 15_000 });
       // Someone else closes sales, and the restarted re-read shows it.
       await chain.write(chain.raffle, "close", [2n]);
       const closed = fixture.page.getByRole("heading", { name: "Sales closed", exact: true });
@@ -451,14 +521,17 @@ run("frontend consistency sequences", () => {
     await fixture.page.evaluate(() => {
       const shown: string[] = [];
       Object.assign(window, { __artworkStates: shown });
-      new MutationObserver(() => shown.push(document.querySelector(".piece-visual [data-artwork]")?.getAttribute("data-artwork") ?? "none"))
-        .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-artwork"] });
+      new MutationObserver(() =>
+        shown.push(document.querySelector(".piece-visual [data-artwork]")?.getAttribute("data-artwork") ?? "none")
+      ).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-artwork"] });
     });
     const before = await stateBlock();
     await chain.mine();
     await fixture.page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect.poll(stateBlock, { timeout: 20_000 }).toBeGreaterThan(before);
     await fixture.page.waitForTimeout(1_000);
-    expect(await fixture.page.evaluate(() => (window as unknown as { __artworkStates: string[] }).__artworkStates)).not.toContain("loading");
+    expect(await fixture.page.evaluate(() => (window as unknown as { __artworkStates: string[] }).__artworkStates)).not.toContain(
+      "loading"
+    );
   }, 60_000);
 });

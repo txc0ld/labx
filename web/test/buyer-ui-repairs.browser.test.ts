@@ -13,7 +13,11 @@ import { watchWallet } from "./fixtures/wallet-watch";
 
 const run = process.env.RUN_BUYER_UI_REPAIRS_BROWSER === "1" ? describe : describe.skip;
 
-const APPROVE = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: ["0x0000000000000000000000000000000000000000", 0n] }).slice(0, 10);
+const APPROVE = encodeFunctionData({
+  abi: erc20Abi,
+  functionName: "approve",
+  args: ["0x0000000000000000000000000000000000000000", 0n]
+}).slice(0, 10);
 const CLOSE = encodeFunctionData({ abi: raffleAbi, functionName: "close", args: [0n] }).slice(0, 10);
 const LOT_AT = encodeFunctionData({ abi: raffleAbi, functionName: "lotAt", args: [0n, 0n] }).slice(0, 10);
 
@@ -44,7 +48,7 @@ run("buyer UI repair invariants in a rendered browser", () => {
       packs
     };
     await act({ kind: "createDraft", draft }, seller);
-    const id = await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" }) - 1n;
+    const id = (await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" })) - 1n;
     await act({ kind: "approvePrize", id }, seller);
     await act({ kind: "escrow", id }, seller);
     await chain.admit(id);
@@ -59,7 +63,11 @@ run("buyer UI repair invariants in a rendered browser", () => {
     expect(response?.status()).toBe(200);
     const connect = fixture.page.getByRole("button", { name: "Connect wallet", exact: true });
     const identity = fixture.page.locator(".wallet-identity", { hasText: `${account.slice(0, 6)}…${account.slice(-4)}` });
-    await expect.poll(async () => await connect.isVisible().catch(() => false) || await identity.isVisible().catch(() => false), { timeout: 15_000 }).toBe(true);
+    await expect
+      .poll(async () => (await connect.isVisible().catch(() => false)) || (await identity.isVisible().catch(() => false)), {
+        timeout: 15_000
+      })
+      .toBe(true);
     if (await connect.isVisible().catch(() => false)) await connect.click();
     await identity.waitFor({ state: "visible", timeout: 15_000 });
   }
@@ -67,16 +75,23 @@ run("buyer UI repair invariants in a rendered browser", () => {
   /** The button is inside the viewport, on top, and no element between it and the page scrolls on its own. */
   async function expectFullyOnScreen(button: Locator) {
     await button.waitFor({ state: "visible", timeout: 10_000 });
-    await expect.poll(() => button.evaluate(element => {
-      const box = element.getBoundingClientRect();
-      const inside = box.top >= 0 && box.left >= 0 && box.bottom <= window.innerHeight && box.right <= document.documentElement.clientWidth;
-      let innerScroll = false;
-      for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
-        if (/auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) innerScroll = true;
-      }
-      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      return { inside, innerScroll, onTop: top !== null && element.contains(top) };
-    }), { timeout: 5_000 }).toEqual({ inside: true, innerScroll: false, onTop: true });
+    await expect
+      .poll(
+        () =>
+          button.evaluate(element => {
+            const box = element.getBoundingClientRect();
+            const inside =
+              box.top >= 0 && box.left >= 0 && box.bottom <= window.innerHeight && box.right <= document.documentElement.clientWidth;
+            let innerScroll = false;
+            for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+              if (/auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) innerScroll = true;
+            }
+            const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return { inside, innerScroll, onTop: top !== null && element.contains(top) };
+          }),
+        { timeout: 5_000 }
+      )
+      .toEqual({ inside: true, innerScroll: false, onTop: true });
   }
 
   beforeAll(async () => {
@@ -89,17 +104,35 @@ run("buyer UI repair invariants in a rendered browser", () => {
     await chain.write(chain.nft, "mint", [chain.seller, 903n]);
     await chain.write(chain.usdc, "mint", [chain.buyer, 2_000_000_000n]);
     await chain.write(chain.usdc, "mint", [chain.stranger, 2_000_000_000n]);
-    expect(await createOpenRaffle(901n, "Exact selection raffle", standardMembershipPacks((tier) => ({
-      priceUsdc: tier === "Entry" ? 10_000_000n : tier === "Gold" ? 50_000_000n : 20_000_000n,
-      bonusEntries: tier === "Gold" ? 7 : 1,
-      maxSupply: 20
-    })))).toBe(1n);
-    expect(await createOpenRaffle(902n, "Recovery account raffle", standardMembershipPacks(() => ({ priceUsdc: 15_000_000n, bonusEntries: 1, maxSupply: 20 })))).toBe(2n);
-    expect(await createOpenRaffle(903n, "Refreshing selection raffle", standardMembershipPacks((tier) => ({
-      priceUsdc: tier === "Entry" ? 10_000_000n : 20_000_000n,
-      bonusEntries: tier === "Entry" ? 1 : 2,
-      maxSupply: tier === "Entry" ? 1 : 20
-    })))).toBe(3n);
+    expect(
+      await createOpenRaffle(
+        901n,
+        "Exact selection raffle",
+        standardMembershipPacks(tier => ({
+          priceUsdc: tier === "Entry" ? 10_000_000n : tier === "Gold" ? 50_000_000n : 20_000_000n,
+          bonusEntries: tier === "Gold" ? 7 : 1,
+          maxSupply: 20
+        }))
+      )
+    ).toBe(1n);
+    expect(
+      await createOpenRaffle(
+        902n,
+        "Recovery account raffle",
+        standardMembershipPacks(() => ({ priceUsdc: 15_000_000n, bonusEntries: 1, maxSupply: 20 }))
+      )
+    ).toBe(2n);
+    expect(
+      await createOpenRaffle(
+        903n,
+        "Refreshing selection raffle",
+        standardMembershipPacks(tier => ({
+          priceUsdc: tier === "Entry" ? 10_000_000n : 20_000_000n,
+          bonusEntries: tier === "Entry" ? 1 : 2,
+          maxSupply: tier === "Entry" ? 1 : 20
+        }))
+      )
+    ).toBe(3n);
     fixture = await browserChain(chain, chain.buyer);
   }, 60_000);
 
@@ -111,7 +144,9 @@ run("buyer UI repair invariants in a rendered browser", () => {
   it("keeps catalog status, fee-inclusive price and deadline in each raffle link name", async () => {
     const response = await fixture.page.goto(fixture.baseUrl, { waitUntil: "domcontentloaded" });
     expect(response?.status()).toBe(200);
-    const card = fixture.page.getByRole("link", { name: /Exact selection raffle[\s\S]*Open[\s\S]*From 12\.50 USDC incl\. fee[\s\S]*Sales end/i });
+    const card = fixture.page.getByRole("link", {
+      name: /Exact selection raffle[\s\S]*Open[\s\S]*From 12\.50 USDC incl\. fee[\s\S]*Sales end/i
+    });
     await card.waitFor({ state: "visible", timeout: 10_000 });
   }, 30_000);
 
@@ -130,7 +165,9 @@ run("buyer UI repair invariants in a rendered browser", () => {
     const buy = fixture.page.getByRole("button", { name: "Buy for 153.00 USDC", exact: true });
     await buy.waitFor({ state: "visible", timeout: 10_000 });
     expect(await buy.isDisabled()).toBe(true);
-    expect(await fixture.page.getByText(/Plus a processing fee of 2% or 2\.50 USDC per purchase, whichever is more\. Not refunded\./).count()).toBe(1);
+    expect(
+      await fixture.page.getByText(/Plus a processing fee of 2% or 2\.50 USDC per purchase, whichever is more\. Not refunded\./).count()
+    ).toBe(1);
     const agreements = fixture.page.locator(".agreements input[type=checkbox]");
     expect(await agreements.count()).toBe(1);
     await agreements.check();
@@ -143,7 +180,10 @@ run("buyer UI repair invariants in a rendered browser", () => {
     // The exact choice reached the wallet: an approval of exactly its total, then that pack and quantity. No review, no signature.
     const requests = await wallet.requests();
     expect(requests.map(request => request.method)).toEqual(["eth_sendTransaction", "eth_sendTransaction"]);
-    expect(decodeFunctionData({ abi: erc20Abi, data: requests[0].data as `0x${string}` }).args).toEqual([chain.raffle.address, 153_000_000n]);
+    expect(decodeFunctionData({ abi: erc20Abi, data: requests[0].data as `0x${string}` }).args).toEqual([
+      chain.raffle.address,
+      153_000_000n
+    ]);
     expect(decodeFunctionData({ abi: raffleAbi, data: requests[1].data as `0x${string}` }).args).toEqual([1n, 3, 3, PUBLISHED_TERMS_HASH]);
     expect(await wallet.reviews()).toBe(0);
     expect(await confirmed.innerText()).toContain("3 × Gold, 21 bonus entries.");
@@ -158,7 +198,14 @@ run("buyer UI repair invariants in a rendered browser", () => {
 
     const account = await service.readAccount({ id: 1n, account: chain.buyer });
     expect(account).toMatchObject({ principal: 150_000_000n, fee: 3_000_000n });
-    expect(await chain.client.readContract({ address: chain.usdc.address, abi: erc20Abi, functionName: "allowance", args: [chain.buyer, chain.raffle.address] })).toBe(0n);
+    expect(
+      await chain.client.readContract({
+        address: chain.usdc.address,
+        abi: erc20Abi,
+        functionName: "allowance",
+        args: [chain.buyer, chain.raffle.address]
+      })
+    ).toBe(0n);
 
     expect(await fixture.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await fixture.page.reload({ waitUntil: "domcontentloaded" });
@@ -172,7 +219,12 @@ run("buyer UI repair invariants in a rendered browser", () => {
     expect(await fixture.page.locator(".agreements input[type=checkbox]").isChecked()).toBe(false);
     // Buy again acknowledged the purchase's receipt, and the approval's checkpoint went when the purchase confirmed, so the
     // reloaded page has no receipt left to dismiss.
-    expect(await fixture.page.locator(".resume-transaction details").filter({ has: fixture.page.locator("summary").filter({ hasText: /^Activity \(/ }) }).count()).toBe(0);
+    expect(
+      await fixture.page
+        .locator(".resume-transaction details")
+        .filter({ has: fixture.page.locator("summary").filter({ hasText: /^Activity \(/ }) })
+        .count()
+    ).toBe(0);
   }, 90_000);
 
   it("explains a sold-out selection change and lets an unavailable ETH choice return to USDC", async () => {
@@ -182,10 +234,23 @@ run("buyer UI repair invariants in a rendered browser", () => {
     const stranger = chain.wallet(chain.stranger).session;
     await stranger.connect();
     await act({ kind: "approveUsdc", id: 3n, packId: 0, quantity: 1 }, stranger);
-    await act({ kind: "buyMembership", id: 3n, packId: 0, quantity: 1, acceptedTerms: PUBLISHED_TERMS_HASH, agreements: { terms: true, rules: true, age: true }, payment: { kind: "usdc" } }, stranger);
+    await act(
+      {
+        kind: "buyMembership",
+        id: 3n,
+        packId: 0,
+        quantity: 1,
+        acceptedTerms: PUBLISHED_TERMS_HASH,
+        agreements: { terms: true, rules: true, age: true },
+        payment: { kind: "usdc" }
+      },
+      stranger
+    );
     await chain.write(chain.feed, "setAnswer", [0n]);
     await fixture.page.getByRole("button", { name: "Refresh", exact: true }).click();
-    await fixture.page.getByText("The selected pack is no longer available. Bronze is now selected. Check the new total.", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+    await fixture.page
+      .getByText("The selected pack is no longer available. Bronze is now selected. Check the new total.", { exact: true })
+      .waitFor({ state: "visible", timeout: 15_000 });
     await fixture.page.getByRole("button", { name: "Use USDC", exact: true }).click();
     await fixture.page.getByRole("button", { name: "Buy for 22.50 USDC", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
     expect(await fixture.page.getByRole("radio", { name: /Bronze/ }).isChecked()).toBe(true);
@@ -204,14 +269,31 @@ run("buyer UI repair invariants in a rendered browser", () => {
     // Nothing is at its nonce and it is new, so the page asks the buyer, once, whether to continue.
     const nonce = await chain.client.getTransactionCount({ address: chain.buyer, blockTag: "pending" });
     const startedBlock = (await chain.client.getBlockNumber()).toString();
-    await fixture.page.evaluate(({ key, value }: { key: string; value: string }) => { localStorage.setItem(key, value); }, {
-      key: journalKey, value: JSON.stringify({ id: "buyer-ui-recovery", intentHash: keccak256(toBytes("unresolved-buyer-action")), nonce, startedBlock, hash: null })
-    });
+    await fixture.page.evaluate(
+      ({ key, value }: { key: string; value: string }) => {
+        localStorage.setItem(key, value);
+      },
+      {
+        key: journalKey,
+        value: JSON.stringify({
+          id: "buyer-ui-recovery",
+          intentHash: keccak256(toBytes("unresolved-buyer-action")),
+          nonce,
+          startedBlock,
+          hash: null
+        })
+      }
+    );
     await fixture.page.reload({ waitUntil: "domcontentloaded" });
     const unsent = fixture.page.getByText("Your wallet didn’t send your last transaction.", { exact: true });
-    await unsent.first().waitFor({ state: "visible", timeout: 15_000 }).catch(async (error: unknown) => {
-      throw new Error(`${error instanceof Error ? error.message : "Recovery action did not appear."}\nRendered page:\n${await fixture.page.locator("#content").innerText()}`);
-    });
+    await unsent
+      .first()
+      .waitFor({ state: "visible", timeout: 15_000 })
+      .catch(async (error: unknown) => {
+        throw new Error(
+          `${error instanceof Error ? error.message : "Recovery action did not appear."}\nRendered page:\n${await fixture.page.locator("#content").innerText()}`
+        );
+      });
 
     await fixture.switchAccount(chain.stranger);
     await expect.poll(() => unsent.count(), { timeout: 10_000 }).toBe(0);
@@ -229,7 +311,9 @@ run("buyer UI repair invariants in a rendered browser", () => {
     // would stop their first LABx send once, so this test removes the marker it caused.
     const clearedKey = journalKey.replace("labx:pending:v1:", "labx:pending-cleared:v1:");
     expect(await fixture.page.evaluate((key: string) => localStorage.getItem(key), clearedKey)).not.toBeNull();
-    await fixture.page.evaluate((key: string) => { localStorage.removeItem(key); }, clearedKey);
+    await fixture.page.evaluate((key: string) => {
+      localStorage.removeItem(key);
+    }, clearedKey);
   }, 60_000);
 
   it("drops a delayed prepare from an old wallet session and allows the fresh wallet action", async () => {
@@ -261,20 +345,32 @@ run("buyer UI repair invariants in a rendered browser", () => {
     });
 
     await fixture.page.getByRole("button", { name: /^Buy for [\d.,]+ USDC$/ }).click();
-    await expect.poll(() => fixture.page.evaluate(() => (window as unknown as Window & { __buyerHeldWalletCalls: number }).__buyerHeldWalletCalls), { timeout: 5_000 }).toBeGreaterThan(0);
+    await expect
+      .poll(() => fixture.page.evaluate(() => (window as unknown as Window & { __buyerHeldWalletCalls: number }).__buyerHeldWalletCalls), {
+        timeout: 5_000
+      })
+      .toBeGreaterThan(0);
     await fixture.switchAccount(chain.stranger);
     await fixture.page.evaluate(() => (window as unknown as Window & { __releaseBuyerWalletCalls(): void }).__releaseBuyerWalletCalls());
 
-    await fixture.page.getByText("You switched wallets, so tick the box again.", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-    await expect.poll(async () => (await fixture.page.locator(".buyer-flow [role=alert]").allInnerTexts()).join(" "), { timeout: 10_000 }).not.toMatch(/wallet or network changed/i);
+    await fixture.page
+      .getByText("You switched wallets, so tick the box again.", { exact: true })
+      .waitFor({ state: "visible", timeout: 10_000 });
+    await expect
+      .poll(async () => (await fixture.page.locator(".buyer-flow [role=alert]").allInnerTexts()).join(" "), { timeout: 10_000 })
+      .not.toMatch(/wallet or network changed/i);
     expect(await wallet.requests()).toEqual([]);
     await fixture.page.locator(".agreements input[type=checkbox]").check();
     const fresh = fixture.page.getByRole("button", { name: /^Buy for [\d.,]+ USDC$/ });
     await expect.poll(() => fresh.isEnabled(), { timeout: 10_000 }).toBe(true);
     await wallet.reject(APPROVE);
     await fresh.click();
-    await fixture.page.getByText("Cancelled in your wallet. Nothing was sent.", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-    expect((await wallet.requests()).map(request => [request.method, request.from])).toEqual([["eth_sendTransaction", chain.stranger.toLowerCase()]]);
+    await fixture.page
+      .getByText("Cancelled in your wallet. Nothing was sent.", { exact: true })
+      .waitFor({ state: "visible", timeout: 10_000 });
+    expect((await wallet.requests()).map(request => [request.method, request.from])).toEqual([
+      ["eth_sendTransaction", chain.stranger.toLowerCase()]
+    ]);
   }, 45_000);
 
   it("drops a delayed prepare after leaving its raffle route", async () => {
@@ -306,7 +402,11 @@ run("buyer UI repair invariants in a rendered browser", () => {
     });
 
     await fixture.page.getByRole("button", { name: /^Buy for [\d.,]+ USDC$/ }).click();
-    await expect.poll(() => fixture.page.evaluate(() => (window as unknown as Window & { __buyerRouteHeldCalls: number }).__buyerRouteHeldCalls), { timeout: 5_000 }).toBeGreaterThan(0);
+    await expect
+      .poll(() => fixture.page.evaluate(() => (window as unknown as Window & { __buyerRouteHeldCalls: number }).__buyerRouteHeldCalls), {
+        timeout: 5_000
+      })
+      .toBeGreaterThan(0);
     await fixture.page.getByRole("link", { name: "Back to explore", exact: true }).click();
     await fixture.page.waitForURL(url => url.pathname === "/", { timeout: 10_000 });
     await fixture.page.evaluate(() => (window as unknown as Window & { __releaseBuyerRouteCalls(): void }).__releaseBuyerRouteCalls());
@@ -342,13 +442,19 @@ run("buyer UI repair invariants in a rendered browser", () => {
     });
 
     await fixture.page.getByRole("button", { name: /^Buy for [\d.,]+ USDC$/ }).click();
-    await fixture.page.getByText("Cancelled in your wallet. Nothing was sent.", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+    await fixture.page
+      .getByText("Cancelled in your wallet. Nothing was sent.", { exact: true })
+      .waitFor({ state: "visible", timeout: 10_000 });
     expect(await wallet.requests()).toEqual([]);
     await fixture.page.getByRole("button", { name: "Try again", exact: true }).click();
     await wallet.reject(APPROVE);
     await fixture.page.getByRole("button", { name: /^Buy for [\d.,]+ USDC$/ }).click();
-    await expect.poll(async () => (await wallet.requests()).map(request => request.method), { timeout: 10_000 }).toEqual(["eth_sendTransaction"]);
-    await fixture.page.getByText("Cancelled in your wallet. Nothing was sent.", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+    await expect
+      .poll(async () => (await wallet.requests()).map(request => request.method), { timeout: 10_000 })
+      .toEqual(["eth_sendTransaction"]);
+    await fixture.page
+      .getByText("Cancelled in your wallet. Nothing was sent.", { exact: true })
+      .waitFor({ state: "visible", timeout: 10_000 });
   }, 45_000);
 
   it("keeps the loaded route and choice visible but blocks writes after a failed authoritative refresh", async () => {
@@ -377,10 +483,13 @@ run("buyer UI repair invariants in a rendered browser", () => {
     await chain.mine();
     const hint = historical.transactionHash;
     await fixture.page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
-      key: `labx:outcome:v1:31337:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${chain.seller.toLowerCase()}:${hint}`, value: hint
+      key: `labx:outcome:v1:31337:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${chain.seller.toLowerCase()}:${hint}`,
+      value: hint
     });
     let release = () => {};
-    const held = new Promise<void>(resolve => { release = resolve; });
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
     await fixture.page.route(`${chain.url}/`, async route => {
       const body: unknown = route.request().postDataJSON();
       if (JSON.stringify(body).includes(hint)) await held;
@@ -392,7 +501,11 @@ run("buyer UI repair invariants in a rendered browser", () => {
       await fixture.page.goto(`${fixture.baseUrl}/seller/2`, { waitUntil: "domcontentloaded" });
       const connect = fixture.page.getByRole("button", { name: "Connect wallet", exact: true });
       const heading = fixture.page.getByRole("heading", { name: "Recovery account raffle", exact: true });
-      await expect.poll(async () => await connect.isVisible().catch(() => false) || await heading.isVisible().catch(() => false), { timeout: 15_000 }).toBe(true);
+      await expect
+        .poll(async () => (await connect.isVisible().catch(() => false)) || (await heading.isVisible().catch(() => false)), {
+          timeout: 15_000
+        })
+        .toBe(true);
       if (await connect.isVisible().catch(() => false)) await connect.click();
       await heading.waitFor({ state: "visible", timeout: 15_000 });
       const details = fixture.page.locator("details").filter({ has: fixture.page.locator("summary").filter({ hasText: "Advanced (" }) });
@@ -409,11 +522,17 @@ run("buyer UI repair invariants in a rendered browser", () => {
       const cancel = details.getByRole("button", { name: "Cancel raffle", exact: true });
       expect(await cancel.isVisible()).toBe(true);
       expect(await cancel.isEnabled()).toBe(true);
-    } finally { release(); await fixture.page.unroute(`${chain.url}/`); }
+    } finally {
+      release();
+      await fixture.page.unroute(`${chain.url}/`);
+    }
   }, 30_000);
 
   it("keeps the agreement and the Buy button fully on screen at 320x700 and 390x844 without inner scrolling", async () => {
-    const sizes = [{ width: 320, height: 700 }, { width: 390, height: 844 }];
+    const sizes = [
+      { width: 320, height: 700 },
+      { width: 390, height: 844 }
+    ];
     const buy = fixture.page.getByRole("button", { name: /^Buy for [\d.,]+ USDC$/ });
     for (const size of sizes) {
       await fixture.page.setViewportSize(size);
@@ -425,7 +544,9 @@ run("buyer UI repair invariants in a rendered browser", () => {
       await agreement.check();
       await expect.poll(() => buy.isEnabled(), { timeout: 10_000 }).toBe(true);
       await expectFullyOnScreen(buy);
-      expect(await fixture.page.getByText(/^Your wallet asks twice: first to approve exactly [\d.,]+ USDC, then to buy\.$/).isVisible()).toBe(true);
+      expect(
+        await fixture.page.getByText(/^Your wallet asks twice: first to approve exactly [\d.,]+ USDC, then to buy\.$/).isVisible()
+      ).toBe(true);
       expect(await fixture.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     }
     expect((await service.readAccount({ id: 2n, account: chain.buyer })).principal).toBe(0n);
@@ -444,9 +565,18 @@ run("buyer UI repair invariants in a rendered browser", () => {
       await fixture.page.route(`${chain.url}/`, async route => {
         const body: unknown = route.request().postDataJSON();
         for (const request of Array.isArray(body) ? body : [body]) {
-          if (!request || typeof request !== "object" || !("method" in request) || request.method !== "eth_call" || !("params" in request) || !Array.isArray(request.params)) continue;
+          if (
+            !request ||
+            typeof request !== "object" ||
+            !("method" in request) ||
+            request.method !== "eth_call" ||
+            !("params" in request) ||
+            !Array.isArray(request.params)
+          )
+            continue;
           const call: unknown = request.params[0];
-          if (call && typeof call === "object" && "data" in call && typeof call.data === "string" && call.data.startsWith(selector)) reads++;
+          if (call && typeof call === "object" && "data" in call && typeof call.data === "string" && call.data.startsWith(selector))
+            reads++;
         }
         await route.continue();
       });
@@ -468,7 +598,13 @@ run("buyer UI repair invariants in a rendered browser", () => {
 
   it("keeps re-reading after a step is cancelled in the wallet, so the page moves on when someone else runs it", async () => {
     await chain.write(chain.nft, "mint", [chain.seller, 904n]);
-    expect(await createOpenRaffle(904n, "Counting raffle", standardMembershipPacks(() => ({ priceUsdc: 10_000_000n, bonusEntries: 1, maxSupply: 20 })))).toBe(4n);
+    expect(
+      await createOpenRaffle(
+        904n,
+        "Counting raffle",
+        standardMembershipPacks(() => ({ priceUsdc: 10_000_000n, bonusEntries: 1, maxSupply: 20 }))
+      )
+    ).toBe(4n);
     await chain.write(chain.usdc, "approve", [chain.raffle.address, 100_000_000n], chain.buyer);
     await chain.write(chain.raffle, "buyPack", [4n, 0, 1, PUBLISHED_TERMS_HASH], chain.buyer);
     const { raffle } = await service.readRaffle({ id: 4n });
@@ -501,9 +637,22 @@ run("buyer UI repair invariants in a rendered browser", () => {
     let holding = true;
     await fixture.page.route(`${chain.url}/`, async route => {
       const body: unknown = route.request().postDataJSON();
-      const lotRead = (Array.isArray(body) ? body : [body]).some(request => !!request && typeof request === "object" && "method" in request && request.method === "eth_call"
-        && "params" in request && Array.isArray(request.params) && typeof request.params[0]?.data === "string" && request.params[0].data.startsWith(LOT_AT));
-      if (holding && lotRead) { holding = false; held.push(route); return; }
+      const lotRead = (Array.isArray(body) ? body : [body]).some(
+        request =>
+          !!request &&
+          typeof request === "object" &&
+          "method" in request &&
+          request.method === "eth_call" &&
+          "params" in request &&
+          Array.isArray(request.params) &&
+          typeof request.params[0]?.data === "string" &&
+          request.params[0].data.startsWith(LOT_AT)
+      );
+      if (holding && lotRead) {
+        holding = false;
+        held.push(route);
+        return;
+      }
       await route.continue();
     });
     try {
@@ -530,7 +679,11 @@ run("buyer UI repair invariants in a rendered browser", () => {
 
   it("drops a background read that started before the click once the step is confirming", async () => {
     await chain.write(chain.nft, "mint", [chain.seller, 905n]);
-    const id = await createOpenRaffle(905n, "Confirming raffle", standardMembershipPacks(() => ({ priceUsdc: 10_000_000n, bonusEntries: 1, maxSupply: 20 })));
+    const id = await createOpenRaffle(
+      905n,
+      "Confirming raffle",
+      standardMembershipPacks(() => ({ priceUsdc: 10_000_000n, bonusEntries: 1, maxSupply: 20 }))
+    );
     await chain.write(chain.usdc, "approve", [chain.raffle.address, 100_000_000n], chain.buyer);
     await chain.write(chain.raffle, "buyPack", [id, 0, 1, PUBLISHED_TERMS_HASH], chain.buyer);
     const { raffle } = await service.readRaffle({ id });
@@ -544,8 +697,14 @@ run("buyer UI repair invariants in a rendered browser", () => {
     let holding = true;
     await fixture.page.route(`${chain.url}/`, async route => {
       const body: unknown = route.request().postDataJSON();
-      const codeRead = (Array.isArray(body) ? body : [body]).some(request => !!request && typeof request === "object" && "method" in request && request.method === "eth_getCode");
-      if (holding && codeRead) { holding = false; held.push(route); return; }
+      const codeRead = (Array.isArray(body) ? body : [body]).some(
+        request => !!request && typeof request === "object" && "method" in request && request.method === "eth_getCode"
+      );
+      if (holding && codeRead) {
+        holding = false;
+        held.push(route);
+        return;
+      }
       await route.continue();
     });
     // The close stays one block deep, so it is still confirming when the held read lands.

@@ -10,10 +10,14 @@ export const CREATE_STEPS = {
 /** Plain progress text for a step reported by `finishCreate`. Unrecognized steps pass through unchanged. */
 export function createStepMessage(step: string, tokenId: bigint | string): string {
   switch (step) {
-    case "Creating the on-chain draft…": return CREATE_STEPS.createDraft;
-    case "Approve this NFT in your wallet…": return CREATE_STEPS.approveNft(tokenId);
-    case "Locking the NFT in raffle custody…": return CREATE_STEPS.lockNft;
-    default: return step;
+    case "Creating the on-chain draft…":
+      return CREATE_STEPS.createDraft;
+    case "Approve this NFT in your wallet…":
+      return CREATE_STEPS.approveNft(tokenId);
+    case "Locking the NFT in raffle custody…":
+      return CREATE_STEPS.lockNft;
+    default:
+      return step;
   }
 }
 
