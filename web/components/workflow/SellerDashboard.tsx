@@ -89,7 +89,7 @@ export function SellerDashboard({
       request.current += 1;
     };
     // The wallet revision invalidates delayed pages even when the account address is unchanged.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    /* eslint-disable react-hooks/exhaustive-deps */
   }, [
     browser,
     wallet.kind,
@@ -98,6 +98,7 @@ export function SellerDashboard({
     wallet.revision,
     revision
   ]);
+  /* eslint-enable react-hooks/exhaustive-deps */
 
   if (loading)
     return (

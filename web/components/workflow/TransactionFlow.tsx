@@ -416,7 +416,6 @@ export function TransactionFlow({
       active = false;
     };
     // Terminal outcomes and a settled automatic check prompt a fresh journal read, never action confirmation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, state, recoveryTerminal, savedCheck, pendingSendSettled]);
 
   // A check elsewhere on the page, or the automatic one, settled this flow's own slow send: run the same check the

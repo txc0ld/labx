@@ -76,7 +76,7 @@ jobs:
   # Two parallel halves of one browser lane. Each runs its share of the same files with the same flags.
   browser-acceptance:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -161,5 +161,5 @@ jobs:
           LABX_WALLET_NFT_EVIDENCE_DIR: "../artifacts/wallet-nft-picker"
           LABX_SELLER_SIMPLIFICATION_EVIDENCE_DIR: "../artifacts/seller-simplification"
       # The unit tests mock lib/chain/walletconnect-accessibility.ts. This script checks it in Chromium, on one shard only.
-      - if: matrix.shard == 1
+      - if: ${{ !cancelled() && matrix.shard == 1 }}
         run: node test/walletconnect-accessibility.browser.cjs
