@@ -5,7 +5,7 @@ import { MembershipPackCard } from "@/components/ui/squishy-card-component";
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { decodeFunctionData, formatEther, zeroAddress, type Hex } from "viem";
+import { BaseError, decodeFunctionData, formatEther, zeroAddress, type Hex } from "viem";
 import { raffleAbi } from "@/lib/chain/abi";
 import type { BrowserService, RaffleService, WalletSessionPort } from "@/lib/chain/ports";
 import { FEE_DENOMINATOR, sellerAccounting } from "@/lib/chain/fees";
@@ -16,13 +16,14 @@ import { isWalletRequestRejected } from "@/lib/chain/wallet-errors";
 import { drawRunnerEnabled } from "@/lib/draw-runner/enabled";
 import { sameAddress } from "@/lib/chain/validation";
 import type { ReserveRecord } from "@/lib/reserve";
+import { confirmedBlockOf, noteConfirmedBlock } from "@/lib/chain/confirmed-blocks";
 import { CompleteCreate } from "./CompleteCreate";
 import { SellerDraftForm, type FormDraft, type SaveCommitment } from "./SellerDraftForm";
 import { TransactionFlow } from "./TransactionFlow";
 import { catalogAvailability, formatUsdcAmount, fromPriceLabel, networkName, prizeStatus, shortAddress } from "./format";
 import { LocalTime } from "./LocalTime";
 import { useWalletSnapshot, WalletGate } from "./WalletGate";
-import { transactionMeaning } from "@/lib/chain/transaction-outcomes";
+import { isUsdcApproval, transactionMeaning } from "@/lib/chain/transaction-outcomes";
 import { useTransactionOutcomes } from "./useTransactionOutcomes";
 import { ResumeTransaction } from "./ResumeTransaction";
 import { useRevealTime } from "./useRevealTime";
@@ -31,7 +32,7 @@ import { RaffleArtwork } from "./RaffleArtwork";
 import { SellerActivity } from "./SellerActivity";
 import checkout from "./BuyerCheckout.module.css";
 
-export type AvailabilityReader = (snapshot: RaffleSnapshot, account: AccountRaffleState | null, trustReason?: string | null) => readonly ActionAvailability[];
+export type AvailabilityReader = (snapshot: RaffleSnapshot, account: AccountRaffleState | null, trustReason?: string | null, contractWallet?: boolean) => readonly ActionAvailability[];
 export type RecoverCommitment = (commit: Hex) => Promise<ReserveRecord>;
 export type RaffleWorkspaceMode = "public" | "seller";
 
@@ -96,15 +97,30 @@ function sameWorkspace(left: WorkspaceScope, right: WorkspaceScope) {
 
 /**
  * Repeats a read until its block is at least `minBlock`. A load-balanced RPC can answer "latest" from a node behind a
- * transaction this page has just confirmed, which would show the state from before it.
+ * transaction this page has just confirmed, which would show the state from before it. Once `active` says a newer
+ * request replaced this one, it stops before its next wait or read.
  */
-export async function readFromBlock<T extends { block: { number: bigint } }>(read: () => Promise<T>, minBlock: bigint, wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)), attempts = 5): Promise<T> {
+export async function readFromBlock<T extends { block: { number: bigint } }>(read: () => Promise<T>, minBlock: bigint, wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)), attempts = 5, active = () => true): Promise<T> {
   for (let attempt = 1; ; attempt++) {
-    const value = await read();
-    if (value.block.number >= minBlock) return value;
+    const value = await read().catch((error: unknown) => {
+      // The raffle exists at a confirmed minimum, so the reader's "Raffle not found." comes from a node behind it.
+      if (minBlock > 0n && error instanceof Error && error.message === "Raffle not found.") return null;
+      throw error;
+    });
+    if (value !== null && value.block.number >= minBlock) return value;
     if (attempt >= attempts) throw new Error("The network hasn’t caught up yet. Try again in a moment.");
-    await wait(2_000);
+    if (active()) await wait(2_000);
+    if (!active()) throw new Error("A newer read replaced this one.");
   }
+}
+
+/**
+ * What the raffle page says when its read fails. Only the reader's own answer for an empty raffle slot means missing; an
+ * RPC error from viem, which names the call, its arguments and a docs link, shows as one plain sentence.
+ */
+export function loadFailure(error: unknown): { kind: "missing" | "error"; message: string } {
+  if (error instanceof Error && error.message === "Raffle not found.") return { kind: "missing", message: error.message };
+  return { kind: "error", message: error instanceof BaseError ? "The network couldn’t answer right now. Try again in a moment." : error instanceof Error ? error.message : "The raffle could not be loaded." };
 }
 
 /**
@@ -142,6 +158,8 @@ export function RaffleWorkspace({ browser, id, termsHash, availableActions, save
   const revealedAt = useRevealTime(browser.kind === "configured" ? browser.service : null, scopedState.kind === "ready" ? scopedState.snapshot : null, mode === "seller" && drawRunnerEnabled());
 
   async function refresh(minBlock?: bigint) {
+    // A confirmed block passed here also becomes the minimum of the studio scan and of a later raffle page.
+    if (minBlock !== undefined && browser.kind === "configured") noteConfirmedBlock(browser.service.manifest, id, minBlock);
     const observedScope = workspaceScope(browser, id);
     if (!sameWorkspace(observedScope, currentScope.current)) return;
     if (minBlock !== undefined && minBlock > confirmedBlock.current) confirmedBlock.current = minBlock;
@@ -163,14 +181,14 @@ export function RaffleWorkspace({ browser, id, termsHash, availableActions, save
           : { kind: deployment.kind, message: deployment.reason, scope });
         return;
       }
-      const snapshot = await readFromBlock(() => browser.service.readRaffle({ id }), confirmedBlock.current);
+      const snapshot = await readFromBlock(() => browser.service.readRaffle({ id }), confirmedBlock.current, undefined, undefined, () => version === request.current);
       if (version === request.current && sameWorkspace(scope, currentScope.current)) setState({ kind: "ready", snapshot, scope, refresh: { kind: "idle" } });
     } catch (error) {
       if (version !== request.current || !sameWorkspace(scope, currentScope.current)) return;
-      const message = error instanceof Error ? error.message : "The raffle could not be loaded.";
+      const failure = loadFailure(error);
       setState((current) => current.kind === "ready" && sameWorkspace(current.scope, scope)
-        ? { ...current, refresh: { kind: "error", message } }
-        : { kind: /not found|does not exist|unknown raffle/i.test(message) ? "missing" : "error", message, scope });
+        ? { ...current, refresh: { kind: "error", message: failure.message } }
+        : { ...failure, scope });
     }
   }
 
@@ -192,7 +210,8 @@ export function RaffleWorkspace({ browser, id, termsHash, availableActions, save
   }
 
   useEffect(() => {
-    void refresh();
+    // The first read starts from a block this page session confirmed for the raffle before the page mounted, such as Create's last step.
+    void refresh(browser.kind === "configured" ? confirmedBlockOf(browser.service.manifest, id) : undefined);
     return () => { request.current += 1; confirmedBlock.current = 0n; polledBlock.current = 0n; };
     // A new runtime or route ID invalidates the previous authoritative read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,7 +233,7 @@ export function RaffleWorkspace({ browser, id, termsHash, availableActions, save
   return <LoadedRaffle browser={browser} snapshot={scopedState.snapshot} revealedAt={revealedAt} termsHash={termsHash} availableActions={availableActions} saveCommitment={saveCommitment} recoverCommitment={recoverCommitment} refresh={refresh} poll={poll} refreshState={scopedState.refresh} mode={mode} />;
 }
 
-function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActions, saveCommitment, recoverCommitment, refresh, poll, refreshState, mode }: {
+export function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActions, saveCommitment, recoverCommitment, refresh, poll, refreshState, mode }: {
   browser: Extract<BrowserService, { kind: "configured" }>;
   snapshot: RaffleSnapshot;
   /** Block time LABx's finish step is timed from after the draw is confirmed, from useRevealTime. */
@@ -230,6 +249,8 @@ function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActio
 }) {
   const walletSnapshot = useWalletSnapshot(browser.wallet);
   const [account, setAccount] = useState<AccountRaffleState | null>(null);
+  // Whether that account is the LABx owner and a contract wallet, read with it.
+  const [contractOwner, setContractOwner] = useState(false);
   const [accountState, setAccountState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [accountError, setAccountError] = useState("");
   const accountRequest = useRef(0);
@@ -250,8 +271,13 @@ function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActio
       return;
     }
     setAccountState("loading");
-    void browser.service.readAccount({ id: snapshot.id, account: walletSnapshot.account, block: snapshot.block }).then((next) => {
-      if (version === accountRequest.current) { setAccount(next); setAccountState("ready"); }
+    const owner = sameAddress(walletSnapshot.account, snapshot.owner);
+    void Promise.all([
+      browser.service.readAccount({ id: snapshot.id, account: walletSnapshot.account, block: snapshot.block, snapshot }),
+      // A failed code read offers the owner's controls as before this check and shows no error; submit still refuses a contract wallet.
+      owner && browser.service.contractWallet({ account: walletSnapshot.account }).catch(() => false)
+    ]).then(([next, contract]) => {
+      if (version === accountRequest.current) { setAccount(next); setContractOwner(contract); setAccountState("ready"); }
     }).catch((error: unknown) => {
       if (version === accountRequest.current) {
         setAccountError(error instanceof Error ? error.message : "Account state could not be loaded.");
@@ -264,7 +290,8 @@ function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActio
   const currentAccount = account && account.snapshot.id === snapshot.id && account.snapshot.block.hash === snapshot.block.hash
     && walletSnapshot.kind === "connected" && account.account.toLowerCase() === walletSnapshot.account.toLowerCase() ? account : null;
   const trustReason = useActionTrust(browser.service, snapshot);
-  const rawAvailability = availableActions(snapshot, currentAccount, trustReason);
+  const contractWalletOwner = currentAccount !== null && contractOwner;
+  const rawAvailability = availableActions(snapshot, currentAccount, trustReason, contractWalletOwner);
   const availability = mode === "seller" ? sellerPortalActions(rawAvailability) : rawAvailability;
   const r = snapshot.raffle, now = snapshot.block.timestamp;
   const phase = Number(r.phase);
@@ -317,9 +344,12 @@ function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActio
 
   const fromPrice = mode === "public" && availabilityStatus.purchasable ? fromPriceLabel(snapshot) : null;
   const chainId = browser.service.manifest.chainId;
+  // The contract pins a raffle's fees and treasury when it is listed, the same step that sets approvedAtOpening; before
+  // that its policy reads as all zeros.
+  const policyPinned = snapshot.admission.record.approvedAtOpening;
   const edits = draftEdits.current?.id === snapshot.id ? draftEdits.current.form : undefined;
   const editDraft = mode === "seller" && seller && phase === 0 && saveCommitment && writesEnabled
-    ? <details className="workflow-details" open={edits !== undefined || undefined}><summary>Edit draft</summary><SellerDraftForm service={browser.service} wallet={browser.wallet} saveCommitment={saveCommitment} existing={snapshot} edits={edits} onEdit={form => { draftEdits.current = { id: snapshot.id, form }; }} onConfirmed={async () => { draftEdits.current = null; await reload(); }} /></details>
+    ? <details className="workflow-details" open={edits !== undefined || undefined}><summary>Edit draft</summary><SellerDraftForm service={browser.service} wallet={browser.wallet} saveCommitment={saveCommitment} existing={snapshot} edits={edits} onEdit={form => { draftEdits.current = { id: snapshot.id, form }; }} onConfirmed={async confirmation => { draftEdits.current = null; await reload(confirmation); }} /></details>
     : null;
 
   return (
@@ -344,6 +374,7 @@ function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActio
           </header>
           {accountState === "loading" ? <p className="notice" role="status">Loading your account state…</p> : null}
           {accountState === "error" ? <p className="notice error" role="alert">{accountError}</p> : null}
+          {mode === "public" && contractWalletOwner ? <p className="notice" role="status">This page can’t send from a contract wallet, so owner controls stay hidden. Use the <Link href={`/review/${snapshot.id.toString()}`}>review page</Link>.</p> : null}
           {mode === "seller"
             ? <SellerActions browser={browser} snapshot={snapshot} revealedAt={revealedAt} account={currentAccount} availability={availability} recoverCommitment={recoverCommitment} onConfirmed={reload} onUnavailable={recheck} reloadFailed={refreshState.kind === "error" || accountState === "error"} writesEnabled={writesEnabled} writeDisabledReason={writeDisabledReason} editDraft={editDraft} />
             : <BuyerActions browser={browser} snapshot={snapshot} account={currentAccount} availability={availability} termsHash={termsHash} onConfirmed={reload} reloadFailed={refreshState.kind === "error" || accountState === "error"} writesEnabled={writesEnabled} writeDisabledReason={writeDisabledReason} updating={refreshState.kind === "loading" || accountState === "loading" || trustReason === CHECKING_TRUST} />}
@@ -355,13 +386,13 @@ function LoadedRaffle({ browser, snapshot, revealedAt, termsHash, availableActio
             <div><dt>Seller</dt><dd className="hash">{r.seller}</dd></div>
             <div><dt>Prize</dt><dd>{prize.detail}</dd></div>
             <div><dt>LABx review</dt><dd>{admissionCopy(snapshot)}. This records review of the exact prize and draw-funding use; it is not proof of authenticity or future transferability.</dd></div>
-            <div><dt>Processing fee</dt><dd>{formatBps(snapshot.policy.buyerFeeBps)} or {formatUsdcAmount(snapshot.policy.minBuyerFeeUsdc)} USDC per purchase, whichever is more. Not refunded, including on cancellation.</dd></div>
-            <div><dt>Seller fee</dt><dd>{formatBps(snapshot.policy.sellerFeeBps)} of sales, charged only when the raffle finishes</dd></div>
+            {policyPinned ? <div><dt>Processing fee</dt><dd>{formatBps(snapshot.policy.buyerFeeBps)} or {formatUsdcAmount(snapshot.policy.minBuyerFeeUsdc)} USDC per purchase, whichever is more. Not refunded, including on cancellation.</dd></div> : null}
+            {policyPinned ? <div><dt>Seller fee</dt><dd>{formatBps(snapshot.policy.sellerFeeBps)} of sales, charged only when the raffle finishes</dd></div> : null}
             <div><dt>Network</dt><dd>{chainName(chainId)} ({chainId})</dd></div>
             <div><dt>Raffle contract</dt><dd className="hash">{explorerAddress(chainId, browser.service.manifest.address) ? <a href={explorerAddress(chainId, browser.service.manifest.address) ?? undefined} target="_blank" rel="noreferrer">{browser.service.manifest.address} ↗</a> : browser.service.manifest.address}</dd></div>
             <div><dt>Collection contract</dt><dd className="hash">{explorerAddress(chainId, r.nft) ? <a href={explorerAddress(chainId, r.nft) ?? undefined} target="_blank" rel="noreferrer">{r.nft} ↗</a> : r.nft}</dd></div>
             <div><dt>Token</dt><dd>{explorerToken(chainId, r.nft, r.tokenId) ? <a href={explorerToken(chainId, r.nft, r.tokenId) ?? undefined} target="_blank" rel="noreferrer">#{r.tokenId.toString()} on explorer ↗</a> : `#${r.tokenId.toString()}`}</dd></div>
-            <div><dt>Treasury</dt><dd className="hash">{snapshot.policy.treasury}</dd></div>
+            {policyPinned ? <div><dt>Treasury</dt><dd className="hash">{snapshot.policy.treasury}</dd></div> : null}
             <div><dt>State block</dt><dd>{snapshot.block.number.toString()}</dd></div>
           </dl></details>
         </div>
@@ -546,8 +577,6 @@ export function BuyerActions({ browser, snapshot, account, availability, termsHa
   // The order whose exact USDC approval this page just confirmed from the buyer's own click, so its purchase opens in the
   // wallet next, once. Kept only in memory: a reload never resumes it. block is the approval's block, revision the wallet session.
   const [buyAfterApproval, setBuyAfterApproval] = useState<{ order: string; revision: number; block: bigint } | null>(null);
-  // The exact USDC approvals this page sent in this visit, kept after their flow unmounts.
-  const [ownApprovals, setOwnApprovals] = useState<readonly SubmittedAction[]>([]);
   const orderGeneration = useRef(0);
   const [quote, setQuote] = useState<MembershipQuote | null>(null);
   const [quoteState, setQuoteState] = useState<"idle" | "loading" | "error">("idle");
@@ -593,7 +622,7 @@ export function BuyerActions({ browser, snapshot, account, availability, termsHa
     setQuoteState("loading");
     setQuoteError("");
     // A quote is never older than the raffle shown, so a purchase waiting on its approval is not left waiting on an older quote.
-    void readFromBlock(() => browser.service.quoteMembership({ id: snapshot.id, packId, quantity }), snapshot.block.number).then((next) => {
+    void readFromBlock(() => browser.service.quoteMembership({ id: snapshot.id, packId, quantity }), snapshot.block.number, undefined, undefined, () => version === quoteRequest.current).then((next) => {
       if (version === quoteRequest.current) { setQuote(next); setQuoteState("idle"); }
     }).catch((error: unknown) => {
       if (version === quoteRequest.current) { setQuoteError(error instanceof Error ? error.message : "A current quote is unavailable."); setQuoteState("error"); }
@@ -657,11 +686,12 @@ export function BuyerActions({ browser, snapshot, account, availability, termsHa
     if (buyerAccount) owner.claimRefresh(approvalRefreshKey(buyerAccount, buyerWallet.revision, confirmation.hash));
     await onConfirmed(confirmation);
   };
-  // This page's own approval that confirmed after this wallet's account was read. When the pack, quantity or payment changed
-  // while it was in the wallet or confirming, its flow unmounted before it could re-read the account, so the page re-reads it
-  // once here and the next step uses the new allowance. Approvals recovered from storage keep the explicit Refresh.
+  // An exact USDC approval from this wallet that confirmed after its account was read: this page's own, whose flow unmounted
+  // when the pack, quantity or payment changed, or one recovered after a reload or a route change. The page re-reads the
+  // account once so the next step uses the new allowance and the purchase is the only wallet request left. Only an approval
+  // that this page's own click confirmed opens the purchase by itself (approved above).
   const approvalAfterRead = account === null ? undefined : outcomes.find(outcome => outcome.kind === "terminal" && outcome.confirmation.kind === "confirmed"
-    && outcome.confirmation.receipt.blockNumber > account.snapshot.block.number && ownApprovals.some(submitted => owner.belongsToSubmission(submitted, outcome)));
+    && outcome.confirmation.receipt.blockNumber > account.snapshot.block.number && isUsdcApproval(browser.service, outcome.submitted));
   const approvalAfterReadHash = approvalAfterRead?.kind === "terminal" ? approvalAfterRead.confirmation.hash : null;
   useEffect(() => {
     if (!approvalAfterReadHash || !buyerAccount || !owner.claimRefresh(approvalRefreshKey(buyerAccount, buyerWallet.revision, approvalAfterReadHash))) return;
@@ -736,7 +766,7 @@ export function BuyerActions({ browser, snapshot, account, availability, termsHa
               : insufficientUsdc ? <p className="notice warning" role="status">Not enough USDC. You need {total} USDC.</p>
               : !nextStep?.enabled ? <p className="notice warning" role="status">{nextStep?.reason || "Purchase is not available."}</p>
               : !agreed ? <><button className="btn" type="button" disabled>{buyLabel}</button><p className={checkout.hint}>Tick the box above to continue.</p></>
-              : approvalFirst ? <TransactionFlow key={`approve-${packId}-${quantity}-${quote.totalUsdc}`} service={browser.service} wallet={browser.wallet} action={{ kind: "approveUsdc", id: snapshot.id, packId, quantity }} label={buyLabel} submitOnClick formatUsdc={formatUsdcAmount} onConfirmed={approved} onSubmitted={submitted => setOwnApprovals(current => [...current, submitted])} disabled={!writesEnabled} disabledReason={writeDisabledReason} idleHint={<p className={checkout.hint}>Your wallet asks twice: first to approve exactly {total} USDC, then to buy.</p>} />
+              : approvalFirst ? <TransactionFlow key={`approve-${packId}-${quantity}-${quote.totalUsdc}`} service={browser.service} wallet={browser.wallet} action={{ kind: "approveUsdc", id: snapshot.id, packId, quantity }} label={buyLabel} submitOnClick formatUsdc={formatUsdcAmount} onConfirmed={approved} disabled={!writesEnabled} disabledReason={writeDisabledReason} idleHint={<p className={checkout.hint}>Your wallet asks twice: first to approve exactly {total} USDC, then to buy.</p>} />
               : purchaseAction ? <TransactionFlow key={`buy-${packId}-${quantity}-${payment}`} service={browser.service} wallet={browser.wallet} action={purchaseAction} label={buyLabel} submitOnClick submitOnMount={autoBuy} formatUsdc={formatUsdcAmount} onConfirmed={onConfirmed} disabled={!writesEnabled} disabledReason={writeDisabledReason} /> : <p className="notice warning" role="status">Purchase is not available.</p>}
           </WalletGate>
           </div>

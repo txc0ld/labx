@@ -2,7 +2,6 @@ import type { RaffleSnapshot } from "./types";
 
 export const BUYER_FEE_BPS = 200;
 export const SELLER_FEE_BPS = 200;
-export const MIN_BUYER_FEE_USDC = 2_500_000n;
 export const FEE_DENOMINATOR = 10_000n;
 export const MAX_MEMBERSHIP_TOTAL_USDC = 20_400_000_000_000n;
 

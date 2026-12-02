@@ -54,7 +54,14 @@ function reverted(error: unknown) {
 export function historyClient(historyRpc: string) {
   return createPublicClient({ ccipRead: false, transport: http(historyRpc, { timeout: 8_000, retryCount: 0 }) });
 }
-export async function serverWorkflow() {
+/** A check serverWorkflow runs with the configured context, before the deployment attestation's reads. */
+export type WorkflowPrecheck = (configured: { context: WorkflowContext }) => Promise<void>;
+/**
+ * A signed route passes a precheck that throws for a signature it can refuse without the node, such as an expired one, so
+ * such a request costs no read. Any other signature is left to the route's signed step, which checks it against the
+ * attested deployment.
+ */
+export async function serverWorkflow(precheck?: WorkflowPrecheck) {
   const chainId = configuredChainId();
   let manifest = APPROVED_DEPLOYMENTS.find(item => item.chainId === chainId && process.env.NEXT_PUBLIC_RAFFLE_ADDRESS && sameAddress(item.address, process.env.NEXT_PUBLIC_RAFFLE_ADDRESS));
   let rpc = process.env.NEXT_PUBLIC_RPC_URL || NETWORKS[chainId].rpc;
@@ -71,13 +78,31 @@ export async function serverWorkflow() {
   }
   if (!manifest) throw new Error("A reviewed raffle deployment is not configured.");
   const client = serverClient(rpc);
+  const context: WorkflowContext = { origin, chainId: manifest.chainId, contract: manifest.address, termsHash: PUBLISHED_TERMS_HASH, termsVersion: TERMS_VERSION };
+  await precheck?.({ context });
   const attested = await attestDeployment(client, manifest);
   if (attested.kind !== "verified") throw new Error(attested.reason);
-  const context: WorkflowContext = { origin, chainId: manifest.chainId, contract: manifest.address, termsHash: PUBLISHED_TERMS_HASH, termsVersion: TERMS_VERSION };
   const fullHistory = NETWORKS[manifest.chainId].history;
   const history = fullHistory ? historyClient(fullHistory.rpc) : null;
   return { context, manifest, client, history, block: attested.block };
 }
+/**
+ * The precheck for a signed workflow request. It never asks the node: it throws the WorkflowRefusal for an expired signature
+ * or one the signed step refuses before any node request, such as an ERC-8010 envelope that does not unwrap. Any other
+ * signature, including a 65-byte one that recovers to another address, which a contract or EIP-7702 wallet may still accept,
+ * goes to the signed step and costs the reads it cost before the precheck.
+ */
+export function refuseUnsigned(operation: Parameters<typeof workflowMessage>[0], request: { address: Address; input: unknown; deadline: string; signature: Hex }): WorkflowPrecheck {
+  const verify = signatureVerifier({ request: async () => { throw new Error("The precheck does not ask the node."); } });
+  return ({ context }) => verifyWorkflowAuthorization({ operation, context, account: request.address, input: request.input, deadline: request.deadline, signature: request.signature, verify })
+    .then(() => undefined, (error: unknown) => { if (error instanceof WorkflowRefusal) throw error; });
+}
+/**
+ * The signature check a route's precheck passes to authorizedRequest. Like refuseUnsigned's, it never asks the node: it
+ * refuses what signatureVerifier refuses before any node request and passes the rest, so a signature only the node can judge
+ * is checked once, by the route's signed step.
+ */
+export const precheckVerifier: SignatureVerifier = input => signatureVerifier({ request: async () => { throw new Error("The precheck does not ask the node."); } })(input).catch(() => true);
 export async function verifyWorkflowAuthorization(args: {
   operation: Parameters<typeof workflowMessage>[0]; context: WorkflowContext; account: Address; input: unknown; deadline: string; signature: Hex;
   verify: (args: { address: Address; message: string; signature: Hex }) => Promise<boolean>; now?: number;

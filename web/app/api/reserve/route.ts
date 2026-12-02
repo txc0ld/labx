@@ -1,6 +1,6 @@
 import { workflowRequestBody } from "@/lib/chain/request-body";
 import { activeStore } from "@/lib/store";
-import { serverWorkflow, signatureVerifier } from "@/lib/chain/server";
+import { refuseUnsigned, serverWorkflow, signatureVerifier } from "@/lib/chain/server";
 import { parseCommitmentInput, parseEnvelope, saveAuthenticatedCommitment } from "@/lib/workflow-records";
 import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, InternalRpcError, erc721Abi } from "viem";
 import { sameAddress } from "@/lib/chain/validation";
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   try {
     const body = parseEnvelope(await workflowRequestBody(request)), input = parseCommitmentInput(body.input);
     stage = "deployment";
-    const { context, client, block } = await serverWorkflow();
+    const { context, client, block } = await serverWorkflow(refuseUnsigned("commitment", { ...body, input }));
     stage = "records";
     const result = await saveAuthenticatedCommitment(activeStore(), { ...body, input }, context, signatureVerifier(client), async signed => {
       const owner = await client.readContract({ address: signed.nft, abi: erc721Abi, functionName: "ownerOf", args: [BigInt(signed.tokenId)], blockNumber: block.number })

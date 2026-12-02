@@ -314,6 +314,83 @@ run("frontend consistency sequences", () => {
     }
   }, 120_000);
 
+  async function openSellerDraft(tokenId: bigint, title: string, ready: (page: typeof fixture.page) => ReturnType<typeof fixture.page.locator>) {
+    await chain.write(chain.nft, "mint", [chain.seller, tokenId]);
+    const id = await createDraft(tokenId, title, 7_200n);
+    await fixture.switchAccount(chain.seller);
+    const response = await fixture.page.goto(`${fixture.baseUrl}/seller/${id.toString()}`, { waitUntil: "domcontentloaded" });
+    expect(response?.status()).toBe(200);
+    await connectWallet(fixture.page, ready(fixture.page));
+    return id;
+  }
+  const heading = (name: string) => fixture.page.getByRole("heading", { name, exact: true });
+
+  it("shows a saved draft edit when the re-read after it comes from a node behind the edit", async () => {
+    const edit = (page: typeof fixture.page) => page.locator("summary").filter({ hasText: "Edit draft" });
+    await openSellerDraft(14n, "Draft before the edit", edit);
+    const wallet = await watchWallet(fixture.page);
+    await edit(fixture.page).click();
+    await fixture.page.getByLabel("Raffle title").fill("Draft after the edit");
+    await fixture.page.getByRole("button", { name: "Save changes", exact: true }).click();
+    await heading("Save raffle changes").waitFor({ state: "visible", timeout: 10_000 });
+    await fixture.page.getByRole("button", { name: "Save changes", exact: true }).click();
+    const confirm = fixture.page.getByRole("button", { name: "Confirm save changes", exact: true });
+    await confirm.waitFor({ state: "visible", timeout: 15_000 });
+    // From the block before the edit on, until the node catches up.
+    const lag = await lagLatest();
+    lag.behind = numberToHex(await chain.client.getBlockNumber({ cacheTime: 0 }));
+    try {
+      await confirm.click();
+      await expect.poll(async () => (await wallet.requests()).filter(request => request.hash).length, { timeout: 20_000 }).toBe(1);
+      await expect.poll(() => lag.staleReads, { timeout: 20_000 }).toBeGreaterThan(0);
+      await fixture.page.waitForTimeout(3_000);
+    } finally {
+      lag.behind = null;
+    }
+    try {
+      await heading("Draft after the edit").waitFor({ state: "visible", timeout: 20_000 });
+      expect(await heading("Draft before the edit").count()).toBe(0);
+      expect((await wallet.requests()).map(request => decodeFunctionData({ abi: raffleAbi, data: request.data as Hex }).functionName)).toEqual(["updateDraft"]);
+    } finally {
+      await fixture.page.unroute(`${chain.url}/`);
+    }
+  }, 120_000);
+
+  it("shows the locked NFT after Create finishes on the raffle page when the re-read after it comes from a node behind the escrow", async () => {
+    const id = await openSellerDraft(15n, "Finish creating raffle", page => page.getByRole("heading", { name: "Finish creating your raffle", exact: true }));
+    const wallet = await watchWallet(fixture.page);
+    const lag = await lagLatest();
+    // Create's own custody read after the escrow is current. From the next read on, the node answering "latest" is
+    // behind the escrow until it catches up.
+    const principalOf = encodeFunctionData({ abi: raffleAbi, functionName: "principalOf", args: [0n, chain.seller] }).slice(0, 10);
+    let armed = true;
+    await fixture.page.route(`${chain.url}/`, async route => {
+      const request = rpcRequest(route);
+      const target: unknown = request?.method === "eth_call" ? request.params[0] : null;
+      if (armed && !!target && typeof target === "object" && "data" in target && typeof target.data === "string" && target.data.startsWith(principalOf)) {
+        const [escrowed] = await chain.client.getContractEvents({ address: chain.raffle.address, abi: raffleAbi, eventName: "Escrowed", args: { id }, fromBlock: chain.manifest.deploymentBlock });
+        if (escrowed) { armed = false; lag.behind = numberToHex(escrowed.blockNumber - 1n); }
+      }
+      await route.fallback();
+    });
+    try {
+      await fixture.page.getByRole("button", { name: "Create", exact: true }).click();
+      await expect.poll(() => lag.behind !== null, { timeout: 30_000 }).toBe(true);
+      await expect.poll(() => lag.staleReads, { timeout: 20_000 }).toBeGreaterThan(0);
+      await fixture.page.waitForTimeout(3_000);
+    } finally {
+      armed = false;
+      lag.behind = null;
+    }
+    try {
+      await fixture.page.locator(".piece-deadline", { hasText: "Prize locked" }).waitFor({ state: "visible", timeout: 20_000 });
+      expect(await heading("Finish creating your raffle").count()).toBe(0);
+      expect((await wallet.requests()).map(request => request.to === chain.nft.address.toLowerCase() ? "approve" : decodeFunctionData({ abi: raffleAbi, data: request.data as Hex }).functionName)).toEqual(["approve", "escrow"]);
+    } finally {
+      await fixture.page.unroute(`${chain.url}/`);
+    }
+  }, 120_000);
+
   // Last: it moves the chain past raffle 2's sales deadline.
   it("keeps the newer raffle state when an older background read finishes after it", async () => {
     const { raffle } = await service.readRaffle({ id: 2n });
@@ -365,4 +442,23 @@ run("frontend consistency sequences", () => {
       await fixture.page.unroute(`${chain.url}/`);
     }
   }, 150_000);
+
+  it("keeps the raffle's artwork through a refresh instead of loading it again", async () => {
+    await openPiece(1n, chain.treasury);
+    const artwork = fixture.page.locator(".piece-visual [data-artwork]");
+    await expect.poll(() => artwork.getAttribute("data-artwork"), { timeout: 20_000 }).not.toBe("loading");
+    // Every state the artwork shows from here on.
+    await fixture.page.evaluate(() => {
+      const shown: string[] = [];
+      Object.assign(window, { __artworkStates: shown });
+      new MutationObserver(() => shown.push(document.querySelector(".piece-visual [data-artwork]")?.getAttribute("data-artwork") ?? "none"))
+        .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-artwork"] });
+    });
+    const before = await stateBlock();
+    await chain.mine();
+    await fixture.page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect.poll(stateBlock, { timeout: 20_000 }).toBeGreaterThan(before);
+    await fixture.page.waitForTimeout(1_000);
+    expect(await fixture.page.evaluate(() => (window as unknown as { __artworkStates: string[] }).__artworkStates)).not.toContain("loading");
+  }, 60_000);
 });

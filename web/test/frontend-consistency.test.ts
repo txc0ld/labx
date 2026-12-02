@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { readFromBlock, newestRead } from "../components/workflow/RaffleWorkspace";
 
-/** A read whose successive answers are pinned to `blocks`, as a load-balanced RPC answers from nodes at different heights. */
-function nodeAt(blocks: readonly bigint[]) {
+/**
+ * A read whose successive answers are pinned to `blocks`, as a load-balanced RPC answers from nodes at different heights.
+ * A null block is the raffle reader's answer from a node behind the raffle's creation.
+ */
+function nodeAt(blocks: readonly (bigint | null)[]) {
   let reads = 0;
   const waits: number[] = [];
   return {
-    read: async () => ({ block: { number: blocks[Math.min(reads++, blocks.length - 1)] } }),
+    read: async () => {
+      const number = blocks[Math.min(reads++, blocks.length - 1)];
+      if (number === null) throw new Error("Raffle not found.");
+      return { block: { number } };
+    },
     wait: async (ms: number) => { waits.push(ms); },
     reads: () => reads,
     waits
@@ -41,6 +48,40 @@ describe("read after a confirmed transaction", () => {
     await expect(readFromBlock(node.read, 42n, node.wait)).rejects.toThrow("The network hasn’t caught up yet. Try again in a moment.");
     expect(node.reads()).toBe(5);
     expect(node.waits).toEqual([2_000, 2_000, 2_000, 2_000]);
+  });
+
+  it("takes the reader's not found as a node behind the confirmed block and fails after five reads, not as a missing raffle", async () => {
+    // Create noted block 42, so the raffle exists there; every read comes from a node before its creation.
+    const node = nodeAt([null]);
+    await expect(readFromBlock(node.read, 42n, node.wait)).rejects.toThrow("The network hasn’t caught up yet. Try again in a moment.");
+    expect(node.reads()).toBe(5);
+    expect(node.waits).toEqual([2_000, 2_000, 2_000, 2_000]);
+  });
+
+  it("control: ends at the reader's not found when the page has confirmed nothing", async () => {
+    const node = nodeAt([null]);
+    await expect(readFromBlock(node.read, 0n, node.wait)).rejects.toThrow("Raffle not found.");
+    expect(node.reads()).toBe(1);
+    expect(node.waits).toEqual([]);
+  });
+
+  it("stops without waiting once a newer request replaces it after a read behind the block", async () => {
+    // The buyer changed the pack while a lagging node answered the quote from block 41.
+    const node = nodeAt([41n, 43n]);
+    let current = true;
+    const read = async () => { const value = await node.read(); current = false; return value; };
+    await expect(readFromBlock(read, 42n, node.wait, 5, () => current)).rejects.toThrow();
+    expect(node.reads()).toBe(1);
+    expect(node.waits).toEqual([]);
+  });
+
+  it("stops before its next read once a newer request replaces it during the wait", async () => {
+    const node = nodeAt([41n, 43n]);
+    let current = true;
+    const wait = async (ms: number) => { await node.wait(ms); current = false; };
+    await expect(readFromBlock(node.read, 42n, wait, 5, () => current)).rejects.toThrow();
+    expect(node.reads()).toBe(1);
+    expect(node.waits).toEqual([2_000]);
   });
 });
 

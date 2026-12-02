@@ -1,6 +1,6 @@
 import { workflowRequestBody } from "@/lib/chain/request-body";
 import { activeStore } from "@/lib/store";
-import { serverWorkflow, signatureVerifier } from "@/lib/chain/server";
+import { refuseUnsigned, serverWorkflow, signatureVerifier } from "@/lib/chain/server";
 import { parseEnvelope, parsePreparationRecovery, recoverAuthenticatedPreparation } from "@/lib/workflow-records";
 import { workflowFailure, type WorkflowStage } from "@/lib/workflow-failure";
 export async function POST(request: Request) {
@@ -9,7 +9,7 @@ export async function POST(request: Request) {
     const body = parseEnvelope(await workflowRequestBody(request));
     const input = parsePreparationRecovery(body.input);
     stage = "deployment";
-    const { context, client } = await serverWorkflow();
+    const { context, client } = await serverWorkflow(refuseUnsigned("preparation recovery", { ...body, input }));
     stage = "records";
     const result = await recoverAuthenticatedPreparation(activeStore(), { ...body, input }, context, signatureVerifier(client));
     return Response.json({ ok: true, ...result }, { headers: { "Cache-Control": "no-store" } });

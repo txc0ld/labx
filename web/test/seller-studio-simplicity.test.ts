@@ -102,8 +102,10 @@ describe("Create progress", () => {
 
   function harness() {
     const state = { escrowed: false, approved: false, nonce: 0 };
+    // Each send is mined in its own block, from block 10.
     const snapshot = () => ({
       id: 9n,
+      block: { number: 9n + BigInt(state.nonce), hash: hash(`block-${state.nonce}`), timestamp: 1_800_000_000n + BigInt(state.nonce) },
       packs: draft.packs,
       raffle: { seller, nft, tokenId: draft.tokenId, salesEnd: draft.salesEnd, reserveNonce: draft.reserveNonce, reserveCommit: draft.reserveCommit, title: draft.title, phase: 0, escrowed: state.escrowed }
     }) as unknown as RaffleSnapshot;

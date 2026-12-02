@@ -1,5 +1,6 @@
 import { decodeEventLog, encodeAbiParameters, encodeEventTopics, formatLog, numberToHex, type Hex, type PublicClient } from "viem";
 import { raffleAbi } from "./abi";
+import { blockRef } from "./deployment";
 import type { BlockRef, DeploymentManifest, OwnerExecutionIntent } from "./types";
 import { address, hash, positiveId, sameAddress } from "./validation";
 
@@ -91,7 +92,9 @@ export function ownerExecutionDiscoverer(client: PublicClient, manifest: Deploym
   }): Promise<OwnerExecutionDiscoveryPage> {
     return withTimeout((async () => {
       validateIntent(intent, manifest);
-      await reader.checkedBlock(intent.reviewBlock);
+      // Only the review block's header hash is checked, as an RPC that keeps only recent state refuses state reads there.
+      // The deployment and network are attested at the head.
+      await blockRef(client, intent.reviewBlock);
       const head = await reader.checkedBlock();
       let fromBlock = intent.reviewBlock.number;
       let reset = false;
@@ -167,7 +170,7 @@ export function ownerExecutionDiscoverer(client: PublicClient, manifest: Deploym
       }
 
       const checkpoint: BlockRef = { number: checkpointBlock.number, hash: checkpointBlock.hash, timestamp: checkpointBlock.timestamp };
-      await reader.checkedBlock(intent.reviewBlock);
+      await blockRef(client, intent.reviewBlock);
       return {
         candidates,
         cursor: { nextBlock: checkpoint.number + 1n, checkpoint },

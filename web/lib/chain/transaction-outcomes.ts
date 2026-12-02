@@ -1,10 +1,11 @@
-import { bytesToHex, decodeFunctionData, isHex, type Address, type Hex } from "viem";
+import { bytesToHex, decodeFunctionData, erc20Abi, isHex, type Address, type Hex } from "viem";
 import { raffleAbi } from "./abi";
 import type { RaffleService, WalletSessionPort } from "./ports";
-import type { Confirmation, PreparedAction, SubmittedAction, ObservedTransaction, OutcomeLineage } from "./types";
+import type { CanonicalReceipt, Confirmation, PreparedAction, SubmittedAction, ObservedTransaction, OutcomeJournal, OutcomeLineage } from "./types";
 import { sameAddress } from "./validation";
 import { isWalletRequestRejected } from "./wallet-errors";
 import { isEarlierSend, isNotSent } from "./submission-errors";
+import { transactionIntent } from "./pending-journal";
 
 type TerminalConfirmation = Exclude<Confirmation, { kind: "pending" }>;
 export type TransactionOutcome = { id: string; account: Address } & (
@@ -27,6 +28,14 @@ export function transactionMeaning(service: Pick<RaffleService, "manifest">, sub
     return typeof id === "bigint" ? { raffleId: id, purchase: decoded.functionName === "buyPack" || decoded.functionName === "buyPackWithEth", action: decoded.functionName } : null;
   } catch { return null; }
 }
+/** Whether a transaction approves this deployment's USDC for the raffle contract, as the checkout's exact approval does. */
+export function isUsdcApproval(service: Pick<RaffleService, "manifest">, submitted: SubmittedAction) {
+  if (submitted.chainId !== service.manifest.chainId || !submitted.to || !sameAddress(submitted.to, service.manifest.usdc)) return false;
+  try {
+    const decoded = decodeFunctionData({ abi: erc20Abi, data: submitted.data });
+    return decoded.functionName === "approve" && sameAddress(decoded.args[0], service.manifest.address);
+  } catch { return false; }
+}
 export function sameSubmittedIntent(left: SubmittedAction, right: SubmittedAction) {
   return left.chainId === right.chainId && sameAddress(left.account, right.account)
     && (left.to === null ? right.to === null : right.to !== null && sameAddress(left.to, right.to))
@@ -35,7 +44,7 @@ export function sameSubmittedIntent(left: SubmittedAction, right: SubmittedActio
 function outcomeHash(outcome: TransactionOutcome): Hex | null {
   return "submitted" in outcome ? outcome.submitted?.hash ?? null : "hash" in outcome ? outcome.hash : null;
 }
-type OutcomeService = Pick<RaffleService, "manifest" | "submit" | "resume" | "confirm" | "inspectOutcome" | "pending" | "settlePending" | "captureOutcomeLineage" | "retainOutcome" | "acknowledgeOutcome">;
+type OutcomeService = Pick<RaffleService, "manifest" | "submit" | "resume" | "confirm" | "inspectOutcome" | "pending" | "settlePending" | "hashReplaced" | "captureOutcomeLineage" | "retainOutcome" | "acknowledgeOutcome">;
 export function createTransactionOutcomes(service: OutcomeService, storage: () => OutcomeStorage = () => window.localStorage) {
   const prefix = `labx:outcome:v1:${service.manifest.chainId}:${service.manifest.address.toLowerCase()}:${service.manifest.runtimeCodeHash.toLowerCase()}:`;
   const listeners = new Set<() => void>();
@@ -50,8 +59,15 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
   const handledPointers = new Map<string, string>();
   const rescan = new Set<string>();
   const observed = new Map<Address, number>();
+  // The wallet port of each observed account, so a rescan can settle its unfinished outcomes from the chain.
+  const observerWallets = new Map<string, WalletSessionPort>();
+  const unfinishedChecks = new Map<string, Promise<void>>();
   // How many sends stopped because an earlier cleared request may have landed, so pages showing it can re-read the chain.
   const earlierSends = new Map<string, number>();
+  // Hashes whose pending record or unfinished outcome a nonce read in this tab cleared, and how many sends of each account
+  // the chain showed replaced or dropped that way, so pages showing it say so and re-read the chain.
+  const clearedHashes = new Set<string>();
+  const replacedSends = new Map<string, number>();
   let sequence = 0;
   const accountKey = (account: Address) => account.toLowerCase();
   const checkpointKey = (account: Address, id: string) => `${prefix}${accountKey(account)}:${id.toLowerCase()}`;
@@ -176,8 +192,11 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
     try {
       const hints = stored(account);
       loaded.add(key);
-      for (const hint of hints.slice(0, 100)) observeHint(account, hint);
-      if (hints.length > 100) put({ id: "overflow", account, kind: "overflow", message: "More saved transactions need verification. Acknowledge verified receipts to load the next batch before submitting another action." });
+      // A receipt confirmed here has nothing left to verify, so only the other saved checkpoints count toward one load.
+      const confirmed = new Set(getSnapshot(account).flatMap(item => item.kind === "terminal" && item.confirmation.kind === "confirmed" ? [`${item.id}:${item.submitted.hash.toLowerCase()}`] : []));
+      const open = hints.filter(hint => !confirmed.has(`${hint.id}:${hint.hash}`));
+      for (const hint of open.slice(0, 100)) observeHint(account, hint);
+      if (open.length > 100) put({ id: "overflow", account, kind: "overflow", message: "More saved transactions need verification. Acknowledge verified receipts to load the next batch before submitting another action." });
       else if (getSnapshot(account).some(item => item.kind === "overflow")) {
         records.set(key, getSnapshot(account).filter(item => item.kind !== "overflow")); notify();
       }
@@ -196,6 +215,41 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
       ? { kind: "replaced", hash: confirmation.receipt.hash, receipt: confirmation.receipt, reason: "The wallet replaced the original transaction with a different action." }
       : confirmation;
     return put({ id, account, kind: "terminal", submitted: canonical.receipt, confirmation: canonical });
+  }
+  // releaseApprovals reads every row after each receipt a load confirms, so each receipt's calldata is decoded only once.
+  const receiptRoles = new WeakMap<SubmittedAction, "approval" | "purchase" | null>();
+  function receiptRole(submitted: SubmittedAction) {
+    let role = receiptRoles.get(submitted);
+    if (role === undefined) {
+      role = isUsdcApproval(service, submitted) ? "approval" : transactionMeaning(service, submitted)?.purchase ? "purchase" : null;
+      receiptRoles.set(submitted, role);
+    }
+    return role;
+  }
+  /**
+   * An exact USDC approval's saved checkpoint matters only until its purchase: once a purchase with a higher nonce has a
+   * canonical receipt, the allowance is on chain and the purchase keeps its own receipt. A load that could not read every
+   * saved checkpoint releases each approval it read, to make room for the rest. The checkpoint goes under the journal lock
+   * as acknowledgment would take it, so a pending record at or below its nonce keeps it; the row stays until Dismiss or a
+   * reload.
+   */
+  async function releaseApprovals(account: Address) {
+    const rows = getSnapshot(account), overflow = rows.some(item => item.kind === "overflow");
+    const purchased = Math.max(-1, ...rows.flatMap(item => item.kind === "terminal" && item.confirmation.receipt.status === "success" && receiptRole(item.submitted) === "purchase" ? [item.confirmation.receipt.nonce] : []));
+    let released = false;
+    for (const item of rows) {
+      if (item.kind !== "terminal" || receiptRole(item.submitted) !== "approval" || !overflow && item.confirmation.receipt.nonce >= purchased) continue;
+      const key = checkpointKey(account, item.id), hash = item.submitted.hash.toLowerCase();
+      if (storage().getItem(key)?.toLowerCase() !== hash) continue;
+      await service.acknowledgeOutcome({ receipt: item.confirmation.receipt, acknowledge() {
+        const target = storage();
+        if (target.getItem(key)?.toLowerCase() === hash) target.removeItem(key);
+      } }).catch(() => {});
+      if (storage().getItem(key) === null) released = true;
+    }
+    if (!released || !overflow) return;
+    loaded.delete(accountKey(account)); rescan.add(accountKey(account));
+    void recover(account);
   }
   async function inspect(account: Address, hash: Hex, requestedId = operationId(account, hash), manual = false): Promise<TransactionOutcome> {
     const key = checkpointKey(account, hash), existing = inspections.get(key);
@@ -239,6 +293,7 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
           result = terminalOutcome(account, id, confirmation);
         } });
         if (!result) throw new Error("Canonical receipt retention did not complete.");
+        await releaseApprovals(account);
         return result;
       } catch (error) {
         const newer = advanced();
@@ -258,11 +313,19 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
       do {
         rescan.delete(key); hydrate(account);
         const queue = getSnapshot(account).filter(item => item.kind === "recovery").slice(0, 100);
+        const read = new Map(queue.map(item => [item.id, outcomeHash(item)?.toLowerCase()]));
         async function work() {
           for (let item = queue.shift(); item; item = queue.shift()) if (item.kind === "recovery") await inspect(account, item.hash, item.id);
         }
         await Promise.all([work(), work()]);
+        // A load over the limit reads the next saved checkpoints once this batch confirmed some of the ones it read.
+        const current = getSnapshot(account);
+        if (current.some(item => item.kind === "overflow") && current.some(item => item.kind === "terminal" && item.confirmation.kind === "confirmed" && read.get(item.id) === item.submitted.hash.toLowerCase())) {
+          loaded.delete(key); rescan.add(key);
+        }
       } while (rescan.has(key));
+      const wallet = observerWallets.get(key);
+      if (wallet) void settleUnfinished(account, wallet);
     })();
     recoveries.set(key, job);
     try { await job; }
@@ -288,14 +351,15 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
     }
   }
   function focused() { for (const account of observed.keys()) void synchronize(account); }
-  function observe(account: Address) {
+  function observe(account: Address, wallet?: WalletSessionPort) {
     if (typeof window === "undefined") return () => {};
     if (!observed.size) { window.addEventListener("storage", storageChanged); window.addEventListener("focus", focused); }
     observed.set(account, (observed.get(account) ?? 0) + 1);
+    if (wallet) observerWallets.set(accountKey(account), wallet);
     void recover(account);
     return () => {
       const count = observed.get(account) ?? 1;
-      if (count > 1) observed.set(account, count - 1); else observed.delete(account);
+      if (count > 1) observed.set(account, count - 1); else { observed.delete(account); observerWallets.delete(accountKey(account)); }
       if (!observed.size) { window.removeEventListener("storage", storageChanged); window.removeEventListener("focus", focused); }
     };
   }
@@ -321,9 +385,10 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
           id = retain(submitted.account, id, receipt.hash, receipt.nonce, { create: pending !== null, expectedHash: submitted.hash }, pending?.hash ?? null);
           remember(receipt, id);
         } });
-        return confirmation.kind === "pending"
-          ? finish({ id, account: submitted.account, kind: "pending", submitted })
-          : terminalOutcome(submitted.account, id, confirmation);
+        if (confirmation.kind === "pending") return finish({ id, account: submitted.account, kind: "pending", submitted });
+        const result = terminalOutcome(submitted.account, id, confirmation);
+        await releaseApprovals(submitted.account);
+        return result;
       } catch (error) {
         return finish({ id, account: submitted.account, kind: "error", submitted, message: error instanceof Error ? error.message : "Confirmation could not be checked. The recovery record is retained." });
       }
@@ -427,28 +492,101 @@ export function createTransactionOutcomes(service: OutcomeService, storage: () =
    * Settles the pending record `expected` from the chain. When service.settlePending clears a record with a saved hash, the
    * same journal lock first retires this owner's unfinished outcomes of that hash: their saved checkpoints, so a reload does
    * not restore them as unverified, and their rows here. An outcome whose verified nonce differs from the record's stays, and
-   * so does a terminal receipt.
+   * so does a terminal receipt. Clearing a saved hash this way counts as a replaced send.
    */
   function settlePending(input: Omit<Parameters<RaffleService["settlePending"]>[0], "beforeJournalClear">) {
+    let cleared = null as { account: Address; hash: string } | null;
     return service.settlePending({ ...input, beforeJournalClear({ account, pending }) {
       const hash = pending.hash?.toLowerCase();
       if (!hash) return;
+      cleared = { account, hash };
       const known = verified.get(checkpointKey(account, hash));
       if (known && known.nonce !== pending.nonce) return;
-      const target = storage();
-      for (const hint of stored(account)) {
-        if (hint.hash !== hash) continue;
-        const key = checkpointKey(account, hint.id);
-        target.removeItem(key);
-        if (target.getItem(key) !== null) throw new Error("The recovery checkpoint could not be cleared.");
+      retire(account, hash);
+    } }).then(result => {
+      if (cleared && (result.kind === "spent" || result.kind === "dropped")) {
+        clearedHashes.add(checkpointKey(cleared.account, cleared.hash));
+        countReplaced(cleared.account);
       }
-      const current = getSnapshot(account), kept = current.filter(item => item.kind === "terminal" || outcomeHash(item)?.toLowerCase() !== hash);
-      if (kept.length !== current.length) { records.set(accountKey(account), kept); notify(); }
-    } });
+      return result;
+    });
+  }
+  /**
+   * For a watch outside this owner, such as Create's, that clears a pending record with the receipt of another hash: the
+   * wallet replaced the record's hash at that nonce, so it can never be mined. Its unfinished outcomes are retired as when
+   * settlePending clears a saved hash, and when there were any it counts as a replaced send, as in settleUnfinished. Call
+   * it from service.confirm's beforeJournalClear, under the same journal lock, so a reload after the record is gone finds
+   * no checkpoint to restore as unverified. An outcome this tab saw at another nonce than the receipt's stays, and so does
+   * a terminal receipt.
+   */
+  function retireReplaced({ receipt, pending }: { receipt: CanonicalReceipt; pending: OutcomeJournal | null }) {
+    const hash = pending?.hash?.toLowerCase();
+    if (!hash || hash === receipt.hash.toLowerCase()) return;
+    const known = verified.get(checkpointKey(receipt.account, hash));
+    if (known && known.nonce !== receipt.nonce || !retire(receipt.account, hash)) return;
+    clearedHashes.add(checkpointKey(receipt.account, hash));
+    countReplaced(receipt.account);
+  }
+  function countReplaced(account: Address) {
+    replacedSends.set(accountKey(account), (replacedSends.get(accountKey(account)) ?? 0) + 1);
+    notify();
+  }
+  /**
+   * Removes the saved checkpoints and unfinished rows of a hash that can no longer be mined, and says whether there were any.
+   * A terminal receipt stays.
+   */
+  function retire(account: Address, hash: string) {
+    const target = storage();
+    let found = false;
+    for (const hint of stored(account)) {
+      if (hint.hash !== hash) continue;
+      const key = checkpointKey(account, hint.id);
+      target.removeItem(key);
+      if (target.getItem(key) !== null) throw new Error("The recovery checkpoint could not be cleared.");
+      found = true;
+    }
+    const current = getSnapshot(account), kept = current.filter(item => item.kind === "terminal" || outcomeHash(item)?.toLowerCase() !== hash);
+    if (kept.length !== current.length) { records.set(accountKey(account), kept); notify(); }
+    return found || kept.length !== current.length;
+  }
+  /**
+   * Settles unfinished outcomes whose pending record is already gone, as after Create's own watch or another tab cleared
+   * it. A hash this tab saw at a nonce, which the chain no longer knows while that nonce is mined two blocks deep, can never
+   * be mined, so its rows and checkpoints go as when settlePending clears its record, and it counts as replaced. Nothing is
+   * read while the account has a pending record, and a hash without a nonce seen here, such as one only read from storage,
+   * stays. It only reads the chain, so a cleared-send marker another tab left at that nonce still stops the next send.
+   */
+  function settleUnfinished(account: Address, wallet: WalletSessionPort) {
+    const key = accountKey(account), existing = unfinishedChecks.get(key);
+    if (existing) return existing;
+    const job = (async () => {
+      const session = wallet.getSnapshot();
+      if (session.kind !== "connected" || session.chainId !== service.manifest.chainId || !sameAddress(session.account, account)) return;
+      const unfinished = new Map<string, { hash: Hex; sent: ObservedTransaction & { to: Address } }>();
+      for (const item of getSnapshot(account)) {
+        const hash = outcomeHash(item), sent = hash ? verified.get(checkpointKey(account, hash))?.observed : null;
+        if (hash && sent?.to && (item.kind === "pending" || item.kind === "unverified" || item.kind === "error" && item.submitted !== null)) unfinished.set(hash.toLowerCase(), { hash, sent: { ...sent, to: sent.to } });
+      }
+      if (!unfinished.size || await service.pending({ wallet })) return;
+      for (const [lower, { hash, sent }] of unfinished) {
+        // The chain decides from the nonce and the hash alone; the starting block only separates two "unsent" answers.
+        const replaced = await service.hashReplaced({ wallet, hash, checkpoint: { id: lower, intentHash: transactionIntent(sent), nonce: sent.nonce, startedBlock: "0" } });
+        const current = wallet.getSnapshot();
+        if (!replaced || current.kind !== "connected" || current.revision !== session.revision || !sameAddress(current.account, account)) continue;
+        retire(account, lower);
+        clearedHashes.add(checkpointKey(account, lower));
+        countReplaced(account);
+      }
+    })().catch(() => { /* Unreadable nonces keep the rows; the next check or rescan reads them again. */ });
+    unfinishedChecks.set(key, job);
+    void job.finally(() => { if (unfinishedChecks.get(key) === job) unfinishedChecks.delete(key); });
+    return job;
   }
   function claimRefresh(key: string) { if (refreshed.has(key)) return false; refreshed.add(key); return true; }
   const earlierSendCount = (account: Address) => earlierSends.get(accountKey(account)) ?? 0;
-  return { getSnapshot, claimRefresh, earlierSendCount, subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }, hydrate, recover, synchronize, observe, submit, resume, settlePending, belongsToSubmission, acknowledge };
+  const replacedSendCount = (account: Address) => replacedSends.get(accountKey(account)) ?? 0;
+  const clearedFromNonces = (account: Address, hash: Hex) => clearedHashes.has(checkpointKey(account, hash));
+  return { getSnapshot, claimRefresh, earlierSendCount, replacedSendCount, clearedFromNonces, subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }, hydrate, recover, synchronize, observe, submit, resume, settlePending, settleUnfinished, retireReplaced, belongsToSubmission, acknowledge };
 }
 export type TransactionOutcomes = ReturnType<typeof createTransactionOutcomes>;
 const owners = new WeakMap<RaffleService, TransactionOutcomes>();

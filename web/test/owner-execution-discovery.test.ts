@@ -14,6 +14,8 @@ const BLOCK_HASH: Hex = "0xddddddddddddddddddddddddddddddddddddddddddddddddddddd
 const NEXT_BLOCK_HASH: Hex = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const reviewBlock: BlockRef = { number: 100n, hash: zeroHash, timestamp: 1_800_000_000n };
 const head: BlockRef = { number: 2_150n, hash: BLOCK_HASH, timestamp: 1_800_010_000n };
+/** The review block's header, which discovery reads first to check that the review block is still canonical. */
+const reviewHeader = { number: reviewBlock.number, hash: reviewBlock.hash, timestamp: reviewBlock.timestamp };
 
 const manifest = {
   chainId: 11155111,
@@ -155,19 +157,20 @@ describe("owner execution discovery", () => {
 
   it("requires exact explicit block identities before advancing a cursor", async () => {
     const wrongPinned = fixture([]);
-    wrongPinned.getBlock.mockResolvedValueOnce({ number: 2_199n, hash: NEXT_BLOCK_HASH, timestamp: head.timestamp });
+    wrongPinned.getBlock.mockResolvedValueOnce(reviewHeader).mockResolvedValueOnce({ number: 2_199n, hash: NEXT_BLOCK_HASH, timestamp: head.timestamp });
     await expect(wrongPinned.discover({ intent: intent(), timeoutMs: 1_000 })).rejects.toThrow(/checkpoint/i);
     expect(wrongPinned.request).not.toHaveBeenCalled();
 
     const wrongReread = fixture([]);
     wrongReread.getBlock
+      .mockResolvedValueOnce(reviewHeader)
       .mockResolvedValueOnce({ number: 2_099n, hash: NEXT_BLOCK_HASH, timestamp: head.timestamp })
       .mockResolvedValueOnce({ number: 2_199n, hash: NEXT_BLOCK_HASH, timestamp: head.timestamp });
     await expect(wrongReread.discover({ intent: intent(), timeoutMs: 1_000 })).rejects.toThrow(/block changed/i);
 
     const wrongCursor = fixture([]);
     const first = await wrongCursor.discover({ intent: intent(), timeoutMs: 1_000 });
-    wrongCursor.getBlock.mockResolvedValueOnce({
+    wrongCursor.getBlock.mockResolvedValueOnce(reviewHeader).mockResolvedValueOnce({
       number: first.cursor.checkpoint.number + 1n,
       hash: first.cursor.checkpoint.hash,
       timestamp: first.cursor.checkpoint.timestamp
@@ -186,6 +189,7 @@ describe("owner execution discovery", () => {
   it("fails the page when an explicit event-block lookup returns another height", async () => {
     const f = fixture([rpcLog({ hash: HASH_A, blockNumber: 110n, logIndex: 1 })]);
     f.getBlock
+      .mockResolvedValueOnce(reviewHeader)
       .mockResolvedValueOnce({ number: 2_099n, hash: NEXT_BLOCK_HASH, timestamp: head.timestamp })
       .mockResolvedValueOnce({ number: 2_099n, hash: NEXT_BLOCK_HASH, timestamp: head.timestamp })
       .mockResolvedValueOnce({ number: 111n, hash: NEXT_BLOCK_HASH, timestamp: head.timestamp });

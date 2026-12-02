@@ -168,7 +168,7 @@ run("isolated Anvil seller and membership journeys", () => {
     const before = await chain.service.readAccount({ id, account: chain.buyer });
     await act({ kind: "refund", id }, buyer); await act({ kind: "reclaimPrize", id });
     const after = await chain.service.readAccount({ id, account: chain.buyer }); expect(after.usdcBalance - before.usdcBalance).toBe(50_000_000n); expect(after.principal).toBe(0n); expect(after.fee).toBe(2_500_000n);
-    expect(after.nftOwner).toBe(chain.seller);
+    expect(await chain.client.readContract({ address: chain.nft.address, abi: erc721Abi, functionName: "ownerOf", args: [2n] })).toBe(chain.seller);
     await expect(chain.service.prepare({ action: { kind: "refund", id }, wallet: buyer })).rejects.toThrow(/no remaining refund/);
   }, 30_000);
   it("rejects unreviewed bytecode, stale wallet sessions and changed opening policy", async () => {

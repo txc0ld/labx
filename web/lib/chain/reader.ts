@@ -1,11 +1,11 @@
-import { decodeEventLog, erc20Abi, erc721Abi, getAbiItem, isAddress, keccak256, zeroAddress, zeroHash, type Address, type PublicClient } from "viem";
+import { BaseError, ContractFunctionZeroDataError, decodeEventLog, erc20Abi, erc721Abi, ExecutionRevertedError, formatLog, getAbiItem, HttpRequestError, isAddress, keccak256, numberToHex, pad, RpcRequestError, TimeoutError, toEventSelector, zeroAddress, zeroHash, type Address, type PublicClient } from "viem";
 import { browserArtworkMetadata, type ArtworkMetadata } from "./metadata";
 import { requireExpectedPolicy } from "./action-trust";
 import { buyerFee } from "./fees";
 import { requirePublishedTerms } from "../published-terms";
 import { raffleAbi } from "./abi";
 import { attestDeployment, blockRef } from "./deployment";
-import type { ActionTrustInput, AccountRaffleState, AdmissionReview, AdmissionStatus, BlockRef, DeploymentManifest, HistoryItem, MembershipQuote, Page, Raffle, RafflePolicy, RaffleSnapshot } from "./types";
+import type { ActionTrustInput, AccountRaffleState, AdmissionReview, AdmissionStatus, BlockRef, DeploymentManifest, DeploymentStatus, HistoryItem, MembershipQuote, Page, Raffle, RafflePolicy, RaffleSnapshot } from "./types";
 import { readDrawFunding } from "./vrf-funding";
 import { CATALOG_PAGE_LIMIT } from "./types";
 import { boundedNumber, positiveId, sameAddress } from "./validation";
@@ -14,6 +14,22 @@ const REVEALED = getAbiItem({ abi: raffleAbi, name: "Revealed" });
 /** Blocks per Revealed-event query, and the most queries one read makes going back from its block: 20,000 blocks, about 2.8 days on Sepolia. */
 const REVEAL_LOG_WINDOW = 2_000n;
 const REVEAL_LOG_WINDOWS = 10;
+/** The events account history lists. Each has the raffle id as its first indexed argument and the account as its second. */
+const HOLDER_TOPICS = (["PackPurchased", "PrizeClaimed", "PrizeReclaimed", "ProceedsClaimed", "FeeClaimed", "Refunded"] as const).map(name => toEventSelector(getAbiItem({ abi: raffleAbi, name })));
+/**
+ * An NFT read's default when the collection itself answered with a revert or no data, as one without the token or the
+ * function does. A failed request, a timeout or another node error says nothing about the NFT, so it is thrown.
+ */
+function collectionDefault<T>(fallback: T) {
+  return (error: unknown): T => {
+    // Nethermind and OpenEthereum report a revert as -32015 "VM execution error." with data "Reverted 0x…".
+    const answered = error instanceof BaseError && error.walk(cause => cause instanceof HttpRequestError || cause instanceof TimeoutError) === null
+      && error.walk(cause => cause instanceof ExecutionRevertedError || cause instanceof ContractFunctionZeroDataError
+        || cause instanceof RpcRequestError && cause.code === -32015 && typeof cause.data === "string" && cause.data.startsWith("Reverted")) !== null;
+    if (!answered) throw error;
+    return fallback;
+  };
+}
 
 export function createReader(client: PublicClient, manifest: DeploymentManifest) {
   let verified: BlockRef | null = null;
@@ -26,6 +42,12 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     }
     if (await client.getChainId() !== manifest.chainId) throw new Error("RPC network changed.");
     return at;
+  }
+  /** Attests the latest block. A verified block is recorded, so reads at it do not attest it again. */
+  async function attest(): Promise<DeploymentStatus> {
+    const status = await attestDeployment(client, manifest);
+    if (status.kind === "verified") verified = status.block;
+    return status;
   }
 
   type PageGlobals = Pick<RaffleSnapshot, "paused" | "owner" | "ethEnabled" | "drawStartGrace" | "randomnessGrace" | "revealGrace">;
@@ -114,18 +136,23 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
   async function listRaffles(input: { cursor?: bigint; limit?: number; block?: BlockRef; seller?: Address } = {}) {
     return paginateRaffles(input);
   }
-  async function readAccount({ id, account, block }: { id: bigint; account: Address; block?: BlockRef }): Promise<AccountRaffleState> {
-    const snapshot = await readRaffle({ id, block }); const at = snapshot.block.number;
+  /** A `snapshot` of raffle `id` already read at `block` is used instead of reading the raffle again. */
+  async function readAccount({ id, account, block, snapshot: known }: { id: bigint; account: Address; block?: BlockRef; snapshot?: RaffleSnapshot }): Promise<AccountRaffleState> {
+    const snapshot = known?.id === id && known.block.hash === block?.hash ? known : await readRaffle({ id, block }); const at = snapshot.block.number;
     const base = { address: manifest.address, abi: raffleAbi, blockNumber: at };
+    // Only a draft's NFT steps use the NFT's owner and approval, so a raffle past its draft does not read them.
+    const draft = snapshot.raffle.phase === 0;
     const [principal, fee, usdcBalance, usdcAllowance, nftOwner, approved, operatorApproved] = await Promise.all([
       client.readContract({ ...base, functionName: "principalOf", args: [id, account] }),
       client.readContract({ ...base, functionName: "feeOf", args: [id, account] }),
       client.readContract({ address: manifest.usdc, abi: erc20Abi, functionName: "balanceOf", args: [account], blockNumber: at }),
       client.readContract({ address: manifest.usdc, abi: erc20Abi, functionName: "allowance", args: [account, manifest.address], blockNumber: at }),
-      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "ownerOf", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(() => null),
-      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "getApproved", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(() => zeroAddress),
-      client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "isApprovedForAll", args: [account, manifest.address], blockNumber: at }).catch(() => false)
+      draft ? client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "ownerOf", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(null)) : null,
+      draft ? client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "getApproved", args: [snapshot.raffle.tokenId], blockNumber: at }).catch(collectionDefault(zeroAddress)) : zeroAddress,
+      draft ? client.readContract({ address: snapshot.raffle.nft, abi: erc721Abi, functionName: "isApprovedForAll", args: [account, manifest.address], blockNumber: at }).catch(collectionDefault(false)) : false
     ]);
+    // A passed snapshot's block was checked when the snapshot was read; this check rejects it if it was replaced since.
+    if (snapshot === known) await checkedBlock(snapshot.block);
     return { account, snapshot, principal, fee, usdcBalance, usdcAllowance, nftOwner, nftApproved: sameAddress(approved, manifest.address) || operatorApproved };
   }
   async function listLots({ id, cursor = 0n, limit = 50, block }: { id: bigint; cursor?: bigint; limit?: number; block?: BlockRef }) {
@@ -143,7 +170,11 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     toBlock ??= at.number;
     if (toBlock < manifest.deploymentBlock || toBlock > at.number) throw new Error("Invalid history block range.");
     const fromBlock = toBlock - 1_999n > manifest.deploymentBlock ? toBlock - 1_999n : manifest.deploymentBlock;
-    const logs = await client.getLogs({ address: manifest.address, fromBlock, toBlock });
+    // Filtered by the account, so other accounts' events cannot reach the 5,000-event limit.
+    const logs = (await client.request({
+      method: "eth_getLogs",
+      params: [{ address: manifest.address, fromBlock: numberToHex(fromBlock), toBlock: numberToHex(toBlock), topics: [HOLDER_TOPICS, null, pad(account.toLowerCase() as Address)] }]
+    })).map(log => formatLog(log));
     if (logs.length > 5_000) throw new Error("Too many events in this block range. Use a smaller range.");
     const items: HistoryItem[] = [];
     for (const log of logs) {
@@ -225,9 +256,9 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
       ownerGeneration, openingPolicyGeneration, nftCodeHash: code && code !== "0x" ? keccak256(code) : null,
       custody: custodyOwner === null ? { kind: "unknown" } : { kind: sameAddress(custodyOwner, manifest.address) ? "held" : "not-held", owner: custodyOwner } };
   }
-  async function assertActionTrust(input: ActionTrustInput): Promise<void> {
-    positiveId(input.id);
-    const at = await checkedBlock(input.block), base = baseAt(at);
+  /** The trust checks at block `at`, which the caller checks before and after them. */
+  async function requireActionTrust(input: ActionTrustInput, at: BlockRef): Promise<void> {
+    const base = baseAt(at);
     const [owner, pendingOwner] = await Promise.all([
       client.readContract({ ...base, functionName: "owner" }),
       client.readContract({ ...base, functionName: "pendingOwner" })
@@ -249,13 +280,19 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
       if (!admission.approvedAtOpening || !sameAddress(admission.approvedBy, manifest.expectedOwner)) throw new Error("Membership purchases are unavailable: this raffle was not opened with approval from the reviewed owner.");
       requireExpectedPolicy(policy, manifest.expectedPolicy);
     }
+  }
+  async function assertActionTrust(input: ActionTrustInput): Promise<void> {
+    positiveId(input.id);
+    const at = await checkedBlock(input.block);
+    await requireActionTrust(input, at);
     await checkedBlock(at);
   }
   async function quoteMembership({ id, packId, quantity, slippageBps = 100 }: { id: bigint; packId: number; quantity: number; slippageBps?: number }): Promise<MembershipQuote> {
     const snapshot = await readRaffle({ id }); boundedNumber(packId, 0, snapshot.packs.length - 1); boundedNumber(quantity, 1, 20); boundedNumber(slippageBps, 0, 1000);
     if (snapshot.raffle.phase !== 1 || snapshot.paused || snapshot.block.timestamp >= snapshot.raffle.salesEnd) throw new Error("Membership sales are not open.");
     requirePublishedTerms(snapshot.policy.termsHash);
-    await assertActionTrust({ kind: "membership", id, block: snapshot.block });
+    // readRaffle has just checked this block, and the check after the ETH quote rejects it if it was replaced since.
+    await requireActionTrust({ kind: "membership", id }, snapshot.block);
     const pack = snapshot.packs[packId];
     if (!pack.active || pack.maxSupply - pack.sold < quantity) throw new Error("This membership quantity is unavailable.");
     const principal = pack.priceUsdc * BigInt(quantity), fee = buyerFee(principal, snapshot.policy.buyerFeeBps, snapshot.policy.minBuyerFeeUsdc), totalUsdc = principal + fee;
@@ -270,5 +307,5 @@ export function createReader(client: PublicClient, manifest: DeploymentManifest)
     await checkedBlock(snapshot.block);
     return { ...basic, eth };
   }
-  return { checkedBlock, assertActionTrust, readOwner, readNftOwner, readAdmission, listOwnerQueue, readRaffle, readArtwork, listRaffles, readAccount, listLots, history, readRevealTime, drawFunding, openingPolicy, quoteMembership };
+  return { attest, checkedBlock, assertActionTrust, readOwner, readNftOwner, readAdmission, listOwnerQueue, readRaffle, readArtwork, listRaffles, readAccount, listLots, history, readRevealTime, drawFunding, openingPolicy, quoteMembership };
 }

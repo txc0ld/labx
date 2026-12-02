@@ -6,11 +6,12 @@ import type { RaffleSnapshot } from "@/lib/chain/types";
 import type { Hex } from "viem";
 import { CreateRecoveryControls } from "./CreateRecoveryControls";
 import { isEarlierSend } from "@/lib/chain/submission-errors";
+import { transactionOutcomes } from "@/lib/chain/transaction-outcomes";
 import { createStepMessage, unnumberedStep } from "./create-progress";
 import { useWalletSnapshot } from "./WalletGate";
 
 export function CompleteCreate({ service, wallet, snapshot, disabled, onConfirmed }: {
-  service: RaffleService; wallet: WalletSessionPort; snapshot: RaffleSnapshot; disabled: boolean; onConfirmed: () => Promise<void>;
+  service: RaffleService; wallet: WalletSessionPort; snapshot: RaffleSnapshot; disabled: boolean; onConfirmed: (confirmation?: { blockNumber: bigint }) => Promise<void>;
 }) {
   const session = useWalletSnapshot(wallet);
   const [state, setState] = useState<{ kind: "idle" } | { kind: "busy" | "error"; message: string }>({ kind: "idle" });
@@ -37,16 +38,17 @@ export function CompleteCreate({ service, wallet, snapshot, disabled, onConfirme
         const { key, record } = await raffleCreateRecord({ service, wallet, storage: localStorage, baseKey, id: snapshot.id, draft, assertIntent });
         if (recoveryHash) {
           setState({ kind: "busy", message: "Checking the saved creation transaction…" });
-          await recoverCreateTransaction({ service, wallet, record, save: next => writeCreateRecord(localStorage, key, next), assertIntent, hash: recoveryHash });
+          await recoverCreateTransaction({ service, wallet, record, save: next => writeCreateRecord(localStorage, key, next), assertIntent, hash: recoveryHash, outcomes: transactionOutcomes(service) });
           assertIntent(); setState({ kind: "idle" }); return;
         }
-        const result = await finishCreate({ service, wallet, draft, record, save: next => writeCreateRecord(localStorage, key, next), assertIntent, onStep: message => { assertIntent(); setState({ kind: "busy", message: unnumberedStep(createStepMessage(message, r.tokenId)) }); } });
+        const result = await finishCreate({ service, wallet, draft, record, save: next => writeCreateRecord(localStorage, key, next), assertIntent, onStep: message => { assertIntent(); setState({ kind: "busy", message: unnumberedStep(createStepMessage(message, r.tokenId)) }); }, outcomes: transactionOutcomes(service) });
         assertIntent();
         const completed = readCreateRecord(localStorage, key);
         if (completed?.kind !== "draft") throw new Error("Creation recovery changed.");
         retireCompletedCreate(localStorage, key, completed, result.id);
         setState({ kind: "idle" });
-        await onConfirmed();
+        // The page reads from the block that showed the NFT locked, not from a node still behind it.
+        await onConfirmed({ blockNumber: result.block.number });
       });
     } catch (error) {
       if (lifetime.current.mounted && generation === lifetime.current.generation) setState({ kind: "error", message: error instanceof Error ? error.message : "Creation stopped. Recover this stage before continuing." });

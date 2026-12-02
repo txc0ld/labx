@@ -4,7 +4,8 @@ import { raffleAbi } from "../lib/chain/abi";
 import { createRaffleService } from "../lib/chain/service";
 import { memoryPendingJournal, transactionIntent, type PendingIntent } from "../lib/chain/pending-journal";
 import { EarlierSendError, NotSentError } from "../lib/chain/submission-errors";
-import { createTransactionOutcomes, type OutcomeStorage } from "../lib/chain/transaction-outcomes";
+import { startSavedHashCheck } from "../components/workflow/useTransactionOutcomes";
+import { createTransactionOutcomes, type OutcomeStorage, type TransactionOutcomes } from "../lib/chain/transaction-outcomes";
 import { WalletSession } from "../lib/chain/wallet-session";
 import type { RaffleService } from "../lib/chain/ports";
 import type { SubmissionCheckpoint, WalletProvider } from "../lib/chain/types";
@@ -482,6 +483,54 @@ run("buyer sends: fee suggestion, gas pre-check and pending records on isolated 
     await service.submit({ prepared: await service.prepare({ action: approval(), wallet: buyer.session }), wallet: buyer.session });
     expect(buyer.requests.map(request => request.nonce)).toEqual([toHex(cleared.nonce), toHex(cleared.nonce + 1)]);
   }, 20_000);
+
+  /** A page's automatic check of the journal's saved hash (useSavedHashCheck), run until it reports. */
+  function savedHashCheck(owner: TransactionOutcomes, service: RaffleService, session: WalletSession, hash: Hex) {
+    return new Promise<"attention" | "settled" | "replaced">(resolve => {
+      const run = { stop: undefined as (() => void) | undefined, done: false };
+      const report = (status: "attention" | "settled" | "replaced") => { run.done = true; run.stop?.(); resolve(status); };
+      run.stop = startSavedHashCheck({ owner, service, wallet: session, account: chain.buyer, hash, onAttention: () => report("attention"),
+        onSettled: replaced => report(replaced ? "replaced" : "settled"), visibility: { visible: () => true, onVisible: () => () => {} } });
+      if (run.done) run.stop();
+    });
+  }
+
+  it("stops the next send before the wallet after another tab retires its row of a saved hash cleared as dropped", async () => {
+    const { service, journal } = await fresh();
+    const buyer = await wallet(chain.buyer, broadcast);
+    const map = new Map<string, string>();
+    const storage: OutcomeStorage = { get length() { return map.size; }, key: index => [...map.keys()][index] ?? null,
+      getItem: key => map.get(key) ?? null, setItem: (key, value) => { map.set(key, value); }, removeItem: key => { map.delete(key); } };
+    await chain.rpc("evm_setAutomine", [false]);
+    try {
+      const sent = await service.submit({ prepared: await service.prepare({ action: approval(), wallet: buyer.session }), wallet: buyer.session });
+      const record = journal.read(chain.buyer);
+      if (!record?.hash) throw new Error("The send's hash was not saved.");
+      // The page saved the send's outcome checkpoint, and two tabs recovered it while it waited in the pool.
+      map.set(`labx:outcome:v1:${chain.manifest.chainId}:${chain.manifest.address.toLowerCase()}:${chain.manifest.runtimeCodeHash.toLowerCase()}:${chain.buyer.toLowerCase()}:${sent.hash.toLowerCase()}`, sent.hash.toLowerCase());
+      const tabA = createTransactionOutcomes(service, () => storage), tabB = createTransactionOutcomes(service, () => storage);
+      await tabA.recover(chain.buyer);
+      await tabB.recover(chain.buyer);
+      expect(tabB.getSnapshot(chain.buyer).map(item => item.kind)).toEqual(["unverified"]);
+      // LABx's node drops it and 26 blocks pass with nothing at its nonce, so tab A's check clears the record as dropped.
+      await chain.rpc("anvil_dropTransaction", [sent.hash]);
+      await chain.rpc("anvil_mine", ["0x1a"]);
+      expect(await savedHashCheck(tabA, service, buyer.session, sent.hash)).toBe("replaced");
+      expect(journal.readCleared(chain.buyer)).toEqual({ nonce: record.nonce, startedBlock: record.startedBlock });
+      // The wallet then broadcasts its speed-up of the same approval, mined two deep, and tab B's check retires its row.
+      const [first] = buyer.requests;
+      await broadcast({ ...first, nonce: toHex(record.nonce), maxFeePerGas: toHex(BigInt(first.maxFeePerGas ?? "0x0") * 3n), maxPriorityFeePerGas: toHex(BigInt(first.maxPriorityFeePerGas ?? "0x0") * 3n) });
+      await chain.mine(); await chain.mine();
+      const tabBCheck = await savedHashCheck(tabB, service, buyer.session, sent.hash);
+      // The buyer presses the button again in either tab: the send stops before the wallet, so the page can show what landed.
+      const retry = await service.submit({ prepared: await service.prepare({ action: approval(), wallet: buyer.session }), wallet: buyer.session }).then(() => null, (error: unknown) => error);
+      expect({ tabBCheck, tabB: tabB.getSnapshot(chain.buyer), stopped: retry instanceof Error && retry.cause instanceof EarlierSendError ? retry.message : retry, walletRequests: buyer.requests.length })
+        .toEqual({ tabBCheck: "replaced", tabB: [], stopped: earlier, walletRequests: 1 });
+    } finally {
+      await chain.rpc("evm_setAutomine", [true]);
+      await chain.mine();
+    }
+  }, 60_000);
 
   /** A wallet that first sends a transfer of its own, which LABx can't know about, then sends LABx's request at the next nonce. */
   async function ownNonceWallet() {

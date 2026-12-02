@@ -1,5 +1,6 @@
 import { PUBLISHED_TERMS_HASH } from "@/lib/published-terms";
 import { buyerFee } from "@/lib/chain/fees";
+import { MAX_PACK_PRICE } from "@/lib/chain/actions";
 import { isSupportedChainId, NETWORKS } from "@/lib/chain/networks";
 import type { RaffleSnapshot } from "@/lib/chain/types";
 
@@ -31,6 +32,7 @@ export function parseUsdc(value: string) {
   const [whole, fraction = ""] = normalized.split(".");
   const atomic = BigInt(whole) * USDC_SCALE + BigInt(fraction.padEnd(Number(USDC_DECIMALS), "0"));
   if (atomic <= 0n) throw new Error("Membership price must be greater than zero.");
+  if (atomic > MAX_PACK_PRICE) throw new Error(`Membership price can't be more than ${formatUsdc(MAX_PACK_PRICE)} USDC.`);
   return atomic;
 }
 

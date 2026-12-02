@@ -20,7 +20,7 @@ export function isTransactionHistory(outcome: TransactionOutcome, journalClear: 
  * is checked. Pages whose own transaction controls show that wait turn it off. A record without a hash always shows its
  * chain check here, unless a visible TransactionFlow on the page already shows it.
  */
-type Props = { browser: BrowserService; onConfirmed?: () => void | Promise<void>; pendingOnly?: boolean; scope?: string; confirmedThroughBlock?: bigint; deferRefresh?: boolean; showWait?: boolean };
+type Props = { browser: BrowserService; onConfirmed?: (minBlock?: bigint) => void | Promise<void>; pendingOnly?: boolean; scope?: string; confirmedThroughBlock?: bigint; deferRefresh?: boolean; showWait?: boolean };
 export function ResumeTransaction(props: Props) {
   return props.browser.kind === "configured" ? <ConfiguredResume {...props} browser={props.browser} /> : null;
 }
@@ -52,12 +52,17 @@ function ConfiguredResume({ browser, onConfirmed, pendingOnly = false, scope = "
   // control that stopped, so the line stays here, above the page, until the next send or another wallet.
   const [earlierStop, setEarlierStop] = useState(false);
   const notedEarlierSends = useRef(earlierSends);
-  // The line for a saved transaction the wallet replaced or dropped, kept the same way.
+  // The line for a saved transaction the wallet replaced or dropped, kept the same way. It counts from the wallet session's
+  // start, so another account's earlier count shows nothing.
+  const getReplacedSends = useCallback(() => wallet.kind === "connected" ? owner.replacedSendCount(wallet.account) : 0, [owner, wallet]);
+  const replacedSends = useSyncExternalStore(owner.subscribe, getReplacedSends, getReplacedSends);
   const [replacedStop, setReplacedStop] = useState(false);
+  const notedReplacedSends = useRef(replacedSends), seenReplacedSends = useRef(replacedSends);
 
   useEffect(() => {
     const version = ++generation.current;
     inFlight.current = null; editedHash.current = false;
+    notedReplacedSends.current = seenReplacedSends.current = replacedSends;
     setChecking(false); setError(""); setHash(""); setPending(null); setEarlierStop(false); setReplacedStop(false);
     return () => { if (generation.current === version) generation.current++; };
   }, [browser.service, browser.wallet, wallet]);
@@ -87,16 +92,21 @@ function ConfiguredResume({ browser, onConfirmed, pendingOnly = false, scope = "
     notedEarlierSends.current = earlierSends;
     setEarlierStop(true);
   }, [earlierSends]);
-  useEffect(() => { if (ownRequestOpen) { setEarlierStop(false); setReplacedStop(false); } }, [ownRequestOpen]);
-  useEffect(() => { if (savedCheck === "replaced") setReplacedStop(true); }, [savedCheck]);
   useEffect(() => {
-    if (pendingSend.status !== "spent" && savedCheck !== "replaced" && !earlierSendSeen || deferRefresh || !callback.current) return;
-    seenEarlierSends.current = earlierSends;
+    if (replacedSends === notedReplacedSends.current) return;
+    notedReplacedSends.current = replacedSends;
+    setReplacedStop(true);
+  }, [replacedSends]);
+  useEffect(() => { if (ownRequestOpen) { setEarlierStop(false); setReplacedStop(false); } }, [ownRequestOpen]);
+  useEffect(() => {
+    const replacedSendSeen = replacedSends !== seenReplacedSends.current;
+    if (pendingSend.status !== "spent" && !replacedSendSeen && !earlierSendSeen || deferRefresh || !callback.current) return;
+    seenEarlierSends.current = earlierSends; seenReplacedSends.current = replacedSends;
     const version = generation.current;
     void Promise.resolve(callback.current()).catch(reason => {
       if (version === generation.current) setError(reason instanceof Error ? reason.message : "Refresh the current state before another action.");
     });
-  }, [pendingSend.status, savedCheck, earlierSendSeen, earlierSends, deferRefresh]);
+  }, [pendingSend.status, replacedSends, earlierSendSeen, earlierSends, deferRefresh]);
 
   useEffect(() => {
     if (!connected || wallet.kind !== "connected" || !callback.current || deferRefresh) return;
@@ -104,7 +114,9 @@ function ConfiguredResume({ browser, onConfirmed, pendingOnly = false, scope = "
     const unseen = confirmed.filter(item => owner.claimRefresh(`${scope}:${wallet.account.toLowerCase()}:${wallet.revision}:${item.id}`));
     if (!unseen.length) return;
     const version = generation.current;
-    void Promise.resolve(callback.current()).catch(reason => {
+    // The page reads from the newest confirmed block, not from a node still behind it.
+    const block = unseen.reduce((newest, item) => item.kind === "terminal" && item.confirmation.receipt.blockNumber > newest ? item.confirmation.receipt.blockNumber : newest, 0n);
+    void Promise.resolve(callback.current(block)).catch(reason => {
       if (version === generation.current) setError(reason instanceof Error ? reason.message : "Confirmed transaction retained. Refresh the current state before another action.");
     });
   }, [browser.service, connected, outcomes, owner, scope, wallet, confirmedThroughBlock, deferRefresh]);

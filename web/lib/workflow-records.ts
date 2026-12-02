@@ -1,5 +1,5 @@
 import { isHex, keccak256, toBytes, type Address, type Hex } from "viem";
-import { createReserve, readReserveRecord, publishedReserve, type PublicReserve, type ReserveRecord } from "./reserve";
+import { createReserve, readReserveRecord, publishedReserve, UnknownCommitment, type PublicReserve, type ReserveRecord } from "./reserve";
 import { address, hash, sameAddress } from "./chain/validation";
 import { verifyWorkflowAuthorization } from "./chain/server";
 import type { CommitmentInput, PreparationRecoveryInput, WorkflowContext } from "./chain/api-types";
@@ -28,7 +28,8 @@ export async function saveAuthenticatedCommitment(store: Store, request: SignedW
 }
 export async function recoverAuthenticatedCommitment(store: Store, request: SignedWorkflowInput<{ commit: Hex }>, context: WorkflowContext, verify: WorkflowVerifier): Promise<ReserveRecord> {
   await verifyWorkflowAuthorization({ operation: "commitment recovery", context, account: request.address, input: request.input, deadline: request.deadline, signature: request.signature, verify });
-  const record = await readReserveRecord(store, request.input.commit);
+  // createReserve saves the setup before the browser learns its commitment, so a setup missing now was never saved here.
+  const record = await readReserveRecord(store, request.input.commit).catch((error: unknown) => { throw error instanceof UnknownCommitment ? new WorkflowMissing("No draw setup was saved for this commitment.") : error; });
   if (!sameAddress(record.seller, request.address) || !sameAddress(record.labx, context.contract) || record.chainId !== String(context.chainId)) throw new WorkflowRefusal("This commitment does not belong to this wallet and deployment.");
   return record;
 }

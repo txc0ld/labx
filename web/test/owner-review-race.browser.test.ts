@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { decodeFunctionData, keccak256, toBytes, type Hex } from "viem";
+import type { Page } from "playwright";
 import { raffleAbi } from "../lib/chain/abi";
 import { browserChain } from "./fixtures/browser-chain";
 import { localChain, type LocalChain } from "./fixtures/local-chain";
@@ -133,4 +134,90 @@ run("owner review async lifetimes", () => {
     await restoreAutomaticDiscovery();
     expect(await fixture.page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("labx:owner-review:v1:") && /:\d+$/.test(key)))).toEqual([]);
   }, 30_000);
+
+  /** The saved owner execution of raffle `id`, as the page stored it, or null. */
+  const savedIntent = (page: Page, id: bigint) => page.evaluate((suffix: string) => {
+    const key = Object.keys(localStorage).find(name => name.startsWith("labx:owner-review:v1:") && name.endsWith(suffix));
+    return key === undefined ? null : localStorage.getItem(key);
+  }, `:${id.toString()}`);
+
+  it("keeps another tab's newer Safe request when a hidden tab confirms its own older revocation", async () => {
+    // A second draft, approved on chain, so its approval can be revoked by file.
+    const block = await chain.client.getBlock();
+    const commitment = keccak256(toBytes("owner-review-two-tabs"));
+    await chain.write(chain.nft, "mint", [chain.seller, 772n]);
+    await chain.write(chain.raffle, "createRaffle", [chain.nft.address, 772n, block.timestamp + 86_400n, commitment, commitment, "Owner review two tabs", [{ name: "Membership", priceUsdc: 25_000_000n, bonusEntries: 1, maxSupply: 10 }]], chain.seller);
+    const id = await chain.client.readContract({ address: chain.raffle.address, abi: raffleAbi, functionName: "nextId" }) - 1n;
+    await chain.write(chain.nft, "approve", [chain.raffle.address, 772n], chain.seller);
+    await chain.write(chain.raffle, "escrow", [id], chain.seller);
+    await chain.admit(id);
+
+    // Tab A saves a revocation by file, checks once and is then left hidden.
+    const tabA = fixture.page;
+    expect((await tabA.goto(`${fixture.baseUrl}/review/${id.toString()}`, { waitUntil: "domcontentloaded" }))?.status()).toBe(200);
+    const prepare = tabA.getByRole("button", { name: "Prepare revocation", exact: true });
+    await connectWallet(tabA, prepare);
+    await prepare.click();
+    await tabA.getByRole("button", { name: "Download revocation file", exact: true }).click();
+    await tabA.getByRole("heading", { name: "Finish the revocation in Safe", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+    await tabA.getByText(/^No completed approval found yet/).waitFor({ state: "visible", timeout: 15_000 });
+    await tabA.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    // The Safe executes the revocation.
+    const approved = await chain.service.readAdmission({ id });
+    if (approved.snapshot.admission.reviewHash === null) throw new Error("Draft review hash missing.");
+    await chain.write(chain.raffle, "revokeRaffleApproval", [id, approved.snapshot.admission.reviewHash]);
+    await chain.mine();
+    await chain.mine();
+
+    const tabB = await fixture.context.newPage();
+    try {
+      // Tab B restores the saved revocation, confirms its execution and then asks the Safe for a new approval, which the
+      // Safe proposes and returns its own reference for. Co-signers have not executed it, so the request stays saved.
+      expect((await tabB.goto(`${fixture.baseUrl}/review/${id.toString()}`, { waitUntil: "domcontentloaded" }))?.status()).toBe(200);
+      await tabB.getByRole("heading", { name: "Approval revoked", exact: true }).waitFor({ state: "visible", timeout: 30_000 });
+      await tabB.getByRole("button", { name: "Review current state", exact: true }).click();
+      await tabB.getByRole("heading", { name: "Approve this raffle", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+      await tabB.evaluate(() => {
+        type Scope = Window & { ethereum: { request(input: RpcRequest): Promise<unknown> } };
+        const scope = window as unknown as Scope;
+        const original = scope.ethereum.request.bind(scope.ethereum);
+        scope.ethereum.request = input => input.method === "eth_sendTransaction" ? Promise.resolve(`0x${"5a".repeat(32)}`) : original(input);
+      });
+      const approveB = tabB.getByRole("button", { name: "Approve", exact: true });
+      await expect.poll(() => approveB.isEnabled(), { timeout: 10_000 }).toBe(true);
+      await approveB.click();
+      await tabB.getByRole("heading", { name: "Finish the approval in Safe", exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+      const request = await savedIntent(tabB, id);
+      expect(request === null ? null : (JSON.parse(request) as { action: { kind: string } }).action.kind).toBe("approveRaffle");
+
+      // Back in tab A: its check finds the revocation it saved and shows it, leaving tab B's request saved.
+      await tabA.evaluate(() => {
+        type Scope = Window & { ethereum: { request(input: RpcRequest): Promise<unknown> }; __ownerTwoTabSends: number };
+        const scope = window as unknown as Scope;
+        const original = scope.ethereum.request.bind(scope.ethereum);
+        scope.__ownerTwoTabSends = 0;
+        scope.ethereum.request = input => { if (input.method === "eth_sendTransaction") scope.__ownerTwoTabSends += 1; return original(input); };
+        Reflect.deleteProperty(document, "visibilityState");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await tabA.getByRole("heading", { name: "Approval revoked", exact: true }).waitFor({ state: "visible", timeout: 30_000 });
+      expect(await savedIntent(tabA, id)).toBe(request);
+
+      // Approve in tab A is refused while tab B's request is saved, and no second request reaches the wallet.
+      await tabA.getByRole("button", { name: "Review current state", exact: true }).click();
+      await tabA.getByRole("heading", { name: "Approve this raffle", exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+      const approveA = tabA.getByRole("button", { name: "Approve", exact: true });
+      await expect.poll(() => approveA.isEnabled(), { timeout: 10_000 }).toBe(true);
+      await approveA.click();
+      await tabA.getByText("A saved owner execution is still pending. Wait for canonical recovery before another request.", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+      expect(await tabA.evaluate(() => (window as unknown as Window & { __ownerTwoTabSends: number }).__ownerTwoTabSends)).toBe(0);
+      expect(await savedIntent(tabA, id)).toBe(request);
+    } finally {
+      await tabB.close();
+    }
+  }, 120_000);
 });

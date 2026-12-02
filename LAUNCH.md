@@ -1,6 +1,6 @@
 # LABx v3 release and migration plan
 
-This is a plan for a separately authorized Sepolia release. It does not authorize publishing, deploying, transferring assets or ownership, funding a subscription, or accepting agreements. The current Sepolia deployment and source-registration checkpoint is [the v3 activation record](docs/build/v3-sepolia-registration-20261008.md). The user-signed deployment and Safe acceptance have been verified, and labx.art serves the deployment. A real VRF lifecycle test remains a separate gate.
+This is a plan for separately authorized Sepolia and mainnet releases. It does not authorize publishing, deploying, transferring assets or ownership, funding a subscription, or accepting agreements. The current Sepolia deployment and source-registration checkpoint is [the v3 activation record](docs/build/v3-sepolia-registration-20261008.md). The user-signed deployment and Safe acceptance have been verified, and labx.art serves the deployment. A real VRF lifecycle test remains a separate gate.
 
 ## 1. Freeze the source candidate
 
@@ -46,7 +46,7 @@ Present the frozen candidate, test/review evidence, deployment constructor value
 - `resume` first establishes that CREATE: from the record; otherwise from `CREATE_TX` and every CREATE in the kept run files, of which exactly one must be the deployer's mined transaction at `EXPECTED_NONCE` (when none is, set `CREATE_TX` to that transaction); or, with no candidate at all, a search for the deployer's `EXPECTED_NONCE` on chain. It refuses when the CREATE failed or was replaced, and stops while it is still pending. `verify` establishes it the same way.
 - `verify` runs `DeployMainnet.verify()`. It is read-only: it checks the mined state and takes no missing step, so an incomplete deployment fails it. After launch, when the Safe owns the raffle and has unpaused it, the pause flag and terms hash are reported instead of required. The subscription balance is still checked against `FUND_TARGET_WEI`, so once draws have spent from it, `verify` fails until the Safe tops it up. It prints the website manifest only for a recorded CREATE and complete reads.
 
-Any failed read stops the run. `CONFIRMATIONS` (default 3) applies when the driver records a receipt. Forge's `--slow` itself waits for one confirmation between its own transactions.
+Any failed read stops the run. `CONFIRMATIONS` (default 3) applies when the driver records a receipt. Forge's `--slow` itself waits for one confirmation between its own transactions. Runs in one checkout take turns on `contracts/broadcast/.mainnet-deploy.lock`: a second run prints `waiting for another run in this checkout, or the forge it started, to finish` and waits until that run and its forge have ended.
 
 1. The deployer key runs these two scripts and signs nothing else until the Safe has accepted both transfers.
 2. Stage 1, `CreateMainnetSubscription`, creates the VRF subscription. Read the ID from the mined receipt, never from the simulation: run `cast receipt <tx> --json` and take the `SubscriptionCreated` log whose emitter is the coordinator `0xD7f86b4b8Cae7D942340FF628F82735b7a20893a` and whose data (the owner) is the deployer. The ID is topic 1.

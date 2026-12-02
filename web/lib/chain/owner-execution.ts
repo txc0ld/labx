@@ -1,5 +1,6 @@
 import { TransactionNotFoundError, WaitForTransactionReceiptTimeoutError, decodeEventLog, encodeFunctionData, type Address, type Hex, type PublicClient } from "viem";
 import { raffleAbi } from "./abi";
+import { blockRef } from "./deployment";
 import type { createReader } from "./reader";
 import type { DeploymentManifest, OwnerExecutionConfirmation, OwnerExecutionIntent } from "./types";
 import { address, hash, positiveId, sameAddress } from "./validation";
@@ -20,10 +21,14 @@ export function ownerExecutionConfirmer(client: PublicClient, manifest: Deployme
     const reviewBlock = { ...intent.reviewBlock, hash: canonicalHash(intent.reviewBlock.hash) };
     positiveId(intent.action.id); hash(intent.action.expectedReviewHash);
     if (!sameHash(intent.runtimeCodeHash, manifest.runtimeCodeHash) || intent.chainId !== manifest.chainId || !sameAddress(intent.to, manifest.address) || intent.value !== 0n
+      || intent.reviewBlock.number < manifest.deploymentBlock
       || (intent.action.kind !== "approveRaffle" && intent.action.kind !== "revokeRaffleApproval")) throw new Error("Owner execution intent does not match this deployment.");
     const expectedData = encodeFunctionData({ abi: raffleAbi, functionName: intent.action.kind, args: [intent.action.id, intent.action.expectedReviewHash] });
     if (canonicalData(intent.data) !== canonicalData(expectedData)) throw new Error("Owner execution calldata does not match its review.");
-    await reader.checkedBlock(reviewBlock);
+    // The review block is checked by its header hash only. Its state was attested when the review was prepared, and an RPC
+    // that keeps only recent state refuses state reads there. The deployment and network are attested at the head instead.
+    await blockRef(client, reviewBlock);
+    await reader.checkedBlock();
     let receipt;
     try {
       receipt = await client.waitForTransactionReceipt({ hash: executionHash, confirmations: 2, timeout: Math.max(1000, Math.min(timeoutMs, 120_000)) });
@@ -70,7 +75,7 @@ export function ownerExecutionConfirmer(client: PublicClient, manifest: Deployme
     // Recheck after all reads so a reorg during reconciliation cannot complete this action.
     if (!sameHash((await client.getBlock({ blockNumber: receipt.blockNumber })).hash, receipt.blockHash)) throw new Error("Execution block changed. Refresh confirmation.");
     await reader.checkedBlock(review.snapshot.block);
-    await reader.checkedBlock(reviewBlock);
+    await blockRef(client, reviewBlock);
     return { kind: "executed", hash: executionHash, blockNumber: receipt.blockNumber, state, review };
   };
 }

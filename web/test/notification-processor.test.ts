@@ -3,7 +3,8 @@ import { keccak256, toBytes } from "viem";
 import { MemoryStore } from "@/lib/store";
 import type { Store } from "@/lib/points";
 import { processNotifications, type NotificationProcessorSource } from "@/lib/notifications/processor";
-import { deliverNotification, type NotificationEvent } from "@/lib/notifications/delivery";
+import { deliverNotification } from "@/lib/notifications/delivery";
+import type { NotificationEvent } from "@/lib/notifications/events";
 
 const activationHash = `0x${"11".repeat(32)}` as const;
 const finalizedHash = `0x${"22".repeat(32)}` as const;

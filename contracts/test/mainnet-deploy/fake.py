@@ -19,6 +19,7 @@ DEPLOYER = "0x1111111111111111111111111111111111111111"
 COORDINATOR = "0xd7f86b4b8cae7d942340ff628f82735b7a20893a"
 SUBSCRIPTION_CREATED = "0x1d3015d7ba850fa198dc7b1a3f5d42779313a681035f77c8c03764c61005518d"
 SUBSCRIPTION_ID = 4242
+RUN_LATEST = "contracts/broadcast/DeployMainnet.s.sol/1/run-latest.json"
 STEPS = ["setNativePayment(bool)", "addConsumer(uint256,address)", "transferOwnership(address)",
          "requestSubscriptionOwnerTransfer(uint256,address)"]
 
@@ -148,11 +149,11 @@ def send(state, kind, nonce, function, mined=True, created=None, logs=None):
     return tx_hash
 
 
-def write_run(transactions):
-    path = "contracts/broadcast/DeployMainnet.s.sol/1/run-latest.json"
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        f.write(json.dumps({"transactions": transactions}))
+def write_run(transactions, cut=False):
+    os.makedirs(os.path.dirname(RUN_LATEST), exist_ok=True)
+    text = json.dumps({"transactions": transactions})
+    with open(RUN_LATEST, "w") as f:
+        f.write(text[:len(text) // 2] if cut else text)
 
 
 def entry(tx_hash, kind, function, nonce):
@@ -167,21 +168,27 @@ def forge(args):
     dropped       the first transaction is sent, then no node knows it; forge exits 1
     kill-driver   as fail, then the driver is killed outright before it can keep the run file
     hang          as fail, but forge then waits to be stopped
+    cut           as hang, with the run file cut short, as when forge is stopped while writing it
     slow-N        waits N seconds between simulating and sending, then ok
+    linger-N      as slow-N, then forge exits only once a broadcast that started meanwhile has written over its run file
+                  (up to 10 seconds), as when the first driver is slow to keep its file
     """
     target = next(a for a in args if ":" in a).split(":")[1]
     if "--sig" in args:  # verify(): passes once every stage 2 step is mined
         with State() as state:
-            sys.exit(0 if all(s in state["done"] for s in STEPS) else 1)
+            missing = [s for s in STEPS if s not in state["done"]]
+        sys.exit(f"verify() reverted: {len(missing)} of {len(STEPS)} stage 2 steps are not mined" if missing else 0)
     with State() as state:
         mode = state["plan"].pop(0) if state["plan"] else "ok"
         state["sent"].append(f"{target} {mode}")
+        broadcasts = len(state["sent"])
         nonce = latest_nonce(state)  # the simulation reads the nonce; the send comes later
     fresh = target == "DeployMainnet" and os.environ["DEPLOY_MODE"] == "fresh"
     bound = os.environ.get("STAGE1_NONCE") if target == "CreateMainnetSubscription" else os.environ.get("EXPECTED_NONCE")
     if (target == "CreateMainnetSubscription" or fresh) and bound is not None and nonce != int(bound):
         sys.exit("NonceMoved")
-    if mode.startswith("slow"):
+    linger = mode.startswith("linger")
+    if mode.startswith(("slow", "linger")):
         time.sleep(float(mode.split("-")[1]))
         mode = "ok"
     with State() as state:
@@ -213,12 +220,18 @@ def forge(args):
         if tx_hash and mode == "dropped":
             state["txs"][tx_hash]["dropped"] = True
         if run:
-            write_run(run)
+            write_run(run, cut=mode == "cut")
         state["head"] += 5  # every mined transaction is deep enough at once
     if mode == "kill-driver":
         os.kill(os.getppid(), signal.SIGKILL)
-    if mode == "hang":
+    if mode in ("hang", "cut"):
         time.sleep(60)
+    deadline = time.time() + 10
+    while linger and time.time() < deadline:
+        with State() as state:
+            if len(state["sent"]) == broadcasts or json.load(open(RUN_LATEST))["transactions"] != run:
+                break
+        time.sleep(0.1)
     sys.exit(0 if mode in ("ok", "pending") and tx_hash else 1)
 
 

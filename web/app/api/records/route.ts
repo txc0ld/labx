@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { workflowRequestBody } from "@/lib/chain/request-body";
-import { serverWorkflow, signatureVerifier } from "@/lib/chain/server";
+import { refuseUnsigned, serverWorkflow, signatureVerifier } from "@/lib/chain/server";
 import { parseEnvelope } from "@/lib/workflow-records";
 import { parseRecordsInput, previousReceiptStatus, privateRecords } from "@/lib/private-records";
 import { activeStore } from "@/lib/store";
@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   try {
     const body = parseEnvelope(await workflowRequestBody(request)), input = parseRecordsInput(body.input);
     stage = "deployment";
-    const { context, client } = await serverWorkflow();
+    const { context, client } = await serverWorkflow(refuseUnsigned("private records", { ...body, input }));
     stage = "records";
     const mailKey = process.env.RESEND_API_KEY;
     const records = await privateRecords(activeStore(), { ...body, input }, context, signatureVerifier(client), mailKey ? createHash("sha256").update(mailKey).digest("hex") : null);

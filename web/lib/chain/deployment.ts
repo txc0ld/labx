@@ -49,7 +49,6 @@ export const APPROVED_DEPLOYMENTS: readonly DeploymentManifest[] = [{
   }
 }];
 export const LEGACY_RAFFLE = "0xa59B62E76ee2cc0219f879ae10f2CC84c10bB59C";
-export const LEGACY_RUNTIME_HASH = "0x1779eba7b981194cf65c900bb8a527672d40f1c7088d1e291bedd1bce22a379d";
 export async function blockRef(client: PublicClient, requested?: BlockRef): Promise<BlockRef> {
   const block = await client.getBlock(requested ? { blockNumber: requested.number } : { blockTag: "latest" });
   if (block.number === null || block.hash === null || requested && block.hash !== requested.hash) throw new Error("Chain state changed. Refresh before continuing.");

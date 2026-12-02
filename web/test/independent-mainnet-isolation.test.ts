@@ -70,7 +70,7 @@ it.each([1,11155111])("runner raw transaction is EIP-1559 bound to chain %s", as
   const account = privateKeyToAccount(generatePrivateKey());
   const client = { sendRawTransaction: async (args: any) => { captured = parseTransaction(args.serializedTransaction); return hash; } };
   const chain = createDrawChain({ client, manifest: { ...manifest, chainId }, account } as never);
-  const result = await chain.send({ to: address, data: "0x", value: 0n } as never, 0, { gasLimit: 21000n, maxFeePerGas: 2n, maxPriorityFeePerGas: 1n }, 1000);
+  const result = await chain.broadcast(await chain.sign({ to: address, data: "0x", value: 0n } as never, 0, { gasLimit: 21000n, maxFeePerGas: 2n, maxPriorityFeePerGas: 1n }), 1000);
   expect(result.kind).toBe("sent");
   expect(captured.chainId).toBe(chainId);
   expect(captured.to.toLowerCase()).toBe(address);

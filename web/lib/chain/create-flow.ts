@@ -2,15 +2,21 @@ import { decodeFunctionData, encodeFunctionData, erc721Abi, type Hex } from "vie
 import { transactionIntent } from "./pending-journal";
 import { raffleAbi } from "./abi";
 import { hash, sameAddress } from "./validation";
+import { noteConfirmedBlock } from "./confirmed-blocks";
 import type { RaffleService, WalletSessionPort } from "./ports";
+import type { TransactionOutcomes } from "./transaction-outcomes";
 import type { CanonicalReceipt, DraftInput, RaffleSnapshot, SubmissionCheckpoint, SubmittedAction, WorkflowAction } from "./types";
 
 type Step = "createDraft" | "approvePrize" | "escrow";
 type Pending = { step: Step; hash: Hex | null; checkpoint?: SubmissionCheckpoint };
 type Failure = { step: Step; hash: Hex; nonce: number; blockNumber: string };
+/**
+ * confirmedBlock is the block of the newest step this Create confirmed, or the block by which a lost custody step's nonce
+ * was mined. Create acts only on reads at or after it.
+ */
 export type CreateRecord =
   | { kind: "preparing"; data: Hex; requestIdentity: Hex | null }
-  | { kind: "draft"; data: Hex; creationHash: Hex | null; id: string | null; pending: Pending | null; lastFailure?: Failure };
+  | { kind: "draft"; data: Hex; creationHash: Hex | null; id: string | null; pending: Pending | null; lastFailure?: Failure; confirmedBlock?: string };
 export function createStorageKey(service: RaffleService, seller: string) {
   const m = service.manifest;
   return `labx:create:v1:${m.chainId}:${m.address.toLowerCase()}:${m.runtimeCodeHash.toLowerCase()}:${seller.toLowerCase()}`;
@@ -50,7 +56,12 @@ export function readCreateRecord(storage: Storage, key: string): CreateRecord | 
     if (!f || typeof f !== "object" || !("step" in f) || f.step !== "createDraft" && f.step !== "approvePrize" && f.step !== "escrow" || !("hash" in f) || !("nonce" in f) || typeof f.nonce !== "number" || !Number.isSafeInteger(f.nonce) || f.nonce < 0 || !("blockNumber" in f) || typeof f.blockNumber !== "string" || !/^\d+$/.test(f.blockNumber)) throw new Error("Invalid creation failure receipt.");
     lastFailure = { step: f.step, hash: hash(f.hash), nonce: f.nonce, blockNumber: f.blockNumber };
   }
-  return { kind: "draft", data, id: v.id, creationHash: v.creationHash === null ? null : hash(v.creationHash), pending, ...(lastFailure ? { lastFailure } : {}) };
+  let confirmedBlock: string | undefined;
+  if ("confirmedBlock" in v) {
+    if (typeof v.confirmedBlock !== "string" || !/^\d+$/.test(v.confirmedBlock)) throw new Error("Invalid saved creation block.");
+    confirmedBlock = v.confirmedBlock;
+  }
+  return { kind: "draft", data, id: v.id, creationHash: v.creationHash === null ? null : hash(v.creationHash), pending, ...(lastFailure ? { lastFailure } : {}), ...(confirmedBlock ? { confirmedBlock } : {}) };
 }
 function parseCheckpoint(value: unknown): SubmissionCheckpoint {
   if (!value || typeof value !== "object" || !("id" in value) || typeof value.id !== "string" || !value.id || !("nonce" in value) || typeof value.nonce !== "number" || !Number.isSafeInteger(value.nonce) || value.nonce < 0 || !("intentHash" in value) || !("startedBlock" in value) || typeof value.startedBlock !== "string" || !/^\d+$/.test(value.startedBlock)) throw new Error("Invalid creation transaction checkpoint.");
@@ -139,7 +150,8 @@ export function serializeCreateRecord(record: CreateRecord) {
   const p = record.pending, checkpoint = p?.checkpoint, f = record.lastFailure;
   return JSON.stringify({ kind: record.kind, data: record.data, id: record.id, creationHash: record.creationHash,
     pending: p ? { step: p.step, hash: p.hash, ...(checkpoint ? { checkpoint: { id: checkpoint.id, nonce: checkpoint.nonce, intentHash: checkpoint.intentHash, startedBlock: checkpoint.startedBlock } } : {}) } : null,
-    ...(f ? { lastFailure: { step: f.step, hash: f.hash, nonce: f.nonce, blockNumber: f.blockNumber } } : {}) });
+    ...(f ? { lastFailure: { step: f.step, hash: f.hash, nonce: f.nonce, blockNumber: f.blockNumber } } : {}),
+    ...(record.confirmedBlock ? { confirmedBlock: record.confirmedBlock } : {}) });
 }
 export function writeCreateRecord(storage: Storage, key: string, record: CreateRecord) {
   const raw = serializeCreateRecord(record);
@@ -158,6 +170,8 @@ export function retireCompletedCreate(storage: Storage, key: string, expected: E
   if (storage.getItem(key) !== null) throw new Error("The completed creation could not be retired.");
 }
 type DraftRecord = Extract<CreateRecord, { kind: "draft" }>;
+/** The page's outcome owner, which retires the outcomes of a send that a step's own watch finds replaced. */
+type CreateOutcomes = Pick<TransactionOutcomes, "retireReplaced">;
 function stepTransaction(service: RaffleService, draft: DraftInput, step: Step, id: string | null) {
   if (step === "createDraft") return { to: service.manifest.address, data: encodeDraft(draft), value: 0n };
   if (!id) throw new Error("Recover the created raffle before its custody transaction.");
@@ -165,9 +179,9 @@ function stepTransaction(service: RaffleService, draft: DraftInput, step: Step, 
     ? { to: draft.nft, data: encodeFunctionData({ abi: erc721Abi, functionName: "approve", args: [service.manifest.address, draft.tokenId] }), value: 0n }
     : { to: service.manifest.address, data: encodeFunctionData({ abi: raffleAbi, functionName: "escrow", args: [BigInt(id)] }), value: 0n };
 }
-async function settleCreateStep({ service, wallet, record, save, assertIntent, transaction, recoveryHash }: {
+async function settleCreateStep({ service, wallet, record, save, assertIntent, transaction, recoveryHash, outcomes }: {
   service: RaffleService; wallet: WalletSessionPort; record: DraftRecord; save: (record: DraftRecord) => void;
-  assertIntent: () => void; transaction?: SubmittedAction; recoveryHash?: Hex;
+  assertIntent: () => void; transaction?: SubmittedAction; recoveryHash?: Hex; outcomes?: CreateOutcomes;
 }): Promise<CanonicalReceipt> {
   const session = wallet.getSnapshot();
   if (session.kind !== "connected" || !record.pending) throw new Error("Recover the saved creation transaction first.");
@@ -196,7 +210,7 @@ async function settleCreateStep({ service, wallet, record, save, assertIntent, t
   let tx: SubmittedAction | null | undefined = transaction;
   if (!tx && journal) tx = await service.resume({ hash: txHash, wallet, expectedJournal: journal });
   const outcome = tx
-    ? await service.confirm({ transaction: tx, timeoutMs: 120_000, beforeJournalClear: ({ receipt }) => persistHash(receipt) })
+    ? await service.confirm({ transaction: tx, timeoutMs: 120_000, beforeJournalClear: cleared => { persistHash(cleared.receipt); outcomes?.retireReplaced(cleared); } })
     : await service.inspectOutcome({ hash: txHash, account: session.account, timeoutMs: 120_000 });
   if (outcome.kind === "pending" || outcome.kind === "unknown") throw new Error("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
   const receipt = outcome.receipt;
@@ -211,25 +225,26 @@ async function settleCreateStep({ service, wallet, record, save, assertIntent, t
   persistHash(receipt);
   return receipt;
 }
-export async function recoverCreateTransaction({ service, wallet, record, save, assertIntent, hash: recoveryHash }: {
-  service: RaffleService; wallet: WalletSessionPort; record: DraftRecord; save: (record: DraftRecord) => void; assertIntent: () => void; hash: Hex;
+export async function recoverCreateTransaction({ service, wallet, record, save, assertIntent, hash: recoveryHash, outcomes }: {
+  service: RaffleService; wallet: WalletSessionPort; record: DraftRecord; save: (record: DraftRecord) => void; assertIntent: () => void; hash: Hex; outcomes?: CreateOutcomes;
 }) {
   let current = record;
   const persist = (next: DraftRecord) => { save(next); current = next; };
   const step = record.pending?.step;
   if (!step) throw new Error("There is no saved creation transaction to recover.");
-  const receipt = await settleCreateStep({ service, wallet, record, save: persist, assertIntent, recoveryHash });
+  const receipt = await settleCreateStep({ service, wallet, record, save: persist, assertIntent, recoveryHash, outcomes });
   assertIntent();
+  const confirmedBlock = receipt.blockNumber.toString();
   if (step === "createDraft") {
     const snapshot = await service.resolveCreatedDraft({ receipt, draft: decodeDraft(record.data) });
     assertIntent();
-    persist({ ...current, creationHash: receipt.hash, id: snapshot.id.toString(), pending: null });
-  } else persist({ ...current, pending: null });
+    persist({ ...current, creationHash: receipt.hash, id: snapshot.id.toString(), pending: null, confirmedBlock });
+  } else persist({ ...current, pending: null, confirmedBlock });
 }
-export async function finishCreate({ service, wallet, draft, record, save, assertIntent, onStep }: {
+export async function finishCreate({ service, wallet, draft, record, save, assertIntent, onStep, outcomes }: {
   service: RaffleService; wallet: WalletSessionPort; draft: DraftInput;
   record: Extract<CreateRecord, { kind: "draft" }>; save: (record: Extract<CreateRecord, { kind: "draft" }>) => void;
-  assertIntent: () => void; onStep: (step: string) => void;
+  assertIntent: () => void; onStep: (step: string) => void; outcomes?: CreateOutcomes;
 }): Promise<RaffleSnapshot> {
   const session = wallet.getSnapshot();
   if (session.kind !== "connected") throw new Error("Connect the seller wallet.");
@@ -244,6 +259,17 @@ export async function finishCreate({ service, wallet, draft, record, save, asser
   const validateSnapshot = (snapshot: RaffleSnapshot) => {
     const r = snapshot.raffle;
     if (!sameAddress(r.seller, session.account) || encodeDraft({ nft: r.nft, tokenId: r.tokenId, salesEnd: r.salesEnd, reserveNonce: r.reserveNonce, reserveCommit: r.reserveCommit, title: r.title, packs: snapshot.packs }) !== current.data || r.phase !== 0) throw new Error("The canonical draft changed. Review its current state before continuing.");
+  };
+  const confirmed = (receipt: CanonicalReceipt) => persist({ ...current, pending: null, confirmedBlock: receipt.blockNumber.toString() });
+  // A load-balanced RPC can answer "latest" from a node behind a step this Create confirmed, which shows the step undone
+  // and would send it again, so a read older than the newest confirmed step is read again.
+  const readCustody = async (id: bigint) => {
+    for (let attempt = 1; ; attempt++) {
+      const state = await service.readAccount({ id, account: session.account });
+      if (current.confirmedBlock === undefined || state.snapshot.block.number >= BigInt(current.confirmedBlock)) { validateSnapshot(state.snapshot); return state; }
+      if (attempt >= 5) throw new Error("Creation stopped. The network hasn't caught up yet. Click Create again in a moment.");
+      await new Promise(resolve => setTimeout(resolve, 2_000));
+    }
   };
   const send = async (action: WorkflowAction & { kind: Step }) => {
     await check();
@@ -271,7 +297,7 @@ export async function finishCreate({ service, wallet, draft, record, save, asser
       });
       persist({ ...current, pending: { step: action.kind, hash: tx.hash, ...(requested ? { checkpoint: requested } : {}) } });
     }
-    return settleCreateStep({ service, wallet, record: current, save: persist, assertIntent, transaction: tx });
+    return settleCreateStep({ service, wallet, record: current, save: persist, assertIntent, transaction: tx, outcomes });
   };
   await check();
   if (encodeDraft(draft) !== current.data) throw new Error("The saved draft differs from this creation intent.");
@@ -282,13 +308,19 @@ export async function finishCreate({ service, wallet, draft, record, save, asser
   if (lost?.checkpoint && !await service.pending({ wallet })) {
     const state = await service.settleCheckpoint({ wallet, checkpoint: lost.checkpoint, hash: lost.hash });
     await check();
-    if (state === "waiting") throw new Error("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
-    if (state !== "known") {
-      const found = state === "spent" && lost.step === "createDraft" ? await service.findCreation({ account: session.account, checkpoint: lost.checkpoint }) : null;
+    if (state.kind === "waiting") throw new Error("Creation stopped. Wait for canonical confirmation, then click Create to resume.");
+    if (state.kind !== "known") {
+      let found: Hex | null = null;
+      if (state.kind === "spent" && lost.step === "createDraft") {
+        onStep("Checking the network for your draft…");
+        found = await service.findCreation({ account: session.account, checkpoint: lost.checkpoint, spentAt: state.block });
+      }
       await check();
+      // Whatever used a lost custody step's nonce was mined by the block the service proved it spent at, so reads start there.
+      const raised = state.kind === "spent" && lost.step !== "createDraft" && BigInt(current.confirmedBlock ?? 0) < state.block ? { confirmedBlock: state.block.toString() } : {};
       // A found draft continues from its receipt. Otherwise nothing of this step can land any more, or nothing is at its nonce
       // yet and the next send uses that nonce, so the steps below send only what the chain still needs.
-      persist({ ...current, pending: found ? { ...lost, hash: found } : null });
+      persist({ ...current, pending: found ? { ...lost, hash: found } : null, ...raised });
     }
   }
   let snapshot: RaffleSnapshot;
@@ -300,41 +332,33 @@ export async function finishCreate({ service, wallet, draft, record, save, asser
     onStep("Creating the on-chain draft…");
     const receipt = await send({ kind: "createDraft", draft });
     snapshot = await service.resolveCreatedDraft({ receipt, draft });
-    persist({ ...current, creationHash: receipt.hash, id: snapshot.id.toString(), pending: null });
+    persist({ ...current, creationHash: receipt.hash, id: snapshot.id.toString(), pending: null, confirmedBlock: receipt.blockNumber.toString() });
   }
   validateSnapshot(snapshot);
   await check();
-  let account = await service.readAccount({ id: snapshot.id, account: session.account });
-  validateSnapshot(account.snapshot);
+  let account = await readCustody(snapshot.id);
   if (current.pending?.step === "approvePrize") {
-    await send({ kind: "approvePrize", id: snapshot.id });
-    persist({ ...current, pending: null });
-    account = await service.readAccount({ id: snapshot.id, account: session.account });
-    validateSnapshot(account.snapshot);
+    confirmed(await send({ kind: "approvePrize", id: snapshot.id }));
+    account = await readCustody(snapshot.id);
   }
   if (current.pending?.step === "escrow") {
-    await send({ kind: "escrow", id: snapshot.id });
-    persist({ ...current, pending: null });
-    account = await service.readAccount({ id: snapshot.id, account: session.account });
-    validateSnapshot(account.snapshot);
+    confirmed(await send({ kind: "escrow", id: snapshot.id }));
+    account = await readCustody(snapshot.id);
   }
   if (!account.snapshot.raffle.escrowed) {
     if (!account.nftApproved) {
       onStep("Approve this NFT in your wallet…");
-      await send({ kind: "approvePrize", id: snapshot.id });
-      persist({ ...current, pending: null });
+      confirmed(await send({ kind: "approvePrize", id: snapshot.id }));
       await check();
-      account = await service.readAccount({ id: snapshot.id, account: session.account });
-    validateSnapshot(account.snapshot);
+      account = await readCustody(snapshot.id);
       if (!account.nftApproved) throw new Error("The NFT approval could not be confirmed.");
     }
     onStep("Locking the NFT in raffle custody…");
-    await send({ kind: "escrow", id: snapshot.id });
-    persist({ ...current, pending: null });
+    confirmed(await send({ kind: "escrow", id: snapshot.id }));
   }
   await check();
-  account = await service.readAccount({ id: snapshot.id, account: session.account });
-  validateSnapshot(account.snapshot);
+  account = await readCustody(snapshot.id);
   if (!account.snapshot.raffle.escrowed || !account.nftOwner || !sameAddress(account.nftOwner, service.manifest.address)) throw new Error("NFT custody could not be confirmed.");
+  noteConfirmedBlock(service.manifest, account.snapshot.id, account.snapshot.block.number);
   return account.snapshot;
 }

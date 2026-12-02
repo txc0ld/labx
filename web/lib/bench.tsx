@@ -27,6 +27,8 @@ const BenchContext = createContext<Bench | null>(null);
 const MORE_RAFFLES_FAILED = "More raffles could not be loaded. Refresh and retry.";
 
 export type CatalogState =
+  // Idle until a page that shows the catalog asks for it.
+  | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "unavailable" | "error"; reason: string }
   | { kind: "ready"; items: readonly RaffleSnapshot[]; nextCursor: bigint | null; block: BlockRef };
@@ -108,11 +110,15 @@ export function BenchProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [browser, setBrowser] = useState<BrowserService>(() => ({ kind: "unavailable", reason: "Loading deployment configuration.", wallet: new WalletSession(undefined) }));
   const [walletSession, setWalletSession] = useState<WalletSnapshot>({ kind: "disconnected", revision: 0 });
-  const [catalog, setCatalog] = useState<CatalogState>({ kind: "loading" });
+  const [catalog, setCatalog] = useState<CatalogState>({ kind: "idle" });
   const generation = useRef(0);
   const loadingPage = useRef(false);
+  const catalogRequested = useRef(false);
   const refreshCatalog = useCallback(async () => {
+    catalogRequested.current = true;
     const request = ++generation.current;
+    // A reloaded catalog also replaces a failed Load more.
+    setState(current => current.banner?.text === MORE_RAFFLES_FAILED ? { ...current, banner: undefined } : current);
     if (browser.kind !== "configured") { setCatalog({ kind: "unavailable", reason: browser.reason }); return; }
     setCatalog({ kind: "loading" });
     try {
@@ -138,7 +144,8 @@ export function BenchProvider({ children }: { children: ReactNode }) {
     void browser.wallet.refresh().catch(() => {});
     return unsubscribe;
   }, [browser]);
-  useEffect(() => { void refreshCatalog(); return () => { generation.current++; }; }, [refreshCatalog]);
+  // A page that asked for the catalog before the deployment configuration loaded gets it read again with that configuration.
+  useEffect(() => { if (catalogRequested.current) void refreshCatalog(); return () => { generation.current++; }; }, [refreshCatalog]);
 
   useEffect(() => {
     let migration: PreferenceMigration = { kind: "storage-unavailable", email: "" };

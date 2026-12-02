@@ -108,7 +108,7 @@ run("activation drift beside browser recovery", () => {
     expect(await cancel.isEnabled()).toBe(true);
     expect((await fetch(`${fixture.baseUrl}/api/workflow/context`)).status).toBe(200);
   }, 40_000);
-  it("preserves explicit approval refresh and automatic recognized-raffle refresh during cold receipt recovery", async () => {
+  it("refreshes the raffle by itself for a recovered approval and a recognized raffle receipt during cold receipt recovery", async () => {
     await c.write(c.raffle, "transferOwnership", [c.operator]); await c.write(c.raffle, "acceptOwnership");
     await c.write(c.usdc, "mint", [c.buyer, 100_000_000n]);
     await visit("/piece/2", c.buyer);
@@ -139,8 +139,7 @@ run("activation drift beside browser recovery", () => {
       const approval = await c.write(c.usdc, "approve", [c.raffle.address, 27_500_000n], c.buyer); await c.mine();
       raffleReads = 0;
       await recoverReceipt(c.buyer, approval.transactionHash);
-      expect(raffleReads).toBe(0);
-      await fixture.page.getByRole("button", { name: "Refresh", exact: true }).click();
+      // The approval confirmed after the page read this wallet's account, so the page reads it again without a Refresh.
       await expect.poll(() => raffleReads, { timeout: 15_000 }).toBeGreaterThan(0);
       await fixture.page.waitForLoadState("networkidle");
       await fixture.page.locator(".agreements input[type=checkbox]").first().waitFor({ timeout: 15_000 });

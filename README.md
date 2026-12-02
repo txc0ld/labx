@@ -12,7 +12,7 @@ When enabled, a server-side draw runner (`/api/cron/draw`, every five minutes) c
 
 labx.art is a Sepolia testing deployment. The Safe's threshold of one there is testing-only.
 
-The mainnet v3 raffle `0xef27306567a5ADA354fe9403008D041d0b468213` was deployed paused on 7 Nov 2026 (record: `deployments/mainnet.json`; procedure: `LAUNCH.md`). On mainnet the same Safe address is a 2-of-3 Safe and the pending owner. The `labx-mainnet` site stays behind Vercel authentication until launch. Human review remains required for each raffle. Deployment verification does not establish a completed live Chainlink raffle lifecycle; that test remains separate.
+The mainnet v3 raffle `0xef27306567a5ADA354fe9403008D041d0b468213` was deployed paused on 7 Nov 2026 in block 26364574 (record: `deployments/mainnet.json`; procedure: `LAUNCH.md`). The deployment's last two transactions offered the raffle and its VRF subscription to the same Safe address, which on mainnet is a 2-of-3 Safe. The Safe's acceptance is not recorded in this repository. The `labx-mainnet` site stays behind Vercel authentication until launch. Human review remains required for each raffle. Deployment verification does not establish a completed live Chainlink raffle lifecycle; that test remains separate.
 
 The Sepolia v2 contract `0xef27306567a5ADA354fe9403008D041d0b468213` and older contract `0xa59B62E76ee2cc0219f879ae10f2CC84c10bB59C` remain excluded from current transactions. The mainnet v3 raffle has the same address `0xef27…8213`, because the same deployer created both at nonce 19; on chain 1 that address is the registered v3 deployment. Updating the website does not change their bytecode or migrate their entries, balances or claims.
 
@@ -20,11 +20,16 @@ The Sepolia v2 contract `0xef27306567a5ADA354fe9403008D041d0b468213` and older c
 
 - `contracts`: Solidity source, Foundry tests and isolated local, Sepolia and mainnet deployment scripts.
 - `web`: Next.js pages, wallet/contract services and authenticated records.
+- `deployments`: the mainnet deployment record and the forge run files that `contracts/script/mainnet-deploy.sh` keeps.
+- `tools/brand-reel`: render and narration tools for the promotional film.
+- [`docs/README.md`](docs/README.md): documentation index.
+- `docs/audits`: the November audits and the superseded v1 security review.
 - `docs/build`: task contracts, candidate revisions and evidence pointers.
-- `docs/build/README.md`: current documentation index and superseded-report labels.
+- `docs/build/README.md`: build record index and superseded-report labels.
 - `SECURITY.md`: trust boundaries and known limits.
 - `LEGAL.md`: product notes for counsel, not legal clearance.
 - `LAUNCH.md`: separate deployment and migration plan.
+- `DESIGN.md`: brand, materials, layout, motion and accessibility rules.
 
 ## Local checks
 

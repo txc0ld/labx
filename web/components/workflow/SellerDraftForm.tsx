@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { isEarlierSend, PreparationNotDispatchedError } from "@/lib/chain/submission-errors";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { isAddress, zeroHash, type Hex, type Address } from "viem";
+import { SALES_WINDOW_CAP } from "@/lib/chain/actions";
 import { NETWORKS } from "@/lib/chain/networks";
 import type { RaffleService, WalletSessionPort } from "@/lib/chain/ports";
 import type { DraftInput, RaffleSnapshot } from "@/lib/chain/types";
@@ -14,6 +15,7 @@ import { STANDARD_MEMBERSHIP_TIERS, type MembershipTierName } from "@/lib/member
 import { canApplyWalletNftSelection, fetchWalletNfts, mergeWalletNftItems, nftTitle, shouldAutofillWalletNftTitle, type WalletNft } from "@/lib/wallet-nfts";
 import { captureCreateGeneration, assertCreateGeneration, advanceCreateGeneration, retireUnsentCreate, retireStaleCreate, recoverCreateTransaction, createStorageKey, decodeDraft, encodeDraft, finishCreate, readCreateRecord, serializeCreateRecord, writeCreateRecord, retireCompletedCreate, type CreateRecord } from "@/lib/chain/create-flow";
 import { recoverPreparation, WorkflowMissingError } from "@/lib/chain/api";
+import { transactionOutcomes } from "@/lib/chain/transaction-outcomes";
 import { CreateRecoveryControls } from "./CreateRecoveryControls";
 import { TransactionFlow } from "./TransactionFlow";
 import { CREATE_STEPS, createStepMessage } from "./create-progress";
@@ -73,16 +75,18 @@ function positiveInteger(value: string, label: string, maximum: number) {
   return parsed;
 }
 
-function actionFromForm(form: FormDraft, salesEnd?: bigint): Omit<DraftInput, "reserveNonce" | "reserveCommit"> {
+/** The draft the form describes, checked against the contract's limits before any wallet prompt. */
+export function actionFromForm(form: FormDraft, salesEnd?: bigint): Omit<DraftInput, "reserveNonce" | "reserveCommit"> {
   if (!form.nft && !form.tokenId) throw new Error("Choose the NFT for this raffle.");
   if (!isAddress(form.nft)) throw new Error("Enter a valid NFT contract address.");
   if (!/^\d{1,78}$/.test(form.tokenId) || BigInt(form.tokenId) >= 2n ** 256n) throw new Error("Enter a valid NFT token ID.");
   const title = form.title.trim();
   if (!title) throw new Error("Enter a title.");
-  if (new TextEncoder().encode(title).length > 80) throw new Error("Title is too long (80 characters max).");
+  if (new TextEncoder().encode(title).length > 80) throw new Error("Title is too long (80 UTF-8 bytes max).");
   const closeSeconds = localDeadlineSeconds(form.closing, salesEnd);
   if (closeSeconds === null) throw new Error(form.closing ? DEADLINE_SKIPPED : "Choose when sales end.");
   if (closeSeconds * 1000 <= Date.now()) throw new Error("Choose a future closing date.");
+  if (BigInt(closeSeconds) > BigInt(Math.floor(Date.now() / 1000)) + SALES_WINDOW_CAP) throw new Error("Choose a closing date within 180 days.");
   if (form.packs.length < 1 || form.packs.length > 8) throw new Error("Configure 1–8 memberships.");
   return {
     nft: form.nft,
@@ -125,7 +129,8 @@ export function SellerDraftForm({ service, wallet, saveCommitment, existing, edi
   edits?: FormDraft;
   /** Reports every change to the form's values. */
   onEdit?: (form: FormDraft) => void;
-  onConfirmed?: () => void | Promise<void>;
+  /** A confirmed draft edit passes its confirmation, so the page reads from its block. */
+  onConfirmed?: (confirmation?: { blockNumber: bigint }) => void | Promise<void>;
   /** Reports whether a Create activation is running or has just finished. */
   onCreatingChange?: (creating: boolean) => void;
 }) {
@@ -487,11 +492,11 @@ export function SellerDraftForm({ service, wallet, saveCommitment, existing, edi
         }
         if (recoveryHash) {
           status("Checking the saved creation transaction…");
-          await recoverCreateTransaction({ service, wallet, record: saved, save: persist, assertIntent, hash: recoveryHash });
+          await recoverCreateTransaction({ service, wallet, record: saved, save: persist, assertIntent, hash: recoveryHash, outcomes: transactionOutcomes(service) });
           assertIntent(); setCreation({ kind: "idle" }); return;
         }
         const savedDraft = decodeDraft(saved.data);
-        const result = await finishCreate({ service, wallet, draft: savedDraft, record: saved, save: persist, assertIntent, onStep: step => status(createStepMessage(step, savedDraft.tokenId)) });
+        const result = await finishCreate({ service, wallet, draft: savedDraft, record: saved, save: persist, assertIntent, onStep: step => status(createStepMessage(step, savedDraft.tokenId)), outcomes: transactionOutcomes(service) });
         assertIntent();
         const completed = readCreateRecord(localStorage, key);
         if (completed?.kind !== "draft" || completed.id !== result.id.toString() || completed.pending !== null || completed.data !== saved.data) throw new Error("Creation recovery changed before completion.");
@@ -689,7 +694,7 @@ export function SellerDraftForm({ service, wallet, saveCommitment, existing, edi
         </div> : null}
       </fieldset>
 
-      <fieldset className={`${formStyles.formSection} ${formStyles.packSection}`}>
+      <fieldset className={formStyles.formSection}>
         <legend><span>03</span> Membership packs</legend>
         <div className={formStyles.sectionIntro}><p className={formStyles.sectionHelp}>{existing ? "Edit the price, bonus entries and supply for each pack. Packs can't be added or removed." : "Set a price for each tier. Bonus entries and supply are suggestions you can change."}</p>{existing ? <span>{`${form.packs.length} existing membership${form.packs.length === 1 ? "" : "s"}`}</span> : null}</div>
         <div className={formStyles.packList}>{form.packs.map((pack, index) => <fieldset className={formStyles.packCard} key={pack.id} aria-label={`Membership ${index + 1}: ${pack.name}`}><legend><strong>{pack.name}</strong></legend><div className={formStyles.packFields}><label>Price in USDC<input inputMode="decimal" value={pack.price} onChange={(event) => updatePack(pack.id, "price", event.target.value)} required /></label><label>Bonus entries<input inputMode="numeric" value={pack.bonusEntries} onChange={(event) => updatePack(pack.id, "bonusEntries", event.target.value)} required /></label><label>Supply<input inputMode="numeric" value={pack.maxSupply} onChange={(event) => updatePack(pack.id, "maxSupply", event.target.value)} required /></label></div></fieldset>)}</div>

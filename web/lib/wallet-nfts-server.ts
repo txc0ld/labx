@@ -1,6 +1,7 @@
 import { getAddress, isAddress, type Address } from "viem";
 import { safeArtworkUrl } from "./chain/metadata";
 import { configuredChainId, NETWORKS, type PublicChainId } from "./chain/networks";
+import { clientBucket } from "./http";
 import { MAX_RESPONSE_BYTES, boundedWalletNftText, isValidWalletNftCursor, normalizeTokenId, objectRecord, type WalletNft, type WalletNftPage } from "./wallet-nfts-shared";
 
 const MAX_UPSTREAM_BYTES = 2 * 1_024 * 1_024;
@@ -77,13 +78,6 @@ function requestInput(request: Request): { owner: Address; cursor: string | null
   const cursor = url.searchParams.get("cursor");
   if (cursor !== null && !isValidWalletNftCursor(cursor)) throw new PublicFailure(400, "The wallet NFT request is invalid.");
   return { owner: getAddress(owner), cursor };
-}
-
-function clientBucket(request: Request, trustedVercel: boolean): string {
-  if (!trustedVercel) return "local-or-unknown";
-  const value = request.headers.get("x-vercel-forwarded-for");
-  if (!value || value.length > 64 || value.includes(",") || !/^[0-9a-fA-F:.]+$/.test(value)) return "vercel-unknown";
-  return value.toLowerCase();
 }
 
 async function beforeAbort<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {

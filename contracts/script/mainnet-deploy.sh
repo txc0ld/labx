@@ -315,10 +315,18 @@ stage1_pending() { [ "$(record_get stage1.status 2>/dev/null)" = "pending" ]; }
 # Records the stage 1 transaction of a run file as pending, before anything waits for it, so a rerun waits for that
 # transaction instead of sending another. stage1 calls it after forge succeeds, broadcast after forge fails or is
 # stopped. A resend at the same nonce keeps the earlier hashes, since any one of them may be the one that mines. Writes
-# nothing when the run file holds no sent transaction.
+# nothing when the run file holds no sent transaction, or is unreadable because the stop cut it short (it stays kept).
 stage1_start() {
   local run=$1 tx
-  tx=$(python3 -c "import json,sys; t=json.load(open(sys.argv[1]))['transactions']; assert len(t) == 1; print(t[0].get('hash') or '')" "$run")
+  tx=$(python3 -c "
+import json, os, sys
+try:
+    t = json.load(open(sys.argv[1]))['transactions']
+except ValueError:
+    print(f'mainnet-deploy: note: {os.path.basename(sys.argv[1])} is unreadable (cut short?); kept, its transaction is not recorded', file=sys.stderr)
+    sys.exit()
+assert len(t) == 1
+print(t[0].get('hash') or '')" "$run")
   [ -n "$tx" ] || return 0
   python3 - "$RECORD" "$run" <<EOF | record_write
 import json, os, sys
@@ -458,12 +466,15 @@ verify() {
   [ -f "$RECORD" ] || die "no record"
   ! stage1_pending || die "stage 1 has not finished; rerun stage1, which waits for its recorded transaction"
   reconcile_create
-  local raffle block owner pending paused terms codehash
+  local raffle block owner pending paused terms codehash log
   raffle=$(record_get create.address); block=$(record_get create.block)
   stage_env
+  # forge's output goes to a new file of this run's own (mktemp: unique name, mode 0600), kept only when verify fails.
+  log=$(mktemp "${TMPDIR:-/tmp}/mainnet-verify.XXXXXX")
   DEPLOYER_ADDRESS=$(record_get deployer) RAFFLE_ADDRESS=$raffle \
-    forge script "$SCRIPT:DeployMainnet" --sig "verify()" --root contracts --rpc-url "$RPC_URL" > /tmp/mainnet-verify.log 2>&1 \
-    || { tail -20 /tmp/mainnet-verify.log >&2; die "the deployment does not verify; the reason is above"; }
+    forge script "$SCRIPT:DeployMainnet" --sig "verify()" --root contracts --rpc-url "$RPC_URL" > "$log" 2>&1 \
+    || { tail -20 "$log" >&2; die "the deployment does not verify; the reason is above, and forge's whole output is in $log"; }
+  rm -f "$log"
   owner=$(read_chain "the raffle owner" cast call "$raffle" "owner()(address)" --rpc-url "$RPC_URL")
   pending=$(read_chain "the raffle pending owner" cast call "$raffle" "pendingOwner()(address)" --rpc-url "$RPC_URL")
   paused=$(read_chain "the raffle pause flag" cast call "$raffle" "paused()(bool)" --rpc-url "$RPC_URL")
@@ -474,6 +485,19 @@ verify() {
   echo "verified: $raffle (owner $owner, pending owner $pending, paused $paused)"
   echo "website manifest: address $raffle, runtimeCodeHash $codehash, deploymentBlock $block, expectedOwner $(record_get safe)"
 }
+
+# One run at a time in this checkout: forge's run-latest.json and the record are shared, so a second run waits for the
+# first. The lock belongs to an open file that every child of the run inherits, forge included, so it lasts until the
+# run's last process ends, also when the driver is killed outright, and never needs removing.
+mkdir -p contracts/broadcast
+exec 9>> contracts/broadcast/.mainnet-deploy.lock
+python3 -c '
+import fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    print("mainnet-deploy: waiting for another run in this checkout, or the forge it started, to finish", file=sys.stderr)
+    fcntl.flock(9, fcntl.LOCK_EX)' || die "could not lock contracts/broadcast/.mainnet-deploy.lock"
 
 case "${1:-}" in
   preflight|stage1|stage2|resume|verify) "$1" ;;
