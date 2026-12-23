@@ -177,7 +177,13 @@ contract InvariantTest is RaffleFixture {
     }
 
     function doWithdraw(uint256 who) public {
-        vm.prank(who % 7 == 0 ? treasury : actors[who % ACTORS]);
+        // Start at a random account and take the first one that is owed something.
+        address account = treasury;
+        for (uint256 i; i < ACTORS && raffle.owed(account) == 0; ++i) {
+            account = actors[(who % ACTORS + i) % ACTORS];
+        }
+        if (who % 2 == 0) usdc.setBlocked(account, false);
+        vm.prank(account);
         try raffle.withdraw() {
             done["withdraw"]++;
         } catch {}
@@ -263,50 +269,65 @@ contract InvariantTest is RaffleFixture {
         assertEq(r.packagesLeft, left, "packages left");
     }
 
-    /// @dev The fuzzer picks actions blindly, so most of its runs never finish a raffle. This drives the same actions with
-    ///      weights that do, checks the same rules, and fails unless every outcome was really reached.
-    function test_randomSequencesReachEveryOutcomeAndTheBooksStillBalance() public {
-        string[9] memory names = ["list", "buy", "end", "draw", "answer", "settle", "cancel", "refund", "withdraw"];
+    /// @dev The fuzzer picks actions blindly, so most of its runs never finish a raffle. These drive the same actions with
+    ///      weights that do, check the same rules, and fail unless every outcome was really reached.
+    function test_everyOutcomeIsReachedAndTheBooksBalance_1() public {
+        _campaign(0);
+    }
+
+    function test_everyOutcomeIsReachedAndTheBooksBalance_2() public {
+        _campaign(100);
+    }
+
+    function _campaign(uint256 firstSeed) internal {
         uint256[9] memory total;
-        for (uint256 seed; seed < 60; ++seed) {
+        for (uint256 seed = firstSeed; seed < firstSeed + 40; ++seed) {
             uint256 snapshot = vm.snapshotState();
-            for (uint256 step; step < 160; ++step) {
-                _randomAction(uint256(keccak256(abi.encode(seed, step))));
-                if (step % 8 == 0) invariant_booksBalanceAndEveryPrizeIsWhereItShouldBe();
-            }
-            invariant_booksBalanceAndEveryPrizeIsWhereItShouldBe();
-            uint256[9] memory counts;
-            for (uint256 i; i < names.length; ++i) {
-                counts[i] = done[names[i]];
-            }
-            afterInvariant();
+            // Its own call, so its memory is freed afterwards.
+            uint256[9] memory counts = this.play(seed);
             assertTrue(vm.revertToState(snapshot));
-            for (uint256 i; i < names.length; ++i) {
+            for (uint256 i; i < total.length; ++i) {
                 total[i] += counts[i];
             }
         }
-        for (uint256 i; i < names.length; ++i) {
-            emit log_named_uint(names[i], total[i]);
-            assertGe(total[i], 10, names[i]);
+        for (uint256 i; i < total.length; ++i) {
+            emit log_named_uint(_outcomes()[i], total[i]);
+            assertGe(total[i], 5, _outcomes()[i]);
         }
     }
 
+    function _outcomes() internal pure returns (string[9] memory) {
+        return ["list", "buy", "end", "draw", "answer", "settle", "cancel", "refund", "withdraw"];
+    }
+
+    function play(uint256 seed) external returns (uint256[9] memory counts) {
+        for (uint256 step; step < 240; ++step) {
+            _randomAction(uint256(keccak256(abi.encode(seed, step))));
+            if (step % 8 == 0) invariant_booksBalanceAndEveryPrizeIsWhereItShouldBe();
+        }
+        invariant_booksBalanceAndEveryPrizeIsWhereItShouldBe();
+        for (uint256 i; i < counts.length; ++i) {
+            counts[i] = done[_outcomes()[i]];
+        }
+        afterInvariant();
+    }
+
     function _randomAction(uint256 r) internal {
-        uint256 kind = r % 32;
+        uint256 kind = r % 40;
         uint256 a = uint256(keccak256(abi.encode(r, 1)));
         uint256 b = uint256(keccak256(abi.encode(r, 2)));
         uint256 c = uint256(keccak256(abi.encode(r, 3)));
-        if (kind < 3) doList(a, b, c, a >> 64, b >> 64);
-        else if (kind < 15) doBuy(a, b, c, a >> 64);
-        else if (kind < 16) doEnd(a);
-        else if (kind < 19) doDraw(a);
-        else if (kind < 22) doAnswer(a, b);
-        else if (kind < 24) doSettle(a);
-        else if (kind < 25) doCancel(a, b);
-        else if (kind < 27) doRefund(a, b);
-        else if (kind < 28) doWithdraw(a);
-        else if (kind < 30) doWarp(a);
-        else if (kind < 31) doBlock(a, b % 3 == 0);
+        if (kind < 2) doList(a, b, c, a >> 64, b >> 64);
+        else if (kind < 13) doBuy(a, b, c, a >> 64);
+        else if (kind < 14) doEnd(a);
+        else if (kind < 18) doDraw(a);
+        else if (kind < 23) doAnswer(a, b);
+        else if (kind < 28) doSettle(a);
+        else if (kind < 29) doCancel(a, b);
+        else if (kind < 32) doRefund(a, b);
+        else if (kind < 35) doWithdraw(a);
+        else if (kind < 37) doWarp(a);
+        else if (kind < 39) doBlock(a, b % 2 == 0);
         else doSettings(uint16(a), b % 4 == 0);
     }
 

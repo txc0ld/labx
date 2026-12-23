@@ -10,7 +10,13 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {VRFV2PlusClient} from "./vendor/VRFV2PlusClient.sol";
-import {IVRFCoordinatorV2Plus} from "./interfaces/External.sol";
+
+/// @notice The one Chainlink VRF v2.5 call this contract makes.
+interface IVrfCoordinator {
+    function requestRandomWords(VRFV2PlusClient.RandomWordsRequest calldata request)
+        external
+        returns (uint256 requestId);
+}
 
 /// @title LabxRaffleV4
 /// @notice NFT raffles paid in USDC.
@@ -173,7 +179,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
     event VerifierSet(address indexed verifier);
 
     IERC20 public immutable usdc;
-    IVRFCoordinatorV2Plus public immutable coordinator;
+    IVrfCoordinator public immutable coordinator;
     bytes32 public immutable keyHash;
     uint256 public immutable subscriptionId;
     uint32 public immutable callbackGasLimit;
@@ -204,7 +210,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
     constructor(Config memory config) Ownable(config.owner) EIP712("LABx Raffle", "4") {
         if (config.usdc.code.length == 0 || config.coordinator.code.length == 0) revert BadConfig();
         usdc = IERC20(config.usdc);
-        coordinator = IVRFCoordinatorV2Plus(config.coordinator);
+        coordinator = IVrfCoordinator(config.coordinator);
         keyHash = config.keyHash;
         subscriptionId = config.subscriptionId;
         callbackGasLimit = config.callbackGasLimit;
