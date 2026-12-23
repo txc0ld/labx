@@ -264,6 +264,16 @@ contract RaffleTest is RaffleFixture {
         assertEq(address(raffle).balance, 0);
     }
 
+    /// @dev USDC sent in by mistake never changes what anyone is owed.
+    function test_strayUsdcDoesNotDisturbARaffle() public {
+        usdc.mint(address(raffle), 7e6);
+        uint256 id = _drawn(0);
+        raffle.settle(id);
+        assertEq(usdc.balanceOf(seller), 71.25e6);
+        assertEq(usdc.balanceOf(treasury), 3.75e6);
+        assertEq(usdc.balanceOf(address(raffle)), 7e6);
+    }
+
     function test_theContractTakesNoOtherEth() public {
         (bool ok,) = address(raffle).call{value: 1}("");
         assertFalse(ok);
@@ -334,6 +344,8 @@ contract RaffleTest is RaffleFixture {
         uint256[] memory words = new uint256[](1);
         words[0] = uint256(keccak256("a real random number is not zero"));
         bytes memory answer = abi.encodeCall(raffle.rawFulfillRandomWords, (_endAndDraw(id), words));
+        // Chainlink answers some blocks later.
+        vm.warp(block.timestamp + 2 minutes);
         uint256 half = raffle.CALLBACK_GAS() / 2;
         vm.cool(address(raffle));
         vm.prank(address(vrf));

@@ -99,8 +99,12 @@ contract TestVrf {
     uint256 public requestCount;
     mapping(uint256 => address) public consumerOf;
 
-    function calculateRequestPriceNative(uint32 callbackGas, uint32) public view returns (uint256) {
-        return 1e12 + tx.gasprice * (callbackGas + 103_400) * 124 / 100;
+    function calculateRequestPriceNative(uint32 callbackGas, uint32 words) public view returns (uint256) {
+        return estimateRequestPriceNative(callbackGas, words, tx.gasprice);
+    }
+
+    function estimateRequestPriceNative(uint32 callbackGas, uint32, uint256 gasPrice) public pure returns (uint256) {
+        return 1e12 + gasPrice * (callbackGas + 103_400) * 124 / 100;
     }
 
     function requestRandomWordsInNative(uint32 callbackGas, uint16 confirmations, uint32 words, bytes calldata extra)

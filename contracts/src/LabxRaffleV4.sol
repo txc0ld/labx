@@ -58,7 +58,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
     uint256 private constant DELIVERY_GAS = 3_000_000;
     /// @dev Enough gas left to be sure a delivery could use all of DELIVERY_GAS. A call passes on at most 63/64 of the rest.
     uint256 private constant GAS_TO_DELIVER = 3_200_000;
-    /// @notice Gas for Chainlink's answer, which only overwrites three storage slots and takes about 25,000.
+    /// @notice Gas for Chainlink's answer, which only overwrites three storage slots and takes under 45,000.
     uint32 public constant CALLBACK_GAS = 100_000;
     /// @notice Blocks Chainlink waits before it answers, so that a reorganised block cannot change a result.
     uint16 public constant CONFIRMATIONS = 10;
@@ -388,21 +388,15 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         Raffle storage r = _raffles[id];
         if (r.phase != Phase.Drawn) revert NotDrawn();
         r.phase = Phase.Settled;
-        uint256 gasBefore = gasleft();
         if (_sendNft(r, winnerOf(id))) {
             _payOut(id, r);
-            return;
-        }
-        // A failure shows something about the NFT only if the delivery could use all its gas.
-        if (gasBefore < GAS_TO_DELIVER) revert NftNotDelivered();
-        if (!r.deliveryFailed) {
+        } else if (!r.deliveryFailed) {
             r.phase = Phase.Drawn;
             r.deliveryFailed = true;
             r.since = uint40(block.timestamp);
             emit DeliveryFailed(id);
         } else if (block.timestamp >= r.since + RECOVERY_DELAY) {
-            r.phase = Phase.Cancelled;
-            emit Cancelled(id);
+            _callOff(id, r);
         } else {
             revert NftNotDelivered();
         }
@@ -414,9 +408,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
     function cancel(uint256 id) external nonReentrant {
         Raffle storage r = _raffles[id];
         if (!_canCancel(r)) revert CannotCancel();
-        r.phase = Phase.Cancelled;
-        emit Cancelled(id);
-        if (_sendNft(r, r.seller)) emit NftReturned(id, r.seller);
+        _callOff(id, r);
     }
 
     /// @notice Sends each listed buyer of a cancelled raffle everything they paid. Skips anyone already refunded.
@@ -598,6 +590,13 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         return r.entrants < r.minEntrants && (msg.sender == r.seller || block.timestamp >= r.endsAt);
     }
 
+    /// @dev Opens refunds, whether or not the NFT can go back to the seller now.
+    function _callOff(uint256 id, Raffle storage r) private {
+        r.phase = Phase.Cancelled;
+        emit Cancelled(id);
+        if (_sendNft(r, r.seller)) emit NftReturned(id, r.seller);
+    }
+
     function _payOut(uint256 id, Raffle storage r) private {
         uint256 sales = r.balance;
         r.balance = 0;
@@ -607,12 +606,16 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         _pay(treasury, fee);
     }
 
-    /// @dev Returns false, with nothing changed, when the NFT cannot be delivered for any reason.
+    /// @dev Returns false, with nothing changed, only when the NFT cannot be sent. A delivery that may have failed for lack
+    ///      of gas proves nothing, so that reverts. It also makes a wallet's gas estimate cover the delivery: an estimate
+    ///      is the least gas a call succeeds with, and a call that quietly skipped the NFT would succeed with less.
     function _sendNft(Raffle storage r, address to) private returns (bool) {
+        uint256 gasBefore = gasleft();
         try this.deliver{gas: DELIVERY_GAS}(r.nft, r.tokenId, to) {
             delete heldBy[r.nft][r.tokenId];
             return true;
         } catch {
+            if (gasBefore < GAS_TO_DELIVER) revert NftNotDelivered();
             return false;
         }
     }
@@ -652,7 +655,8 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
     }
 
     function _setTreasury(address next) private {
-        if (next == address(0)) revert BadConfig();
+        // LABx's share would be lost at either address.
+        if (next == address(0) || next == address(this)) revert BadConfig();
         treasury = next;
         emit TreasurySet(next);
     }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Breaks LabxRaffleV4 one small way at a time and checks that its tests notice.
 
-    python3 contracts/test/v4/mutate.py [jobs]
+    python3 contracts/test/v4/mutate.py [jobs] [only mutants whose description contains this]
 
 Each mutant gets its own copy of the project, so the checkout is never touched. The copies use the compiler's older
 pipeline, which builds ten times faster and behaves the same, and Sepolia's gas prices, which are the harsher ones. Exits 1
@@ -70,7 +70,7 @@ MUTANTS = [
     ("a stuck prize is refunded too early", "} else if (block.timestamp >= r.since + RECOVERY_DELAY) {", "} else if (true) {"),
     ("one failed delivery is enough for a refund", "if (!r.deliveryFailed) {", "if (!r.deliveryFailed && block.timestamp < r.since + RECOVERY_DELAY) {"),
     ("the three days do not start at the failure", "            r.deliveryFailed = true;\n            r.since = uint40(block.timestamp);\n", "            r.deliveryFailed = true;\n"),
-    ("a starved delivery counts as a failure", "        if (gasBefore < GAS_TO_DELIVER) revert NftNotDelivered();\n", ""),
+    ("a starved delivery counts as a failure", "            if (gasBefore < GAS_TO_DELIVER) revert NftNotDelivered();\n", ""),
     ("a delivery is not checked", "if (IERC721(nft).ownerOf(tokenId) != to) revert NftNotDelivered();", ""),
     ("anyone can take a prize", "        if (msg.sender != address(this)) revert OnlySelf();\n        IERC721", "        IERC721"),
     ("anyone can take the money", "        if (msg.sender != address(this)) revert OnlySelf();\n        usdc", "        usdc"),
@@ -83,9 +83,11 @@ MUTANTS = [
     ("the seller can cancel after the minimum", "return r.entrants < r.minEntrants && (msg.sender", "return (msg.sender"),
     ("a paid-out raffle still looks funded", "        r.balance = 0;\n", ""),
     ("a refunded raffle still looks funded", "            r.balance -= uint96(amount);\n", ""),
+    ("a hopeless prize does not go back to the seller", "        if (_sendNft(r, r.seller)) emit NftReturned(id, r.seller);\n    }\n\n    function _payOut", "    }\n\n    function _payOut"),
+    ("LABx's share can be sent to the contract itself", "next == address(0) || next == address(this)", "next == address(0)"),
     ("a refund can be repeated", "            entrant.paid = 0;\n", ""),
     ("a running raffle can be refunded", "if (r.phase != Phase.Cancelled) revert NotCancelled();", ""),
-    ("an NFT is forgotten after a failed return", "        } catch {\n            return false;", "        } catch {\n            delete heldBy[r.nft][r.tokenId];\n            return false;"),
+    ("an NFT is forgotten after a failed return", "revert NftNotDelivered();\n            return false;", "revert NftNotDelivered();\n            delete heldBy[r.nft][r.tokenId];\n            return false;"),
     ("a withdrawal can be repeated", "        owed[account] = 0;\n", ""),
     ("a stranger can collect someone's money", "usdc.safeTransfer(account, amount);", "usdc.safeTransfer(msg.sender, amount);"),
     ("a refused payment is lost", "        owed[to] += amount;\n", ""),
@@ -108,7 +110,7 @@ def prepare(base: pathlib.Path) -> None:
     """A compiled copy with only what the tests need. The old contract would only slow the build down."""
     (base / "src").mkdir(parents=True)
     shutil.copy(ROOT / SOURCE, base / SOURCE)
-    shutil.copytree(ROOT / "test/v4", base / "test/v4")
+    shutil.copytree(ROOT / "test/v4", base / "test/v4", ignore=shutil.ignore_patterns("Fork.t.sol"))
     os.symlink(ROOT / "lib", base / "lib")
     shutil.copy(ROOT / "foundry.toml", base)
     code, output = forge(base, "test", *RULES)
@@ -135,6 +137,8 @@ def check(index: int, base: pathlib.Path, work: pathlib.Path) -> tuple[bool, str
 
 def main() -> int:
     jobs = int(sys.argv[1]) if len(sys.argv) > 1 else 8
+    if len(sys.argv) > 2:
+        MUTANTS[:] = [mutant for mutant in MUTANTS if sys.argv[2] in mutant[0]]
     with tempfile.TemporaryDirectory() as directory, concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         work = pathlib.Path(directory)
         prepare(work / "base")

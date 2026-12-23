@@ -10,6 +10,7 @@ import {RaffleFixture, TestUsdc} from "./Fixture.sol";
 contract MoodyNft is ERC721("Moody", "MOOD") {
     enum Mood {
         Normal,
+        RefuseTarget,
         Refuse,
         Pretend,
         BurnGas,
@@ -30,12 +31,16 @@ contract MoodyNft is ERC721("Moody", "MOOD") {
         mood = next;
     }
 
+    function refuse(address account) external {
+        (target, mood) = (account, Mood.RefuseTarget);
+    }
+
     function setAttack(address to, bytes calldata data) external {
         (target, attack, mood) = (to, data, Mood.Reenter);
     }
 
     function transferFrom(address from, address to, uint256 tokenId) public override {
-        if (mood == Mood.Refuse) revert("no transfers");
+        if (mood == Mood.Refuse || (mood == Mood.RefuseTarget && to == target)) revert("no transfers");
         if (mood == Mood.Pretend) return;
         if (mood == Mood.BurnGas) {
             while (true) {}
@@ -162,6 +167,22 @@ contract HostileTest is RaffleFixture {
         raffle.returnNft(id);
     }
 
+    /// @dev A collection that only refuses the winner: the seller gets the NFT back in the same call that opens refunds.
+    function test_ifOnlyTheWinnerIsRefusedTheNftGoesStraightBackToTheSeller() public {
+        uint256 id = _moodyDrawn();
+        moody.refuse(alice);
+        raffle.settle(id);
+        vm.warp(block.timestamp + 3 days);
+        vm.expectEmit(address(raffle));
+        emit LabxRaffleV4.NftReturned(id, seller);
+        raffle.settle(id);
+        _assertPhase(id, LabxRaffleV4.Phase.Cancelled);
+        assertEq(moody.ownerOf(7), seller);
+        assertFalse(raffle.getRaffle(id).nftHeld);
+        raffle.refund(id, _addresses(alice, bob));
+        assertEq(_raffle(id).balance, 0);
+    }
+
     /// @dev However late it is, one failed delivery never costs the winner the prize. It only starts the three days.
     function test_oneFailureLongAfterTheDrawDoesNotVoidAWin() public {
         uint256 id = _moodyDrawn();
@@ -235,6 +256,28 @@ contract HostileTest is RaffleFixture {
         assertGt(settled, 0);
     }
 
+    /// @dev A wallet sends the least gas a call succeeds with. Whatever that is, a cancel that succeeds has returned the NFT.
+    function test_aCancelNeverLeavesTheNftBehindForLackOfGas() public {
+        uint256 id = _moodyListed();
+        uint256 cancelled;
+        for (uint256 gasLimit = 20_000; gasLimit < 600_000; gasLimit += 2_000) {
+            uint256 snapshot = vm.snapshotState();
+            vm.cool(address(raffle));
+            vm.cool(address(moody));
+            vm.prank(seller);
+            (bool ok,) = address(raffle).call{gas: gasLimit}(abi.encodeCall(raffle.cancel, (id)));
+            if (ok) {
+                assertEq(moody.ownerOf(7), seller);
+                assertFalse(raffle.getRaffle(id).nftHeld);
+                ++cancelled;
+            } else {
+                _assertPhase(id, LabxRaffleV4.Phase.Open);
+            }
+            assertTrue(vm.revertToState(snapshot));
+        }
+        assertGt(cancelled, 0);
+    }
+
     /// @dev The other direction: a failure is recorded, and later leads to refunds, only if the delivery had all its gas.
     function test_aFailureCountsOnlyIfTheDeliveryHadAllItsGas() public {
         uint256 id = _moodyDrawn();
@@ -244,7 +287,8 @@ contract HostileTest is RaffleFixture {
             assertFalse(ok);
             _assertPhase(id, LabxRaffleV4.Phase.Drawn);
             assertEq(_raffle(id).deliveryFailed, i == 1);
-            (ok,) = address(raffle).call{gas: 3_600_000}(abi.encodeCall(raffle.settle, (id)));
+            // Calling the raffle off also tries to return the NFT, which needs the same gas again.
+            (ok,) = address(raffle).call{gas: 3_600_000 * (i + 1)}(abi.encodeCall(raffle.settle, (id)));
             assertTrue(ok);
             vm.warp(block.timestamp + 3 days);
         }

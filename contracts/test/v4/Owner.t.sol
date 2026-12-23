@@ -79,6 +79,8 @@ contract OwnerTest is RaffleFixture {
         vm.startPrank(safe);
         vm.expectRevert(LabxRaffleV4.BadConfig.selector);
         raffle.setTreasury(address(0));
+        vm.expectRevert(LabxRaffleV4.BadConfig.selector);
+        raffle.setTreasury(address(raffle));
         raffle.setTreasury(next);
         vm.stopPrank();
         raffle.settle(id);

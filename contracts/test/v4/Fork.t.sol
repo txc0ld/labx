@@ -6,6 +6,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LabxRaffleV4} from "../../src/LabxRaffleV4.sol";
+import {DeployV4Sepolia} from "../../script/DeployV4.s.sol";
 import {RaffleFixture} from "./Fixture.sol";
 
 interface IRealUsdc is IERC20 {
@@ -62,6 +63,8 @@ contract ForkTest is RaffleFixture {
 
     /// @dev Lists a real token as its real owner, sells two packages, draws, answers and pays out.
     function _wholeRaffle(address collection, uint256 tokenId) internal returns (uint256 id) {
+        // Foundry's usual addresses hold some USDC on the live networks too.
+        uint256 held = realUsdc.balanceOf(address(raffle));
         id = _listAsOwner(collection, tokenId);
         _buyReal(alice, id, 0, 3);
         _buyWithSignature(id);
@@ -75,7 +78,8 @@ contract ForkTest is RaffleFixture {
         console2.log("  payout gas", gasBefore - gasleft());
         assertEq(IERC721(collection).ownerOf(tokenId), erin);
         assertEq(realUsdc.balanceOf(from) - before, 71.25e6);
-        assertEq(realUsdc.balanceOf(address(raffle)), 0);
+        assertEq(realUsdc.balanceOf(address(raffle)), held);
+        assertEq(_raffle(id).balance, 0);
     }
 
     function _listAsOwner(address collection, uint256 tokenId) internal returns (uint256) {
@@ -214,6 +218,27 @@ contract ForkTest is RaffleFixture {
         realUsdc.unpause();
         raffle.withdraw(treasury);
         assertEq(realUsdc.balanceOf(treasury), 3.75e6);
+    }
+
+    /// @dev Runs the deployment script itself, then a whole raffle on the contract it made.
+    function test_sepolia_theDeploymentScript() public {
+        _fork("SEPOLIA_RPC", 0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238, 0x195f15F2d49d693cE265b4fB0fdDbE15b1850Cc1);
+        address labxSafe = 0x97C3C44378571FeE5D11593ee11f26a8626Bdfd1;
+        vm.setEnv("VERIFIER_ADDRESS", vm.toString(verifier));
+        raffle = new DeployV4Sepolia().run();
+        assertEq(raffle.owner(), labxSafe);
+        assertEq(raffle.pendingOwner(), address(0));
+        assertEq(raffle.treasury(), labxSafe);
+        assertEq(raffle.verifier(), verifier);
+        assertEq(raffle.feeBps(), 500);
+        assertEq(address(raffle.usdc()), address(realUsdc));
+        assertEq(address(raffle.vrf()), address(realVrf));
+        assertTrue(raffle.paused());
+        vm.prank(labxSafe);
+        raffle.setPaused(false);
+        uint256 before = realUsdc.balanceOf(labxSafe);
+        _wholeRaffle(0x7620a24f711b50B74A56e97235E089A8Bd5313A6, 1);
+        assertEq(realUsdc.balanceOf(labxSafe) - before, 3.75e6);
     }
 
     function test_sepolia_theTestCollection() public {
