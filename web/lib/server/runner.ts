@@ -3,36 +3,58 @@ import { publicSiteUrl } from "@/lib/operator";
 import { bookProblems } from "@/lib/raffle/books";
 import { raffleAbi, vrfAbi } from "@/lib/raffle/contract";
 import { nextStep, RECOVERY_DELAY, sales, type NextStep, type Raffle } from "@/lib/raffle/raffle";
-import { readPosition, readPurchases, readRaffles } from "@/lib/raffle/read";
+import { readIds, readPosition, readPurchases, readRaffle } from "@/lib/raffle/read";
 import { chain, chainTime, deployment, gasPrice, keeper, refusal, send } from "./chain";
 import { kindOf, log } from "./http";
 import { mailLabx } from "./mail";
 import { describeNft } from "./nft";
 
 /**
- * Moves every raffle along: draws, pays out, calls off and refunds. It keeps no record of its own. The chain says what each
+ * Moves every raffle along: draws, pays out, calls off and refunds. It depends on no record of its own. The chain says what each
  * raffle needs, and the contract refuses a step that was already taken, so running twice or stopping halfway is harmless.
  */
 
 /** Enough for several draws. With less, nothing is sent and LABx gets a mail. */
 const LOW_FUNDS = 10n ** 16n;
+/** Buyers refunded in one transaction, and transactions for one raffle in one run, so that others get their turn. */
 const REFUNDS_AT_ONCE = 50;
+const REFUND_BATCHES = 10;
 const NEW_LISTING_SECONDS = 15 * 60;
 /** Chainlink usually answers within three minutes. */
 const SLOW_ANSWER_SECONDS = 60 * 60;
 /** One failed run is usually a node's hiccup. A step that is still not taken after this long needs a person. */
 const OVERDUE_SECONDS = 10 * 60;
 
+/** A run stops starting new steps after this, well before Vercel would cut it off. The next one carries on. */
+const BUDGET_MS = 40_000;
+
 export type Outcome = { id: string; step: NextStep; result: "sent" | "waiting" | "failed" | "books-wrong"; reason?: string };
-export type Report = { result: "done" | "low-funds"; raffles: number; outcomes: Outcome[] };
+export type Report = { result: "done" | "low-funds" | "out-of-time"; raffles: number; unread: number; outcomes: Outcome[] };
+
+/** Raffles that are over for good. They never change again, so there is no need to read them every minute. */
+const over = new Set<string>();
+
+/** Every raffle that may need something. One that cannot be read is left for the next run and never holds up the others. */
+async function unfinished(): Promise<{ raffles: Raffle[]; now: number; unread: number }> {
+  const { raffle: contract } = deployment();
+  const ids = (await readIds(chain(), deployment())).filter(id => !over.has(`${contract}/${id}`));
+  const [now, ...read] = await Promise.all([
+    chainTime(),
+    ...ids.map(id =>
+      readRaffle(chain(), deployment(), id).catch(error => log("raffle-unread", { id: id.toString(), reason: kindOf(error) }))
+    )
+  ]);
+  const raffles = read.filter(raffle => raffle !== null && raffle !== undefined);
+  for (const raffle of raffles) if (nextStep(raffle, now) === "done") over.add(`${contract}/${raffle.id}`);
+  const unread = ids.length - raffles.length;
+  if (unread > 0 && raffles.length === 0) throw new Error("No raffle could be read.");
+  return { raffles, now, unread };
+}
 
 export async function runRaffles(): Promise<Report> {
-  const [raffles, now, balance] = await Promise.all([
-    readRaffles(chain(), deployment()),
-    chainTime(),
-    chain().getBalance({ address: keeper().address })
-  ]);
-  const report: Report = { result: "done", raffles: raffles.length, outcomes: [] };
+  const started = Date.now();
+  const [{ raffles, now, unread }, balance] = await Promise.all([unfinished(), chain().getBalance({ address: keeper().address })]);
+  const report: Report = { result: "done", raffles: raffles.length, unread, outcomes: [] };
   if (balance < LOW_FUNDS) {
     report.result = "low-funds";
     await warn("low-funds", "The draw runner is out of ETH", [
@@ -40,8 +62,12 @@ export async function runRaffles(): Promise<Report> {
       `Send ETH to ${keeper().address} on ${chain().chain?.name}. It then carries on by itself.`
     ]);
   } else {
-    // One at a time, because they all go out from one wallet. One raffle's trouble never holds up the others.
-    for (const raffle of raffles) {
+    // One at a time, because they all go out from one wallet, and whoever has waited longest first.
+    for (const raffle of [...raffles].sort((a, b) => dueSince(a) - dueSince(b) || Number(a.id - b.id))) {
+      if (Date.now() - started > BUDGET_MS) {
+        report.result = "out-of-time";
+        break;
+      }
       const step = nextStep(raffle, now);
       const id = raffle.id.toString();
       const outcome = await advance(raffle, now).catch(error => ({ result: "failed", reason: kindOf(error) }) as const);
@@ -124,7 +150,7 @@ async function refund(raffle: Raffle): Promise<Result> {
   const purchases = await readPurchases(chain(), deployment(), raffle);
   const buyers = [...new Set(purchases.map(({ buyer }) => buyer))];
   const positions = await Promise.all(buyers.map(buyer => readPosition(chain(), deployment(), raffle.id, buyer)));
-  const unpaid = buyers.filter((_, index) => positions[index].paid > 0n);
+  const unpaid = buyers.filter((_, index) => positions[index].paid > 0n).slice(0, REFUNDS_AT_ONCE * REFUND_BATCHES);
   for (let start = 0; start < unpaid.length; start += REFUNDS_AT_ONCE) {
     const batch: Address[] = unpaid.slice(start, start + REFUNDS_AT_ONCE);
     await send({ data: encodeFunctionData({ abi: raffleAbi, functionName: "refund", args: [raffle.id, batch] }) });

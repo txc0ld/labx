@@ -3,7 +3,7 @@ import { keccak256, toHex, type Hex, type PrivateKeyAccount } from "viem";
 import type { Answer, Api } from "@/lib/raffle/api";
 import { parse, stringify } from "@/lib/raffle/json";
 import { listingTransaction, type ListingTerms } from "@/lib/raffle/listing";
-import { paymentTypedData, type Order } from "@/lib/raffle/order";
+import { orderHash, paymentTypedData, type Order } from "@/lib/raffle/order";
 import { raffleChain, testKey, type RaffleChain } from "../raffle/chain";
 import { runChain, serveFrom } from "./setup";
 
@@ -260,6 +260,66 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       expect(await chain.read(id)).toMatchObject({ entrants: 3, totalEntries: 3n, purchaseCount: 3 });
     });
 
+    it("collects a purchase once when two servers send it at the same moment", async () => {
+      const { alice } = chain.people;
+      const id = await chain.list(75n, await terms());
+      await chain.mintUsdc(alice.address, 20n * USDC);
+      const before = await chain.balance(alice.address);
+      const request = await signed(alice, id);
+      vi.resetModules();
+      const other = (await import("@/app/api/raffles/purchase/route")).POST;
+      const body = () =>
+        new Request(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-real-ip": "10.1.1.1" },
+          body: stringify(request)
+        });
+      const answers = await Promise.all([
+        routes.purchase(...([body()] as never[])).then(read<"POST /api/raffles/purchase">),
+        other(body()).then(read<"POST /api/raffles/purchase">)
+      ]);
+      const hashes = answers.map(answer => {
+        if (!answer.ok) throw new Error(answer.error);
+        return answer.data.hash;
+      });
+      await Promise.all(hashes.map(hash => hash && chain.client.waitForTransactionReceipt({ hash })));
+      expect(await chain.read(id)).toMatchObject({ purchaseCount: 1, balance: 10n * USDC });
+      expect(await chain.balance(alice.address)).toBe(before - 10n * USDC);
+    });
+
+    it("never says that nothing was charged when it was, whatever has happened to the raffle since", async () => {
+      const { alice, bob, runner } = chain.people;
+      const packages = [{ price: 10n * USDC, entries: 1, supply: 2 }];
+      const id = await chain.list(73n, await terms({ endsAt: null, minEntrants: 1, packages }));
+      for (const buyer of [alice, bob]) await chain.mintUsdc(buyer.address, 10n * USDC);
+      const [first, last] = [await signed(alice, id), await signed(bob, id)];
+      const again = () => post<"POST /api/raffles/purchase">("purchase", last);
+      await settled(
+        (await post<"POST /api/raffles/purchase">("purchase", first).then(answer => (answer.ok ? answer.data.hash : null))) ?? null
+      );
+      // Bob's own wallet sends his order, and his browser never hears about it.
+      await chain.call(bob, "buyFor", [last.order, last.signature]);
+      expect((await chain.read(id)).packagesLeft).toBe(0);
+      expect(await again()).toMatchObject({ ok: true, data: { hash: null } });
+      await chain.call(runner, "draw", [id], await chain.drawFee(10n ** 11n));
+      expect(await again()).toMatchObject({ ok: true, data: { hash: null } });
+      await chain.answer(0n);
+      await chain.call(runner, "settle", [id]);
+      expect(await again()).toMatchObject({ ok: true, data: { hash: null } });
+    });
+
+    it("tells a cancelled payment from a collected one", async () => {
+      const { alice } = chain.people;
+      const id = await chain.list(74n, await terms());
+      await chain.mintUsdc(alice.address, 10n * USDC);
+      const request = await signed(alice, id);
+      await chain.cancelPayment(alice, orderHash(request.order));
+      expect(await post("purchase", request)).toMatchObject({
+        ok: false,
+        error: "This purchase was cancelled from your wallet. Nothing was charged."
+      });
+    });
+
     it("says in words why a purchase was refused, before anything is charged", async () => {
       const { seller, alice, bob } = chain.people;
       const id = await chain.list(72n, await terms({ minEntrants: 2, packages: [{ price: 10n * USDC, entries: 1, supply: 3 }] }));
@@ -315,6 +375,17 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
         `{"a":"${"x".repeat(20_001)}"}`
       ];
       for (const body of bodies) expect(await post("check", body)).toEqual(nonsense);
+      // A body that does not say how long it is, and never ends.
+      let sentBytes = 0;
+      const endless = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          sentBytes += 1000;
+          controller.enqueue(new Uint8Array(1000).fill(32));
+        }
+      });
+      const init = { method: "POST", headers: { "Content-Type": "application/json" }, body: endless, duplex: "half" } as RequestInit;
+      expect(await read(await routes.check(...([new Request(url, init)] as never[])))).toEqual(nonsense);
+      expect(sentBytes).toBeLessThan(30_000);
       expect(await post("check", nft, { "Content-Type": "text/plain" })).toEqual(nonsense);
       const good = await terms();
       const badTerms = [

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { keccak256, parseAbi, toHex, type PrivateKeyAccount } from "viem";
+import { encodeFunctionData, keccak256, parseAbi, toHex, type PrivateKeyAccount } from "viem";
+import { raffleAbi } from "@/lib/raffle/contract";
 import type { ListingTerms } from "@/lib/raffle/listing";
 import { RECOVERY_DELAY, sellerShare } from "@/lib/raffle/raffle";
 import { raffleChain, type RaffleChain } from "../raffle/chain";
@@ -11,10 +12,11 @@ const moody = parseAbi(["function mint(address to, uint256 tokenId)", "function 
 const NORMAL = 0;
 const REFUSE = 2;
 
-const wrongBooks = vi.hoisted(() => ({ id: 0n, crash: false }));
+const wrongBooks = vi.hoisted(() => ({ id: 0n, crash: false, slow: 0 }));
 vi.mock("@/lib/raffle/books", async original => {
   const real = await original<typeof import("@/lib/raffle/books")>();
   const bookProblems: typeof real.bookProblems = (raffle, purchases) => {
+    vi.setSystemTime(Date.now() + wrongBooks.slow);
     if (raffle.id !== wrongBooks.id) return real.bookProblems(raffle, purchases);
     if (wrongBooks.crash) throw new TypeError("something nobody thought of");
     return ["the money held"];
@@ -34,7 +36,6 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     serveFrom(chain);
     vi.spyOn(console, "log").mockImplementation(() => {});
     mails = catchMail();
-    run = (await import("@/lib/server/runner")).runRaffles;
   }, 60_000);
   afterAll(() => {
     vi.unstubAllGlobals();
@@ -44,9 +45,20 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
   beforeEach(async () => {
     snapshot = (await chain.rpc("evm_snapshot")) as string;
     mails.length = 0;
-    Object.assign(wrongBooks, { id: 0n, crash: false });
+    Object.assign(wrongBooks, { id: 0n, crash: false, slow: 0 });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    // The chain is wound back between tests, so what the last one remembered is wrong.
+    run = await anotherServer();
   });
-  afterEach(() => chain.rpc("evm_revert", [snapshot]));
+  afterEach(async () => {
+    vi.useRealTimers();
+    await chain.rpc("evm_revert", [snapshot]);
+  });
+
+  async function anotherServer() {
+    vi.resetModules();
+    return (await import("@/lib/server/runner")).runRaffles;
+  }
 
   const terms = async (changes: Partial<ListingTerms> = {}): Promise<ListingTerms> => ({
     endsAt: (await chain.now()) + 3600,
@@ -63,8 +75,9 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
       await chain.call(buyer, "buy", [id, 0n, 1, TERMS]);
     }
   }
-  /** One run of the runner, once everything it sent is in a block. */
+  /** The next minute's run, once everything it sent is in a block. */
   async function tick() {
+    vi.setSystemTime(Date.now() + 60_000);
     const report = await run();
     await chain.rpc("evm_mine");
     return Object.fromEntries(report.outcomes.map(({ id, step, result }) => [id, `${step} ${result}`]));
@@ -96,23 +109,69 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     expect(await chain.client.getBalance({ address: runner.address })).toBeGreaterThan(99n * 10n ** 18n);
   });
 
-  it("does no harm when two runs overlap", async () => {
-    const { alice, bob, carol } = chain.people;
+  it("does no harm when runs overlap, on one server or on several", async () => {
+    const { alice, bob, carol, runner } = chain.people;
     const ids = [await list({ minEntrants: 3 }), await list(), await list({ minEntrants: 3 })];
     for (const id of ids) await buy(id, alice, bob);
     await buy(ids[1], carol);
     await chain.warp(3600);
-    await Promise.all([run(), run()]);
+    const other = await anotherServer();
+    const together = async (...runs: (typeof run)[]) => {
+      vi.setSystemTime(Date.now() + 60_000);
+      await Promise.all(runs.map(one => one()));
+      await chain.rpc("evm_mine");
+    };
+    // One server sends each step once while the first is still on its way.
+    const sent = () => chain.client.getTransactionCount({ address: runner.address, blockTag: "pending" });
+    await chain.rpc("evm_setAutomine", [false]);
+    const before = await sent();
+    const first = await run();
+    expect(first.outcomes.map(({ result }) => result)).toEqual(["sent", "sent", "sent"]);
+    expect(await run()).toEqual(first);
+    expect((await sent()) - before).toBe(3);
     await chain.rpc("evm_mine");
-    await Promise.all([run(), run(), run()]);
-    await chain.rpc("evm_mine");
+    await chain.rpc("evm_setAutomine", [true]);
+    await together(run, other, other);
     await chain.answer(5n);
-    await Promise.all([run(), run()]);
-    await chain.rpc("evm_mine");
+    await together(run, other);
     expect(await tick()).toEqual({});
     for (const id of [ids[0], ids[2]]) expect(await chain.read(id)).toMatchObject({ phase: "cancelled", balance: 0n, nftHeld: false });
     expect(await chain.read(ids[1])).toMatchObject({ phase: "settled", balance: 0n });
     expect(await chain.balance(chain.deployment.raffle)).toBe(0n);
+  });
+
+  it("moves the others along when one raffle cannot be read, and leaves none behind when time runs out", async () => {
+    const { alice, bob } = chain.people;
+    const [first, second, third] = [await list(), await list(), await list()];
+    for (const id of [first, second, third]) await buy(id, alice, bob);
+    await chain.warp(3600);
+    const real = globalThis.fetch;
+    const getRaffle = encodeFunctionData({ abi: raffleAbi, functionName: "getRaffle", args: [second] });
+    vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const response = await real(input, init);
+      if (!String(init?.body).includes(getRaffle)) return response;
+      const asked = [JSON.parse(String(init?.body))].flat() as { id: number; params: [{ data: string }] }[];
+      const bad = asked.find(({ params }) => params[0]?.data === getRaffle)?.id;
+      const answers = [await response.json()].flat() as { id: number }[];
+      return Response.json(
+        answers.map(one => (one.id === bad ? { jsonrpc: "2.0", id: bad, error: { code: -32005, message: "busy" } } : one))
+      );
+    });
+    // Each draw also takes most of a run's time.
+    wrongBooks.slow = 30_000;
+    expect(await tick()).toEqual({ [first.toString()]: "draw sent", [third.toString()]: "draw sent" });
+    vi.stubGlobal("fetch", real);
+    await chain.rpc("evm_revert", [snapshot]);
+    snapshot = (await chain.rpc("evm_snapshot")) as string;
+    run = await anotherServer();
+
+    const waiting = [await list(), await list(), await list()];
+    for (const id of waiting) await buy(id, alice, bob);
+    await chain.warp(3600);
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(await run()).toMatchObject({ result: "out-of-time", outcomes: [{ id: waiting[0].toString() }, { id: waiting[1].toString() }] });
+    await chain.rpc("evm_mine");
+    expect(await tick()).toEqual({ [waiting[2].toString()]: "draw sent" });
   });
 
   it("refunds a raffle with more buyers than fit in one transaction", async () => {
@@ -137,12 +196,12 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     const mood = async (next: number) =>
       chain.mined(await wallet.writeContract({ address: nft, abi: moody, functionName: "set", args: [next] }));
     await chain.mined(await wallet.writeContract({ address: nft, abi: moody, functionName: "mint", args: [seller.address, 1n] }));
-    const stuck = await chain.listOwned(seller, nft, 1n, await terms());
     const fine = await list();
+    const stuck = await chain.listOwned(seller, nft, 1n, await terms());
     for (const id of [stuck, fine]) await buy(id, alice, bob);
     await chain.warp(3600);
     await tick();
-    // Chainlink answers both, in the order they were asked: the newest raffle comes first.
+    // Chainlink only answers the last request, which was for the newer raffle.
     await chain.answer(0n);
     expect((await chain.read(stuck)).phase).toBe("drawn");
     await mood(REFUSE);
@@ -158,7 +217,7 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     await mood(NORMAL);
     expect(await tick()).toMatchObject({ [stuck.toString()]: "return-nft sent" });
     expect(await chain.read(stuck)).toMatchObject({ balance: 0n, nftHeld: false });
-    // The other raffle's draw was requested first and never answered, so it ended in refunds too, on its own.
+    // The other raffle's draw was never answered, so it ended in refunds too, on its own.
     expect(await chain.read(fine)).toMatchObject({ phase: "cancelled", balance: 0n, nftHeld: false });
   });
 

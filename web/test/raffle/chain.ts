@@ -25,6 +25,7 @@ const mocks = parseAbi([
   "function mint(address to, uint256 amount)",
   "function setPaused(bool next)",
   "function setBlocked(address account, bool value)",
+  "function cancelAuthorization(bytes32 nonce)",
   "function calculateRequestPriceNative(uint32 callbackGas, uint32 words) view returns (uint256)",
   "function estimateRequestPriceNative(uint32 callbackGas, uint32 words, uint256 gasPrice) view returns (uint256)",
   "function lastId() view returns (uint256)",
@@ -150,6 +151,10 @@ export async function raffleChain() {
     },
     async block(account: Address, value: boolean) {
       await mined(await wallet(deployer).writeContract({ address: usdc, abi: mocks, functionName: "setBlocked", args: [account, value] }));
+    },
+    /** Takes back a payment that was signed but not collected yet. */
+    async cancelPayment(account: PrivateKeyAccount, nonce: Hex) {
+      await mined(await wallet(account).writeContract({ address: usdc, abi: mocks, functionName: "cancelAuthorization", args: [nonce] }));
     },
     async approve(account: PrivateKeyAccount, amount: bigint) {
       await mined(await wallet(account).writeContract({ address: usdc, abi: usdcAbi, functionName: "approve", args: [raffle, amount] }));

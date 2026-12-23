@@ -72,7 +72,8 @@ export const nftAbi = parseAbi([
 export const usdcAbi = parseAbi([
   "function balanceOf(address account) view returns (uint256)",
   "function allowance(address owner, address spender) view returns (uint256)",
-  "function approve(address spender, uint256 value) returns (bool)"
+  "function approve(address spender, uint256 value) returns (bool)",
+  "function authorizationState(address authorizer, bytes32 nonce) view returns (bool)"
 ]);
 
 export type Deployment = {

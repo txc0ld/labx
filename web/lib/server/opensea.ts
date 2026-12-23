@@ -1,5 +1,5 @@
 import { getAddress, isAddressEqual, type Address } from "viem";
-import { kindOf, log } from "./http";
+import { kindOf, log, readCapped } from "./http";
 import { remember } from "./remember";
 
 /** OpenSea, the trusted source for Ethereum's collections. It has no test networks. */
@@ -18,9 +18,9 @@ async function get(path: string): Promise<Record<string, unknown> | null> {
   });
   if (response.status === 404 || response.status === 400) return null;
   if (!response.ok) throw new Error(`OpenSea answered ${response.status}`);
-  const text = await response.text();
-  if (text.length > MAX_BYTES) throw new Error("OpenSea answered with too much");
-  const value: unknown = JSON.parse(text);
+  const body = await readCapped(response, MAX_BYTES);
+  if (body === null) throw new Error("OpenSea answered with too much");
+  const value: unknown = JSON.parse(body);
   if (!value || typeof value !== "object") throw new Error("OpenSea answered with something else");
   return value as Record<string, unknown>;
 }
@@ -35,12 +35,12 @@ export type OpenSeaNft = {
   name: string | null;
   image: string | null;
   standard: string | null;
-  /** OpenSea took it down, or its last transfer looked like a theft. */
+  /** OpenSea took it down, or suspects it was stolen. */
   flagged: boolean;
   expires: boolean;
 };
 
-function readNft(value: unknown): OpenSeaNft | null {
+function readNft(value: unknown, suspicious: (flag: unknown) => boolean): OpenSeaNft | null {
   if (!value || typeof value !== "object") return null;
   const nft = value as Record<string, unknown>;
   const [collection, contract, identifier] = [text(nft.collection), text(nft.contract), text(nft.identifier)];
@@ -52,14 +52,14 @@ function readNft(value: unknown): OpenSeaNft | null {
     name: text(nft.name),
     image: link(nft.display_image_url) ?? link(nft.image_url),
     standard: text(nft.token_standard)?.toLowerCase() ?? null,
-    // Anything but a clear "no" counts as flagged.
-    flagged: nft.is_disabled !== false || (nft.is_suspicious !== undefined && nft.is_suspicious !== false),
+    flagged: nft.is_disabled !== false || suspicious(nft.is_suspicious),
     expires: Boolean(nft.subscription)
   };
 }
 
 export async function openSeaNft(contract: Address, tokenId: bigint): Promise<OpenSeaNft | null> {
-  const nft = readNft((await get(`/chain/ethereum/contract/${contract}/nfts/${tokenId}`))?.nft);
+  // Anything but a clear "no" counts as suspicious.
+  const nft = readNft((await get(`/chain/ethereum/contract/${contract}/nfts/${tokenId}`))?.nft, flag => flag !== false);
   return nft && nft.tokenId === tokenId && isAddressEqual(nft.contract, contract) ? nft : null;
 }
 
@@ -80,11 +80,11 @@ export const openSeaCollection = remember<OpenSeaCollection | null>(600, async s
   };
 });
 
-/** The first page of what a wallet holds. */
+/** The first page of what a wallet holds, to choose from. OpenSea does not say here which are suspicious. */
 export async function openSeaWallet(account: Address): Promise<OpenSeaNft[]> {
   try {
     const found = await get(`/chain/ethereum/account/${account}/nfts?limit=100`);
-    return Array.isArray(found?.nfts) ? found.nfts.map(readNft).filter(nft => nft !== null) : [];
+    return Array.isArray(found?.nfts) ? found.nfts.map(nft => readNft(nft, flag => flag === true)).filter(nft => nft !== null) : [];
   } catch (error) {
     log("opensea-failed", { what: "wallet", reason: kindOf(error) });
     throw error;

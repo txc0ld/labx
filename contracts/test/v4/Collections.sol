@@ -22,3 +22,15 @@ contract ExpiringNft is ERC721("Expiring", "EXP") {
         return id == 0x8c65f84d || super.supportsInterface(id);
     }
 }
+
+/// @dev Fails instead of answering a question it does not know.
+contract ShyNft is ERC721("Shy", "SHY") {
+    function mint(address to, uint256 tokenId) external {
+        _mint(to, tokenId);
+    }
+
+    function supportsInterface(bytes4 id) public view override returns (bool) {
+        require(super.supportsInterface(id), "what?");
+        return true;
+    }
+}

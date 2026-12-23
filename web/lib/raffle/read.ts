@@ -10,12 +10,10 @@ export async function readRaffle(client: Client, deployment: Deployment, id: big
   return parseRaffle(id, await client.readContract({ address: deployment.raffle, abi: raffleAbi, functionName: "getRaffle", args: [id] }));
 }
 
-/** Every raffle, newest first. */
-export async function readRaffles(client: Client, deployment: Deployment): Promise<Raffle[]> {
+/** Every raffle's id, newest first. */
+export async function readIds(client: Client, deployment: Deployment): Promise<bigint[]> {
   const count = await client.readContract({ address: deployment.raffle, abi: raffleAbi, functionName: "raffleCount" });
-  const ids = Array.from({ length: Number(count) }, (_, index) => count - BigInt(index));
-  const raffles = await Promise.all(ids.map(id => readRaffle(client, deployment, id)));
-  return raffles.filter(raffle => raffle !== null);
+  return Array.from({ length: Number(count) }, (_, index) => count - BigInt(index));
 }
 
 export type Position = {

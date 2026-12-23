@@ -9,6 +9,7 @@ import {
   http,
   isHex,
   keccak256,
+  parseAbi,
   size,
   type Hex,
   type PrivateKeyAccount,
@@ -38,14 +39,18 @@ function transport() {
 
 let reader: PublicClient | undefined;
 
-/** Reads made at the same moment go out as one request. */
+/** Reads made together go out as one call, up to a few hundred, so that they all describe the same block. */
 export function chain(): PublicClient {
-  return (reader ??= createPublicClient({ chain: network.chain, transport: transport(), batch: { multicall: true } }));
+  const batch = { multicall: { batchSize: 16_384 } };
+  return (reader ??= createPublicClient({ chain: network.chain, transport: transport(), batch }));
 }
 
-/** The chain's own time in Unix seconds. Every "ended" and "expired" follows it. */
+/** The chain's own time in Unix seconds, of the same block as the reads made with it. */
 export async function chainTime(): Promise<number> {
-  return Number((await chain().getBlock()).timestamp);
+  const address = network.chain.contracts?.multicall3?.address;
+  if (!address) return Number((await chain().getBlock()).timestamp);
+  const abi = parseAbi(["function getCurrentBlockTimestamp() view returns (uint256)"]);
+  return Number(await chain().readContract({ address, abi, functionName: "getCurrentBlockTimestamp" }));
 }
 
 function key(name: "LABX_KEEPER_PRIVATE_KEY" | "LABX_VERIFIER_PRIVATE_KEY"): PrivateKeyAccount {
@@ -85,11 +90,29 @@ const NONCE_TAKEN = /nonce too low|replacement transaction underpriced/i;
 /** Every kind of node has its own words for this. */
 const ALREADY_SENT = /already ?(known|imported|exists)|known transaction/i;
 
+/** What this server sent lately. A block takes 12 seconds, so asking again within this time means the first is on its way. */
+const sent = new Map<Hex, { at: number; hash: Promise<Hex> }>();
+const ON_ITS_WAY_MS = 40_000;
+
+type Price = Awaited<ReturnType<typeof gasPrice>>;
+
+/** Sends a call to the raffle contract from LABx's wallet, or returns the transaction that is already doing the same. */
+export function send(call: { data: Hex; value?: bigint }, price?: Price): Promise<Hex> {
+  const now = Date.now();
+  for (const [data, { at }] of sent) if (now - at > ON_ITS_WAY_MS) sent.delete(data);
+  const earlier = sent.get(call.data);
+  if (earlier) return earlier.hash;
+  const hash = submit(call, price);
+  sent.set(call.data, { at: now, hash });
+  hash.catch(() => sent.delete(call.data));
+  return hash;
+}
+
 /**
- * Sends a call to the raffle contract from LABx's wallet. Two servers can pick the same nonce at the same moment. The one
- * that comes second reads it again and retries. The node estimates the gas, which fails if the call would.
+ * Two servers can pick the same nonce at the same moment. The one that comes second reads it again and retries. The node
+ * estimates the gas, which fails if the call would.
  */
-export async function send(call: { data: Hex; value?: bigint }, price?: Awaited<ReturnType<typeof gasPrice>>): Promise<Hex> {
+async function submit(call: { data: Hex; value?: bigint }, price?: Price): Promise<Hex> {
   const account = keeper();
   const wallet = createWalletClient({ account, chain: network.chain, transport: transport() });
   const fees = price ?? (await gasPrice());

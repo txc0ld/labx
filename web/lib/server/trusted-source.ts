@@ -4,7 +4,7 @@ import { nftAbi } from "@/lib/raffle/contract";
 import { network } from "@/lib/raffle/deployments";
 import { chain, deployment, refusal } from "./chain";
 import { kindOf, log, Refusal } from "./http";
-import { describeNft, isLabxCollection } from "./nft";
+import { describeNft, fromOpenSea, isLabxCollection } from "./nft";
 import { openSeaCollection, openSeaEnabled, openSeaNft, openSeaWallet, type OpenSeaNft } from "./opensea";
 
 const ERC721 = "0x80ac58cd";
@@ -28,7 +28,7 @@ export async function checkNft(input: { seller: Address; nft: Address; tokenId: 
   const supports = (id: typeof ERC721 | typeof EXPIRING) =>
     chain()
       .readContract({ ...read, functionName: "supportsInterface", args: [id] })
-      .catch(refusedAs(false));
+      .catch(refusedAs(null));
 
   if (!(await chain().getCode({ address: nft }))) throw new Refusal(`There's no NFT collection at that address on ${network.name}.`);
   const [isErc721, expires, owner, admin] = await Promise.all([
@@ -51,14 +51,15 @@ export async function checkNft(input: { seller: Address; nft: Address; tokenId: 
   const unsuitable = UNSUITABLE.get(nft.toLowerCase());
   if (unsuitable) throw new Refusal(unsuitable);
   if (expires) throw new Refusal("This NFT expires, so it can't be raffled.");
+  if (expires === null) throw new Refusal("This collection doesn't say whether its NFTs expire, so LABx can't verify it.");
   // Whoever runs a collection could stop the winner from receiving the NFT.
   if (admin && isAddressEqual(admin, seller)) throw new Refusal("You run this collection, so someone else has to vouch for it. Ask LABx.");
   if (!openSeaEnabled()) throw new Error("There is no trusted source to ask.");
   const found = await openSeaNft(nft, tokenId);
   if (!found) throw new Refusal("OpenSea doesn't know this NFT, so LABx can't verify it.");
-  const problem = await openSeaProblem(found);
-  if (problem) throw new Refusal(problem);
-  return describeNft(nft, tokenId);
+  const vouched = await openSeaVouches(found);
+  if (typeof vouched === "string") throw new Refusal(vouched);
+  return vouched;
 }
 
 /** A question the contract refuses or does not understand gives `value`. Any other failure stays a failure. */
@@ -69,7 +70,8 @@ function refusedAs<T>(value: T) {
   };
 }
 
-async function openSeaProblem(nft: OpenSeaNft): Promise<string | null> {
+/** Describes an NFT OpenSea vouches for, or says why it does not. Both come from the same answers. */
+async function openSeaVouches(nft: OpenSeaNft): Promise<NftView | string> {
   if (nft.standard !== "erc721") return "LABx raffles one-of-one NFTs (ERC-721). This isn't one.";
   if (nft.flagged) return "OpenSea has flagged this NFT, so it can't be raffled.";
   if (nft.expires) return "This NFT expires, so it can't be raffled.";
@@ -77,18 +79,18 @@ async function openSeaProblem(nft: OpenSeaNft): Promise<string | null> {
   if (!collection?.verified) return "OpenSea hasn't verified this collection, so it can't be raffled.";
   if (!collection.contracts.some(contract => isAddressEqual(contract, nft.contract)))
     return "This NFT isn't from the contract OpenSea has verified, so it can't be raffled.";
-  return null;
+  return fromOpenSea(nft, collection);
 }
 
 const MOST_SHOWN = 60;
 
-/** The NFTs in a wallet that LABx vouches for. */
+/** The NFTs in a wallet that can probably be raffled, to choose from. The check above decides. */
 export async function walletNfts(account: Address): Promise<NftView[]> {
   const [own, verified] = await Promise.all([labxNfts(account), !network.test && openSeaEnabled() ? openSeaNfts(account) : []]);
-  return Promise.all([...own, ...verified].slice(0, MOST_SHOWN).map(({ contract, tokenId }) => describeNft(contract, tokenId)));
+  return [...own, ...verified].slice(0, MOST_SHOWN);
 }
 
-async function labxNfts(account: Address): Promise<{ contract: Address; tokenId: bigint }[]> {
+async function labxNfts(account: Address): Promise<NftView[]> {
   const held = await Promise.all(
     network.collections.map(async contract => {
       const read = { address: contract, abi: nftAbi } as const;
@@ -102,21 +104,21 @@ async function labxNfts(account: Address): Promise<{ contract: Address; tokenId:
       const ids = await Promise.all(
         places.map(i => chain().readContract({ ...read, functionName: "tokenOfOwnerByIndex", args: [account, i] }))
       );
-      return ids.map(tokenId => ({ contract, tokenId }));
+      return Promise.all(ids.map(tokenId => describeNft(contract, tokenId)));
     })
   );
   return held.flat();
 }
 
-async function openSeaNfts(account: Address): Promise<OpenSeaNft[]> {
+async function openSeaNfts(account: Address): Promise<NftView[]> {
   const found = (await openSeaWallet(account)).filter(({ contract }) => !UNSUITABLE.has(contract.toLowerCase()));
-  const problems = await Promise.all(
+  const answers = await Promise.all(
     found.map(nft =>
-      openSeaProblem(nft).catch(error => {
+      openSeaVouches(nft).catch(error => {
         log("opensea-failed", { what: "collection", reason: kindOf(error) });
-        return "unknown";
+        return null;
       })
     )
   );
-  return found.filter((_, index) => problems[index] === null);
+  return answers.filter(answer => answer !== null && typeof answer !== "string");
 }

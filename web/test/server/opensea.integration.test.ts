@@ -17,6 +17,7 @@ describe.runIf(runChain)("the trusted-source check, where OpenSea decides", () =
   let plain: Address;
   let runBySeller: Address;
   let expiring: Address;
+  let shy: Address;
   let openSea: (path: string) => Response | Promise<Response>;
   const asked: { path: string; key: string | null }[] = [];
 
@@ -68,12 +69,13 @@ describe.runIf(runChain)("the trusted-source check, where OpenSea decides", () =
       return openSea(path);
     });
     const { seller, alice } = chain.people;
-    [plain, runBySeller, expiring] = [
+    [plain, runBySeller, expiring, shy] = [
       await chain.deploy("Fixture.sol", "TestNft"),
       await chain.deploy("Collections.sol", "RunBySomeoneNft"),
-      await chain.deploy("Collections.sol", "ExpiringNft")
+      await chain.deploy("Collections.sol", "ExpiringNft"),
+      await chain.deploy("Collections.sol", "ShyNft")
     ];
-    for (const address of [plain, runBySeller, expiring])
+    for (const address of [plain, runBySeller, expiring, shy])
       await chain.mined(await chain.wallet(alice).writeContract({ address, abi: mint, functionName: "mint", args: [seller.address, 1n] }));
   }, 60_000);
   afterAll(() => {
@@ -122,6 +124,7 @@ describe.runIf(runChain)("the trusted-source check, where OpenSea decides", () =
       [flagged, { is_disabled: true }, {}],
       [flagged, { is_disabled: undefined }, {}],
       [flagged, { is_suspicious: true }, {}],
+      [flagged, { is_suspicious: undefined }, {}],
       ["This NFT expires, so it can't be raffled.", { subscription: { is_expired: false, is_renewable: true } }, {}],
       ["LABx raffles one-of-one NFTs (ERC-721). This isn't one.", { token_standard: "erc1155" }, {}],
       ["This NFT isn't from the contract OpenSea has verified, so it can't be raffled.", {}, { contracts: [] }],
@@ -176,6 +179,7 @@ describe.runIf(runChain)("the trusted-source check, where OpenSea decides", () =
     asked.length = 0;
     expect(await check(runBySeller)).toBe("You run this collection, so someone else has to vouch for it. Ask LABx.");
     expect(await check(expiring)).toBe("This NFT expires, so it can't be raffled.");
+    expect(await check(shy)).toBe("This collection doesn't say whether its NFTs expire, so LABx can't verify it.");
     expect(asked).toEqual([]);
     expect(alice.address).not.toBe(seller.address);
   });
@@ -199,5 +203,11 @@ describe.runIf(runChain)("the trusted-source check, where OpenSea decides", () =
     };
     const found = await source.walletNfts(chain.people.seller.address);
     expect(found.map(({ contract, name }) => [contract, name])).toEqual([[plain, "Plain #1"]]);
+  });
+
+  it("never puts LABx's name to a collection that OpenSea vouched for", async () => {
+    openSea = () => new Response("down", { status: 500 });
+    const { describeNft } = await import("@/lib/server/nft");
+    expect(await describeNft(plain, 1n)).toMatchObject({ name: "Test NFT #1", verifiedBy: { source: "OpenSea", url: null } });
   });
 });

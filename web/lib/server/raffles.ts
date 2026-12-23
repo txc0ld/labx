@@ -2,7 +2,7 @@ import type { Address, Hex } from "viem";
 import type { Api, RaffleItem } from "@/lib/raffle/api";
 import { raffleAbi } from "@/lib/raffle/contract";
 import type { Raffle } from "@/lib/raffle/raffle";
-import { readFunds, readPosition, readPurchases, readRaffle, readRaffles } from "@/lib/raffle/read";
+import { readFunds, readIds, readPosition, readPurchases, readRaffle } from "@/lib/raffle/read";
 import { chain, chainTime, deployment } from "./chain";
 import { Refusal } from "./http";
 import { describeNft } from "./nft";
@@ -27,8 +27,14 @@ export async function settings() {
 const withNft = async (raffle: Raffle): Promise<RaffleItem> => ({ raffle, nft: await describeNft(raffle.nft, raffle.tokenId) });
 
 export const listRaffles = remember(SECONDS, async (): Reply<"GET /api/raffles"> => {
-  const [raffles, now, { feeBps, paused }] = await Promise.all([readRaffles(chain(), deployment()), chainTime(), settings()]);
-  return { data: { raffles: await Promise.all(raffles.map(withNft)), feeBps, paused }, now };
+  const ids = await readIds(chain(), deployment());
+  const [raffles, now, { feeBps, paused }] = await Promise.all([
+    Promise.all(ids.map(id => readRaffle(chain(), deployment(), id))),
+    chainTime(),
+    settings()
+  ]);
+  const found = raffles.filter(raffle => raffle !== null);
+  return { data: { raffles: await Promise.all(found.map(withNft)), feeBps, paused }, now };
 });
 
 async function raffleOr404(id: string): Promise<Raffle> {
@@ -49,13 +55,13 @@ export const getPurchases = remember(SECONDS, async (id): Reply<"GET /api/raffle
 
 export const getAccount = remember(SECONDS, async (account): Reply<"GET /api/accounts/[address]"> => {
   const who: Address = address(account);
-  const [count, funds, now] = await Promise.all([
-    chain().readContract({ address: deployment().raffle, abi: raffleAbi, functionName: "raffleCount" }),
+  const ids = await readIds(chain(), deployment());
+  // Together, so that money just spent never shows up both in the wallet and in a raffle.
+  const [funds, now, ...positions] = await Promise.all([
     readFunds(chain(), deployment(), who),
-    chainTime()
+    chainTime(),
+    ...ids.map(async id => ({ id, position: await readPosition(chain(), deployment(), id, who) }))
   ]);
-  const ids = Array.from({ length: Number(count) }, (_, index) => count - BigInt(index));
-  const positions = await Promise.all(ids.map(async id => ({ id, position: await readPosition(chain(), deployment(), id, who) })));
   return { data: { funds, positions: positions.filter(({ position }) => position.entries > 0n) }, now };
 });
 
