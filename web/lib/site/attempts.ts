@@ -12,11 +12,12 @@ export type Attempt = {
   before: bigint;
   /** The entries it adds. */
   adds: bigint;
-} & (
-  | { kind: "signed"; order: Order; signature: Hex }
-  /** Sent from the buyer's own wallet. No hash yet means the wallet had been asked and had not answered. */
-  | { kind: "own"; hash: Hex | null }
-);
+} & (SignedAttempt | OwnAttempt);
+
+/** Sent by LABx. `asked` from the moment LABx may have it, even if its answer never came. */
+type SignedAttempt = { kind: "signed"; order: Order; signature: Hex; asked?: true };
+/** Sent from the buyer's own wallet. No hash yet means the wallet had been asked and had not answered. */
+type OwnAttempt = { kind: "own"; hash: Hex | null };
 
 const keyOf = (id: bigint, buyer: Address) => `labx.purchase.${network.deployment?.raffle}.${id}.${buyer}`;
 
@@ -43,6 +44,22 @@ export function dropAttempt(id: bigint, buyer: Address): void {
   } catch {
     // Then there was nothing to remove.
   }
+}
+
+/**
+ * The most entries this browser has seen a buyer hold in a raffle. Nobody ever has fewer, so an answer that shows fewer comes
+ * from a node that is behind.
+ */
+export function mostEntries(id: bigint, buyer: Address, seen: bigint): bigint {
+  const key = `labx.entries.${network.deployment?.raffle}.${id}.${buyer}`;
+  try {
+    const most = BigInt(localStorage.getItem(key) ?? 0);
+    if (seen <= most) return most;
+    localStorage.setItem(key, seen.toString());
+  } catch {
+    // A browser that stores nothing has to take the answer as it is.
+  }
+  return seen;
 }
 
 /**

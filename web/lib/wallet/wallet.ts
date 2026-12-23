@@ -254,7 +254,7 @@ export const closedWindow = (error: unknown) => saidNo(error) || says(error, /co
 /** A request that did not end with a yes, in words for the person. Only "unclear" leaves open whether something was sent. */
 export class WalletProblem extends Error {
   constructor(
-    readonly kind: "no" | "not-ready" | "not-sent" | "unclear",
+    readonly kind: "no" | "not-ready" | "not-sent" | "refused" | "unclear",
     message: string,
     cause?: unknown
   ) {
@@ -271,6 +271,9 @@ export function problemOf(error: unknown): WalletProblem {
   if (saidNo(error)) return new WalletProblem("no", "Cancelled in your wallet.", error);
   if (says(error, /insufficient funds/i))
     return new WalletProblem("not-sent", "Your wallet needs a little ETH for the network's fee.", error);
+  // Wallets try a transaction before they send it. One that has no effect costs nothing but the fee, whenever they notice.
+  if (says(error, /execution reverted|transaction (will|may) fail|cannot estimate gas/i))
+    return new WalletProblem("refused", "The network would refuse that right now.", error);
   const code = codeOf(error);
   if (code !== undefined && REFUSED.includes(code)) return new WalletProblem("not-sent", "Your wallet couldn't send that.", error);
   // It may have gone out all the same: a wallet can lose its connection after it has passed a transaction on.

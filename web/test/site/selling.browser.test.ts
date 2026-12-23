@@ -71,7 +71,7 @@ describe.runIf(runBrowser)("the seller's page", () => {
     await page.getByLabel("What's the least you'd accept?").fill("100");
     wallet.loseNextAnswer({ code: -32000, message: "Request reset" });
     await page.getByRole("button", { name: "List raffle" }).click();
-    await sees(page, "Your wallet's answer didn't arrive. If you confirmed it there, your raffle shows up under My raffles.");
+    await sees(page, "Your wallet's answer didn't arrive. Look under My raffles in a minute to see whether it was listed.");
     expect(wallet.asks()).toEqual(["eth_sendTransaction"]);
     expect(await at.chain.ownerOf(mine, at.chain.art)).toBe(at.chain.deployment.raffle);
     await context.close();

@@ -30,10 +30,11 @@ export type Api = {
   /** Every purchase, oldest first, so that anyone can check who holds which entries. */
   "GET /api/raffles/[id]/purchases": { data: { purchases: Purchase[] } };
   /**
-   * What one buyer holds in one raffle, and whether the payment with the nonce `?payment=` has been used. It is used when it is
-   * collected, and the entries come in that same moment, or when its buyer cancels it with USDC. All of it is from one block.
+   * What one buyer holds in one raffle, how much USDC they let the contract take, and whether the payment with the nonce
+   * `?payment=` has been used. It is used when it is collected, and the entries come in that same moment, or when its buyer
+   * cancels it with USDC. All of it is from one block.
    */
-  "GET /api/raffles/[id]/entrants/[address]": { data: { entries: bigint; used: boolean } };
+  "GET /api/raffles/[id]/entrants/[address]": { data: { entries: bigint; allowance: bigint; used: boolean } };
   /** What an account holds, sells and has entered. */
   "GET /api/accounts/[address]": { data: { funds: Funds; positions: { id: bigint; position: Position }[] } };
   /** The NFTs in a wallet that can be raffled here. Pasting a link works even when this finds nothing. */

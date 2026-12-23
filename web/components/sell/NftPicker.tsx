@@ -62,7 +62,7 @@ export function NftPicker({
       }, 120);
       if (nft) onChoose(nft);
     } catch (error) {
-      setProblem(whatHappened(error, "", "If you confirmed it there, the NFT shows up here in a minute."));
+      setProblem(whatHappened(error, "", "Look here again in a minute."));
     } finally {
       setBusy(null);
     }

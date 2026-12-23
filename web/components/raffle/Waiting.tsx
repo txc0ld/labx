@@ -4,7 +4,7 @@ import { useState } from "react";
 import { encodeFunctionData, type Address } from "viem";
 import { raffleAbi, type Deployment } from "@/lib/raffle/contract";
 import { usdc } from "@/lib/site/format";
-import { until, wentThrough } from "@/lib/site/live";
+import { until, wentThrough, whatHappened } from "@/lib/site/live";
 import { sendTransaction, WalletProblem } from "@/lib/wallet/wallet";
 
 /** Money that USDC refused to deliver, which the contract keeps for its owner. Rare, and only its owner sees this. */
@@ -32,10 +32,9 @@ export function WaitingMoney({
       await until(() => wentThrough(hash), 180);
       onDone();
     } catch (error) {
-      const certain = error instanceof WalletProblem && error.kind !== "unclear";
-      setProblem(
-        certain ? error.message : "That didn't go through yet. USDC may still be refusing this wallet. Your money stays safe here."
-      );
+      const wallet = error instanceof WalletProblem && error.kind !== "refused";
+      const refused = "USDC still refuses to send it to this wallet. It stays safe here.";
+      setProblem(wallet ? whatHappened(error, "", "Look at this page again in a minute.") : refused);
     } finally {
       setSays(null);
     }

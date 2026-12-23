@@ -73,7 +73,7 @@ export function BuyPanel({
   function pay(way: "signature" | "two-steps") {
     if (busy || !offer || !form.current?.reportValidity()) return;
     if (status !== "connected") return chooseWallet();
-    const done = way === "signature" ? purchase.buy(offer, quantity) : purchase.buyInTwoSteps(offer, quantity, funds?.allowance ?? 0n);
+    const done = way === "signature" ? purchase.buy(offer, quantity) : purchase.buyInTwoSteps(offer, quantity);
     void done.then(onDone);
   }
   const ways: Record<Offer, { label: string; act: () => void }> = {

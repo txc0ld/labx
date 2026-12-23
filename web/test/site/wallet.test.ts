@@ -24,6 +24,11 @@ describe("what a wallet's error means", () => {
     [-32000, "insufficient funds for gas * price + value"]
   ])("nothing was sent: %s %s", (code, message) => expect(problemOf(said(code, message)).kind).toBe("not-sent"));
 
+  it.each([
+    [-32603, "Internal JSON-RPC error: execution reverted"],
+    [undefined, "cannot estimate gas; transaction may fail or may require manual gas limit"]
+  ])("the network would refuse it: %s %s", (code, message) => expect(problemOf(said(code, message)).kind).toBe("refused"));
+
   // The payment may be on its way in all of these. Taking one for a no would let the buyer pay twice.
   it.each([
     [-32603, "The connection was lost."],
@@ -36,7 +41,7 @@ describe("what a wallet's error means", () => {
   ])("nobody knows: %s %s", (code, message) => expect(problemOf(said(code, message)).kind).toBe("unclear"));
 
   it("shows the person words of LABx's own, never the wallet's", () => {
-    const technical = said(-32603, "Internal JSON-RPC error: 0x08c379a0");
+    const technical = said(-32603, "Internal JSON-RPC error: header not found");
     expect(problemOf(technical).message).toBe("Your wallet's answer didn't arrive.");
     expect(problemOf(technical).cause).toBe(technical);
   });

@@ -36,8 +36,8 @@ export default function PrivacyPage() {
         <section>
           <h2>What stays in your browser</h2>
           <p>
-            Which wallet you used last, and a purchase you signed until it has gone through. The least you&apos;d accept for an NFT never
-            leaves the page. There are no advertising or tracking cookies.
+            Which wallet you used last, how many entries you had in a raffle, and a purchase you started until it is over. The least
+            you&apos;d accept for an NFT never leaves the page. There are no advertising or tracking cookies.
           </p>
         </section>
         <section>

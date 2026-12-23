@@ -1,7 +1,9 @@
 import type { Page } from "playwright";
+import type { Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import { parse } from "@/lib/raffle/json";
 import { orderHash, type Order } from "@/lib/raffle/order";
+import { TERMS } from "./harness";
 import { agree, isIn, runBrowser, sees, USDC, world } from "./people";
 
 describe.runIf(runBrowser)("a purchase whose fate is unclear", () => {
@@ -61,6 +63,57 @@ describe.runIf(runBrowser)("a purchase whose fate is unclear", () => {
     await visit.context.close();
   }, 60_000);
 
+  it("waits for a purchase that LABx sent before, even when it is told no the second time", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    let asked = 0;
+    let order: Order | undefined;
+    let signature: Hex | undefined;
+    const no = JSON.stringify({ ok: false, error: "Purchases are paused right now. Nothing was charged." });
+    await visit.page.route("**/api/raffles/purchase", route => {
+      ({ order, signature } = parse<{ order: Order; signature: Hex }>(route.request().postData()!));
+      // LABx takes the first one and sends it, and its answer never arrives. The second one is refused.
+      return ++asked === 1 ? route.abort() : route.fulfill({ status: 409, contentType: "application/json", body: no });
+    });
+    await agree(visit.page);
+    await press(visit.page);
+    await sees(visit.page, "LABx can't be reached right now.");
+    await press(visit.page, "Try again");
+    await sees(visit.page, "Checking what became of it");
+    expect(asked).toBe(2);
+    // Only now does the network take in what LABx sent the first time.
+    await at.chain.call(other, "buyFor", [order!, signature!]);
+    await isIn(visit.page);
+    expect(await visit.page.getByText("Nothing was charged").count()).toBe(0);
+    expect(await underWay(visit.page)).toBe(0);
+    await visit.context.close();
+  }, 60_000);
+
+  it("does not take what the buyer buys on another device for this purchase", async () => {
+    const [who, other] = [await seller(), await seller()];
+    await at.chain.mintUsdc(who.address, 100n * USDC);
+    await at.chain.approve(who, 5n * USDC);
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    await visit.page.route("**/api/raffles/purchase", route => route.abort());
+    await agree(visit.page);
+    await press(visit.page);
+    await sees(visit.page, "LABx can't be reached right now.");
+    // The same buyer, somewhere else.
+    await at.chain.call(who, "buy", [id, 0n, 1, TERMS]);
+    await press(visit.page, "Try again");
+    await sees(visit.page, "Checking what became of it");
+    await sees(visit.page, "LABx can't be reached right now.");
+    expect(await visit.page.getByRole("heading", { name: "You're in." }).count()).toBe(0);
+    expect(await underWay(visit.page)).toBe(1);
+    await visit.page.unroute("**/api/raffles/purchase");
+    await press(visit.page, "Try again");
+    await isIn(visit.page);
+    expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 2 });
+    await visit.context.close();
+  }, 60_000);
+
   it("does not take the entries of one purchase for those of the next", async () => {
     const [who, other] = [await buyer(), await seller()];
     const id = await listed(other);
@@ -99,8 +152,8 @@ describe.runIf(runBrowser)("a purchase whose fate is unclear", () => {
     await press(visit.page);
     await press(visit.page, "Pay in two steps instead");
     await isIn(visit.page);
-    await press(visit.page, "Buy more");
-    // The next one starts from a node that is a block behind, and its wallet never sends it.
+    // A new visit starts from a node that has not seen that yet, and the wallet never sends the next one.
+    await visit.page.reload();
     let late = true;
     await visit.page.route(FATE, route => (late ? route.fulfill({ contentType: "application/json", body: old }) : route.continue()));
     visit.wallet.failAlways("eth_sendTransaction", { code: -32603, message: "The connection was lost." });

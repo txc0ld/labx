@@ -54,14 +54,15 @@ export function oneBlock(): PublicClient {
   return createPublicClient({ chain: network.chain, transport: transport(), batch: { multicall: { batchSize: 1_000_000 } } });
 }
 
-let asker: PublicClient | undefined;
+let single: PublicClient | undefined;
 
 /**
- * For contracts that somebody else wrote. Each question goes out on its own: within one call, a contract that uses up all the
- * gas would spoil the answers of the others, and a call that fails as a whole would look like a refusal of each question.
+ * Whatever is asked with this goes out as a call of its own. For contracts that somebody else wrote: within one call, a
+ * contract that uses up all the gas would spoil the answers of the others, and a call that fails as a whole would look like a
+ * refusal of each question. And for trying a purchase, which must not see the ones that others are trying.
  */
-export function strangers(): PublicClient {
-  return (asker ??= createPublicClient({ chain: network.chain, transport: transport() }));
+export function alone(): PublicClient {
+  return (single ??= createPublicClient({ chain: network.chain, transport: transport() }));
 }
 
 /** The chain's own time in Unix seconds, of the same block as the reads made with it. */

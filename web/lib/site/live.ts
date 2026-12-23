@@ -100,5 +100,5 @@ export const words = (error: unknown) =>
 /** What became of a step that a wallet was asked for: `nothing` when it is certain that nothing was sent, `maybe` when it is not. */
 export function whatHappened(error: unknown, nothing: string, maybe: string): string {
   if (!(error instanceof WalletProblem)) return words(error);
-  return `${error.message} ${error.kind === "unclear" ? maybe : nothing}`;
+  return `${error.message} ${error.kind === "unclear" ? maybe : nothing}`.trimEnd();
 }

@@ -3,7 +3,7 @@ import type { Api } from "@/lib/raffle/api";
 import { RULES_HASH } from "@/lib/raffle/agreement";
 import { raffleAbi, usdcAbi } from "@/lib/raffle/contract";
 import { orderHash, type Order } from "@/lib/raffle/order";
-import { chain, chainTime, deployment, refusal, send } from "./chain";
+import { alone, chainTime, deployment, refusal, send } from "./chain";
 import { Refusal } from "./http";
 
 /** The contract's reasons for refusing a purchase, in words for the buyer. Nothing is charged in any of these cases. */
@@ -35,7 +35,7 @@ export async function sendPurchase({ order, signature }: { order: Order; signatu
   const purchase = { address: raffle, abi: raffleAbi, functionName: "buyFor", args: [order, signature] } as const;
   // Both in one call, so that both are about one block. A purchase that went through is refused the second time for many
   // reasons, and nodes can be a block apart. "Nothing was charged" has to be certain.
-  const [now, [used, tried]] = await Promise.all([chainTime(), chain().multicall({ contracts: [payment, purchase], batchSize: 0 })]);
+  const [now, [used, tried]] = await Promise.all([chainTime(), alone().multicall({ contracts: [payment, purchase], batchSize: 0 })]);
   if (used.error) throw used.error;
   if (used.result) return { data: { hash: null }, now };
   if (tried.error) {

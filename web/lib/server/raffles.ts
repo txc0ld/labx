@@ -55,28 +55,34 @@ export const getPurchases = remember(SECONDS, async (id): Reply<"GET /api/raffle
 
 export const getAccount = remember(SECONDS, async (account): Reply<"GET /api/accounts/[address]"> => {
   const who: Address = address(account);
-  const ids = await readIds(chain(), deployment());
-  // Money that was just spent never shows up both in the wallet and in a raffle.
-  const block = oneBlock();
-  const [funds, now, ...positions] = await Promise.all([
-    readFunds(block, deployment(), who),
-    chainTime(block),
-    ...ids.map(async id => ({ id, position: await readPosition(block, deployment(), id, who) }))
-  ]);
-  return { data: { funds, positions: positions.filter(({ position }) => position.entries > 0n) }, now };
+  let known = await readIds(chain(), deployment());
+  // Money that was just spent shows up either in the wallet or in a raffle, never in both and never in neither.
+  for (;;) {
+    const block = oneBlock();
+    const [ids, funds, now, ...positions] = await Promise.all([
+      readIds(block, deployment()),
+      readFunds(block, deployment(), who),
+      chainTime(block),
+      ...known.map(async id => ({ id, position: await readPosition(block, deployment(), id, who) }))
+    ]);
+    if (ids.length <= known.length) return { data: { funds, positions: positions.filter(({ position }) => position.entries > 0n) }, now };
+    // This block has raffles that the first answer did not know.
+    known = ids;
+  }
 });
 
 /** What became of one purchase. Never remembered, because it decides what a buyer is told about their money. */
 export async function getEntrant(id: string, account: string, payment: string | null): Reply<"GET /api/raffles/[id]/entrants/[address]"> {
   const who = address(account);
+  const { raffle, usdc } = deployment();
   const block = oneBlock();
-  const [now, { entries }, used] = await Promise.all([
+  const [now, { entries }, allowance, used] = await Promise.all([
     chainTime(block),
     readPosition(block, deployment(), decimal(id), who),
-    payment !== null &&
-      block.readContract({ address: deployment().usdc, abi: usdcAbi, functionName: "authorizationState", args: [who, hash(payment)] })
+    block.readContract({ address: usdc, abi: usdcAbi, functionName: "allowance", args: [who, raffle] }),
+    payment !== null && block.readContract({ address: usdc, abi: usdcAbi, functionName: "authorizationState", args: [who, hash(payment)] })
   ]);
-  return { data: { entries, used }, now };
+  return { data: { entries, allowance, used }, now };
 }
 
 export async function getTransaction(transaction: Hex): Reply<"GET /api/transactions/[hash]"> {

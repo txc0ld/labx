@@ -116,9 +116,9 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
         return null;
       }, 240);
       if (listed) return router.push(`/raffle/${listed.raffle.id}?new=1`);
-      setProblem("This is taking longer than usual. Your raffle will show up under My raffles.");
+      setProblem("This is taking longer than usual. Look under My raffles in a few minutes to see whether it was listed.");
     } catch (error) {
-      setProblem(whatHappened(error, "Your NFT didn't move.", "If you confirmed it there, your raffle shows up under My raffles."));
+      setProblem(whatHappened(error, "Your NFT didn't move.", "Look under My raffles in a minute to see whether it was listed."));
     }
     setBusy(null);
   }

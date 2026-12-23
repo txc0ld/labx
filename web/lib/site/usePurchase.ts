@@ -8,7 +8,7 @@ import { raffleAbi, usdcAbi, type Deployment } from "@/lib/raffle/contract";
 import { orderHash, paymentTypedData, type Order } from "@/lib/raffle/order";
 import type { RafflePackage } from "@/lib/raffle/raffle";
 import { problemOf, sendTransaction, signTypedData } from "@/lib/wallet/wallet";
-import { dropAttempt, exclusively, keepAttempt, keptAttempt, type Attempt } from "./attempts";
+import { dropAttempt, exclusively, keepAttempt, keptAttempt, mostEntries, type Attempt } from "./attempts";
 import { until, wentThrough, whatHappened, words } from "./live";
 
 /** Where a purchase is. Every step says what the buyer should know or do. */
@@ -22,6 +22,8 @@ export type PurchaseProblem = { says: string; offers: Offer[] };
 const ORDER_SECONDS = 15 * 60;
 /** How long to look for a purchase whose answer got lost, before saying that something went wrong. */
 const LOOK_SECONDS = 8;
+/** A few blocks: how long a purchase that LABx sent before can still take, after LABx has said no to the same one. */
+const OVERTAKEN_SECONDS = 45;
 const SLOW = "This is taking longer than usual. Your purchase is safe, and you won't be charged twice.";
 const UNKNOWN =
   "Your wallet's answer didn't arrive. If you confirmed the purchase there, your entries can still show up. Look in your wallet before you buy again.";
@@ -45,16 +47,13 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     setStep({ name: "ready" });
   }, []);
 
-  // The most entries seen so far. A buyer never has fewer, so an answer that shows fewer is from an older block.
-  const most = useRef(0n);
-  /** What a buyer holds in this raffle and whether a payment of theirs has been used, all at one time. Null when it cannot be read. */
+  /** What a buyer holds, allows and has paid with one payment, all at one moment. Null when it cannot be read. */
   const look = useCallback(
     async (who: Address, payment?: Hex) => {
       try {
         const path = `/api/raffles/${id}/entrants/${who}${payment ? `?payment=${payment}` : ""}`;
         const { data, now: time } = await callApi("GET /api/raffles/[id]/entrants/[address]", path);
-        if (data.entries > most.current) most.current = data.entries;
-        return { entries: most.current, used: data.used, time };
+        return { ...data, entries: mostEntries(id, who, data.entries), time };
       } catch {
         return null;
       }
@@ -71,14 +70,19 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     [id]
   );
 
-  /** Asks the chain what became of a purchase. True when it is over, and said so. */
+  /** Asks the chain what became of a purchase. True when it is over, and said so. Throws when its own transaction failed. */
   const isOver = useCallback(
     async (who: Address, attempt: Attempt): Promise<boolean> => {
+      if (attempt.kind === "own" && attempt.hash && (await wentThrough(attempt.hash))) {
+        finish(who, attempt);
+        return true;
+      }
       const order = attempt.kind === "signed" ? attempt.order : null;
       const seen = await look(who, order ? orderHash(order) : undefined);
       if (!seen) return false;
       const arrived = seen.entries >= attempt.before + attempt.adds;
-      // Entries can be from another purchase. A signed one is known by its own payment.
+      // Entries can be from another purchase. A signed one is known by its own payment. One from the buyer's wallet is known by
+      // its transaction, but the wallet can have replaced that with a faster one, or never have told the page.
       if (arrived && (!order || seen.used)) {
         finish(who, attempt);
         return true;
@@ -112,7 +116,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       setProblem(null);
       if (attempt.kind === "own") {
         try {
-          if (await confirm(who, attempt, attempt.hash, attempt.hash ? 180 : 20)) return;
+          if (await confirm(who, attempt, null, attempt.hash ? 180 : 20)) return;
           return fail(attempt.hash ? SLOW : UNKNOWN, "again", "stop");
         } catch (error) {
           dropAttempt(id, who);
@@ -120,6 +124,8 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
         }
       }
       setStep({ name: "working", says: "Sending your purchase" });
+      // Remembered before LABx is asked, because this page may be gone when it answers.
+      keepAttempt(id, who, { ...attempt, asked: true });
       try {
         const { order, signature } = attempt;
         const { data } = await callApi("POST /api/raffles/purchase", "/api/raffles/purchase", { order, signature });
@@ -128,8 +134,8 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       } catch (error) {
         // The answer can get lost after the purchase went through, so look for it for a while before saying anything.
         const unsure = !(error instanceof ApiError) || error.again;
-        if (unsure) setStep({ name: "working", says: "Checking what became of it" });
-        if (await until(() => isOver(who, attempt), unsure ? LOOK_SECONDS : 0)) return;
+        if (unsure || attempt.asked) setStep({ name: "working", says: "Checking what became of it" });
+        if (await until(() => isOver(who, attempt), unsure ? LOOK_SECONDS : attempt.asked ? OVERTAKEN_SECONDS : 0)) return;
         if (unsure) return fail(words(error), "again", "own-wallet");
         // LABx has asked USDC, and this purchase was not paid.
         dropAttempt(id, who);
@@ -141,7 +147,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
 
   const pickUp = useCallback(
     async (who: Address, attempt: Attempt) => {
-      if (!(await isOver(who, attempt))) await proceed(who, attempt);
+      if (attempt.kind === "own" || !(await isOver(who, attempt))) await proceed(who, attempt);
     },
     [isOver, proceed]
   );
@@ -154,8 +160,8 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       await exclusively(id, who, true, async () => {
         const attempt = keptAttempt(id, who);
         if (attempt) return pickUp(who, attempt);
-        // Another tab has dealt with it.
-        if (!known || !(await isOver(who, known))) setStep({ name: "ready" });
+        // Another tab has dealt with it, and has said so if it failed.
+        if (!known || !(await isOver(who, known).catch(() => false))) setStep({ name: "ready" });
       });
     },
     [id, isOver, pickUp]
@@ -178,7 +184,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
   }, [buyer, carryOn, id]);
 
   /** Starts a purchase, unless one is under way in any tab. */
-  async function begin(run: (who: Address, before: bigint) => Promise<void>) {
+  async function begin(run: (who: Address, held: { entries: bigint; allowance: bigint }) => Promise<void>) {
     if (!buyer) return;
     setProblem(null);
     setStep({ name: "wallet", says: "Confirm in your wallet" });
@@ -187,14 +193,14 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       if (earlier) return pickUp(buyer, earlier);
       const held = await look(buyer);
       if (!held) return fail(UNREACHABLE);
-      await run(buyer, held.entries);
+      await run(buyer, held);
     });
     if (!started) fail("You're already buying from this raffle in another tab. Finish there first.");
   }
 
   /** One signature. */
   const buy = (offer: RafflePackage, quantity: number) =>
-    begin(async (who, before) => {
+    begin(async (who, held) => {
       const order: Order = {
         buyer: who,
         id,
@@ -212,18 +218,16 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
         if (kind === "no" || kind === "not-ready") return fail(`${message} Nothing was sent.`);
         return fail("Your wallet couldn't sign the payment. Nothing was sent.", "two-steps");
       }
-      const attempt: Attempt = { kind: "signed", order, signature, before, adds: BigInt(offer.entries) * BigInt(quantity) };
-      keepAttempt(id, who, attempt);
-      await proceed(who, attempt);
+      await proceed(who, { kind: "signed", order, signature, before: held.entries, adds: BigInt(offer.entries) * BigInt(quantity) });
     });
 
   /** For wallets that cannot sign a payment: allow the exact price, then buy. Takes a little ETH. */
-  const buyInTwoSteps = (offer: RafflePackage, quantity: number, allowance: bigint) =>
-    begin(async (who, before) => {
+  const buyInTwoSteps = (offer: RafflePackage, quantity: number) =>
+    begin(async (who, held) => {
       const cost = offer.price * BigInt(quantity);
       let paying = false;
       try {
-        if (allowance < cost) {
+        if (held.allowance < cost) {
           setStep({ name: "wallet", says: "Step 1 of 2: allow the exact price in your wallet" });
           const data = encodeFunctionData({ abi: usdcAbi, functionName: "approve", args: [deployment.raffle, cost] });
           const approval = await sendTransaction(who, { to: deployment.usdc, data });
@@ -233,7 +237,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
         }
         setStep({ name: "wallet", says: "Step 2 of 2: confirm the purchase in your wallet" });
         const args = [id, BigInt(offer.id), quantity, RULES_HASH] as const;
-        const attempt: Attempt = { kind: "own", hash: null, before, adds: BigInt(offer.entries) * BigInt(quantity) };
+        const attempt: Attempt = { kind: "own", hash: null, before: held.entries, adds: BigInt(offer.entries) * BigInt(quantity) };
         // Remembered before the wallet is asked, because this page may be gone when it answers.
         keepAttempt(id, who, attempt);
         paying = true;
@@ -263,7 +267,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
         const hash = await sendTransaction(buyer, { to: deployment.raffle, data });
         if (!(await confirm(buyer, attempt, hash, 180))) fail(SLOW, "again");
       } catch (error) {
-        const maybe = "If you confirmed it there, your entries will show up.";
+        const maybe = "If you confirmed it there, your entries can still show up.";
         fail(whatHappened(error, "Nothing was sent.", maybe), "again", "own-wallet");
       }
     });

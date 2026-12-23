@@ -2,7 +2,7 @@ import { isAddressEqual, type Address } from "viem";
 import type { NftView } from "@/lib/raffle/api";
 import { nftAbi } from "@/lib/raffle/contract";
 import { network } from "@/lib/raffle/deployments";
-import { chain, deployment, refusal, strangers } from "./chain";
+import { alone, chain, deployment, refusal } from "./chain";
 import { kindOf, log, Refusal } from "./http";
 import { describeNft, fromOpenSea, isLabxCollection } from "./nft";
 import { openSeaCollection, openSeaEnabled, openSeaNft, openSeaWallet, type OpenSeaNft } from "./opensea";
@@ -26,7 +26,7 @@ export async function checkNft(input: { seller: Address; nft: Address; tokenId: 
   const { seller, nft, tokenId } = input;
   const read = { address: nft, abi: nftAbi } as const;
   const supports = (id: typeof ERC721 | typeof EXPIRING) =>
-    strangers()
+    alone()
       .readContract({ ...read, functionName: "supportsInterface", args: [id] })
       .catch(refusedAs(null));
 
@@ -34,10 +34,10 @@ export async function checkNft(input: { seller: Address; nft: Address; tokenId: 
   const [isErc721, expires, owner, admin] = await Promise.all([
     supports(ERC721),
     supports(EXPIRING),
-    strangers()
+    alone()
       .readContract({ ...read, functionName: "ownerOf", args: [tokenId] })
       .catch(refusedAs(null)),
-    strangers()
+    alone()
       .readContract({ ...read, functionName: "owner" })
       .catch(refusedAs(null))
   ]);
@@ -94,7 +94,7 @@ async function labxNfts(account: Address): Promise<NftView[]> {
   const held = await Promise.all(
     network.collections.map(async contract => {
       const read = { address: contract, abi: nftAbi } as const;
-      const listable = await strangers()
+      const listable = await alone()
         .readContract({ ...read, functionName: "supportsInterface", args: [ENUMERABLE] })
         .catch(refusedAs(false));
       if (!listable) return [];

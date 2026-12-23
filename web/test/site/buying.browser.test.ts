@@ -116,6 +116,14 @@ describe.runIf(runBrowser)("buying a package", () => {
     expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4", "eth_sendTransaction", "eth_sendTransaction"]);
     expect(await at.chain.balance(who.address)).toBe(60n * USDC);
     expect((await at.chain.read(id)).totalEntries).toBe(10n);
+    // The first one used up exactly what it allowed, so the next one has to allow its own price.
+    await visit.page.getByRole("button", { name: "Buy more" }).click();
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 40 USDC" }).click();
+    await visit.page.getByRole("button", { name: "Pay in two steps instead" }).click();
+    await isIn(visit.page);
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4", "eth_sendTransaction", "eth_sendTransaction"]);
+    expect(await at.chain.balance(who.address)).toBe(20n * USDC);
     await visit.context.close();
   }, 60_000);
 

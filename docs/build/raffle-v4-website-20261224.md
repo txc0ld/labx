@@ -23,7 +23,7 @@ The server reads the chain. The browser talks to the site's own API and to the w
 
 - The server remembers what it read for 4 seconds and the edge for 3. Pages arrive with the raffles already in them. A read that fails is answered with the last good one for up to a minute.
 - Reads that belong together go out as one call, so that they describe one block. Public nodes are many machines that can be a block apart, so everything a visitor is told about their money comes from a single call (`oneBlock` in `chain.ts`). `now` in every answer is the chain's time. "Ended" follows it, not the visitor's clock.
-- Questions to a contract that somebody else wrote go out on their own. One that uses up all the gas can then only spoil its own answers.
+- Questions to a contract that somebody else wrote go out on their own (`alone`). One that uses up all the gas can then only spoil its own answers. Purchases are tried on their own too, so that no buyer is refused because of what another one is trying.
 - After a wallet action the page asks the API until the chain shows the result. The state of the raffle and of the account is the only truth.
 
 ## Server (`web/lib/server`)
@@ -41,7 +41,7 @@ It also refuses a seller who is the collection's `owner()`, because they could s
 
 **Purchase** (`purchase.ts`). Asks two things in one call: whether USDC has seen this very payment, and what `buyFor` would do. A payment that was used is never sent again. A refusal is told in plain words, and only then does it say that nothing was charged. Otherwise it sends `buyFor` from LABx's wallet.
 
-**What became of a purchase** (`/api/raffles/[id]/entrants/[address]?payment=`). The buyer's entries and whether that payment was used, from one block. Entries come in the same moment as their payment, so there are exactly four answers: used and the entries are there, it went through. Used without them, the buyer cancelled it with USDC. Not used and past its 15 minutes, it can never be charged. Not used yet, wait.
+**What became of a purchase** (`/api/raffles/[id]/entrants/[address]?payment=`). The buyer's entries, what they let the contract take, and whether that payment was used, from one block. Entries come in the same moment as their payment, so there are exactly four answers: used and the entries are there, it went through. Used without them, the buyer cancelled it with USDC. Not used and past its 15 minutes, it can never be charged. Not used yet, wait.
 
 **Sending** (`chain.ts`). LABx's server is its own wallet here, so it sets the gas and the fee. If another server took the nonce, it reads it again. A call that is still on its way is not sent a second time by the same server.
 
@@ -82,6 +82,8 @@ The raffle that has waited longest goes first. A run stops starting steps after 
 
 - One purchase at a time for each raffle and buyer, across all tabs (a browser lock).
 - It is remembered before anything is sent, and carried on after a reload, a lost answer or in another tab, until the chain says what became of that very payment. So a purchase never gets stuck, and the entries of one are never taken for those of another.
+- The browser remembers the most entries it has seen the buyer hold. Nobody ever has fewer, so an answer from a node that is behind changes nothing.
+- When LABx refuses a purchase that it may already have sent once, the page keeps looking for 45 seconds before it lets go.
 - The wallet is asked for a transaction once and directly. Only a clear no counts as a no. Any vaguer error leaves the purchase open, because the payment may be on its way (`problemOf` in `wallet.ts`). Listing and the seller's buttons follow the same rule.
 - Everything is checked for the buyer who started it. If the wallet turns to another account, nothing more is sent for the first one.
 - A signed purchase can be collected once. If LABx cannot be reached, the buyer can send the same one from their own wallet.
@@ -105,7 +107,7 @@ A package that sells out is never replaced by another one without the buyer choo
 - `npm run test:chain`: the server's routes and the runner against the compiled contract on a local chain, with nodes that fail, two servers at once, raffles that get stuck, and every unclear answer from OpenSea.
 - `npm run test:browser`: whole raffles in Chromium with a test wallet. Every request to the wallet is counted. Reloads, lost answers, two tabs, two accounts and two wallets are in there, and every page at 320, 390, 768 and 1440.
 
-63 deliberate faults in the server and the pages, one at a time, are each noticed by a test. The test chain bundles its reads through Multicall3, as the public networks do.
+68 deliberate faults in the server and the pages, one at a time, are each noticed by a test. The test chain bundles its reads through Multicall3, as the public networks do.
 
 Not covered: a real phone through WalletConnect, and OpenSea's real service, which needs a key.
 
@@ -116,6 +118,7 @@ Not covered: a real phone through WalletConnect, and OpenSea's real service, whi
 - **Pages again, 24 Dec, Codex (gpt-6.2-astra, high), at `c01701d`: NOT READY.** Accepted and fixed: an error from the wallet after a payment had gone out, a payment nobody confirmed that was forgotten after 45 seconds, "it was sent" when the page could not know, wording about the fee, requests without a time limit, and an expired purchase that kept being retried. Declined: refusing to sell in browsers without tab locks (from before 2022) or without storage, because the wallet still shows every payment before it goes out, and moving records of a format that was never released.
 - **Buying once more, 24 Dec, Codex (gpt-6.2-astra, high), at `e74b1d4`: NOT READY.** All accepted and fixed: a wallet's "request reset" that counted as a no, "it was sent to your wallet" before the page could know, a payment cancelled with USDC that never went away if the buyer had made the same purchase before, "no ETH" and "5%" without their conditions, and questions to strangers' contracts that shared one call with everyone else's.
 - **Buying, the fixes, 24 Dec, Codex (gpt-6.2-astra, high), at `d8bf51d`: NOT READY.** All accepted: the wallet library asked a second time in another way after some errors, entries from an earlier purchase could stand for a refused one after a reload, and the time and the entries in one answer could be from two blocks once there are more than about 100 raffles. All of these came from drawing conclusions about one payment from general numbers. The page now asks what became of that very payment, and the server answers from one block.
+- **Each payment by itself, 24 Dec, Codex (gpt-6.2-astra, high), at `754b83d`: NOT READY.** Accepted and fixed: an older number of entries after a reload, a no to a repeated purchase while the first try may still be on its way, two buyers' trials that shared one call, an account's answer that could miss the newest raffle, and messages to sellers that promised what was not certain. Not done: reading USDC's events to tell a collected payment from a cancelled one. It would make every purchase depend on a node's logs, for the sake of someone who cancels a payment by hand while they buy the same on another device and a node is behind. They would lose no money.
 
 ## Live on Sepolia
 

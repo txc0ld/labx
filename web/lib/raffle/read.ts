@@ -32,15 +32,14 @@ export async function readPosition(client: Client, deployment: Deployment, id: b
   return { paid, entries };
 }
 
-export type Funds = { usdc: bigint; allowance: bigint; owed: bigint };
+export type Funds = { usdc: bigint; owed: bigint };
 
 export async function readFunds(client: Client, deployment: Deployment, account: Address): Promise<Funds> {
-  const [usdc, allowance, owed] = await Promise.all([
+  const [usdc, owed] = await Promise.all([
     client.readContract({ address: deployment.usdc, abi: usdcAbi, functionName: "balanceOf", args: [account] }),
-    client.readContract({ address: deployment.usdc, abi: usdcAbi, functionName: "allowance", args: [account, deployment.raffle] }),
     client.readContract({ address: deployment.raffle, abi: raffleAbi, functionName: "owed", args: [account] })
   ]);
-  return { usdc, allowance, owed };
+  return { usdc, owed };
 }
 
 const PAGE = 500;

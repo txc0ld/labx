@@ -331,6 +331,22 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       expect(await post("purchase", request)).toMatchObject({ ok: true, data: { hash: null } });
     });
 
+    it("tries each buyer's purchase by itself, so that nobody is refused because of one that never happened", async () => {
+      const { alice, bob } = chain.people;
+      const id = await chain.list(78n, await terms({ minEntrants: 1, packages: [{ price: 10n * USDC, entries: 1, supply: 1 }] }));
+      for (const { address } of [alice, bob]) await chain.mintUsdc(address, 10n * USDC);
+      const requests = [await signed(alice, id), await signed(bob, id)];
+      // Two buyers want the last one at the same moment, and nothing can be sent.
+      const real = globalThis.fetch;
+      vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+        String(init?.body).includes("eth_sendRawTransaction") ? Promise.reject(new TypeError("fetch failed")) : real(input, init)
+      );
+      const answers = await Promise.all(requests.map(request => post("purchase", request)));
+      vi.stubGlobal("fetch", real);
+      expect(answers.map(({ status }) => status)).toEqual([503, 503]);
+      expect(await chain.read(id)).toMatchObject({ packagesLeft: 1 });
+    });
+
     it("says what became of one payment, whatever else its buyer has bought", async () => {
       const { alice } = chain.people;
       const id = await chain.list(79n, await terms());
@@ -341,12 +357,14 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
         const found = await get<"GET /api/raffles/[id]/entrants/[address]">("entrant", params, `?payment=${orderHash(order)}`);
         return found.ok && found.data;
       };
-      expect(await fate(paid)).toEqual({ entries: 0n, used: false });
+      expect(await fate(paid)).toEqual({ entries: 0n, allowance: 0n, used: false });
+      await chain.approve(alice, 7n * USDC);
+      const allowance = 7n * USDC;
       await chain.call(alice, "buyFor", [paid.order, paid.signature]);
       await chain.cancelPayment(alice, orderHash(cancelled.order));
-      expect(await fate(paid)).toEqual({ entries: 1n, used: true });
-      expect(await fate(waiting)).toEqual({ entries: 1n, used: false });
-      expect(await fate(cancelled)).toEqual({ entries: 1n, used: true });
+      expect(await fate(paid)).toEqual({ entries: 1n, allowance, used: true });
+      expect(await fate(waiting)).toEqual({ entries: 1n, allowance, used: false });
+      expect(await fate(cancelled)).toEqual({ entries: 1n, allowance, used: true });
       expect(await get("entrant", { id: id.toString(), address: alice.address })).toMatchObject({ data: { entries: 1n, used: false } });
       for (const wrong of ["?payment=", "?payment=0x12", "?payment=nothing"])
         expect(await get("entrant", { id: id.toString(), address: alice.address }, wrong)).toMatchObject({ ok: false, status: 400 });

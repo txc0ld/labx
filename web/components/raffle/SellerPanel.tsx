@@ -45,7 +45,7 @@ export function SellerPanel({
       }, 180);
       if (!changed) setProblem("This is taking longer than usual. Reload the page in a minute.");
     } catch (error) {
-      setProblem(whatHappened(error, "Nothing changed.", "If you confirmed it there, this page shows it in a minute."));
+      setProblem(whatHappened(error, "Nothing changed.", "Look at this page again in a minute to see whether it went through."));
     } finally {
       setBusy(null);
     }
