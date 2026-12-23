@@ -134,6 +134,18 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       expect(await refused(chain.nft, 53n)).toBe("That NFT is already in a raffle.");
     });
 
+    it("gives the right answer about an NFT, whatever another visitor's contract does", async () => {
+      const { seller } = chain.people;
+      await chain.mintNft(seller.address, 54n);
+      // Runs in circles until all the gas is gone, whatever it is asked.
+      const circles = await chain.wallet(seller).sendTransaction({ data: "0x600480600b6000396000f35b600056" });
+      const { contractAddress } = await chain.mined(circles);
+      const about = (nft: string) => post("check", { seller: seller.address, nft, tokenId: 54n });
+      const [spoiler, ...honest] = await Promise.all([about(contractAddress!), about(chain.nft), about(chain.nft)]);
+      expect(spoiler.ok).toBe(false);
+      expect(honest).toMatchObject([{ ok: true }, { ok: true }]);
+    });
+
     it("does not vouch for a collection it does not know", async () => {
       const { seller } = chain.people;
       const stranger = await chain.deploy("Hostile.t.sol", "MoodyNft");

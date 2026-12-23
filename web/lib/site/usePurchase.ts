@@ -47,21 +47,21 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     setStep({ name: "ready" });
   }, []);
 
+  // The most entries seen so far. A buyer never has fewer, so an answer that shows fewer is an older one.
+  const most = useRef(0n);
   /** What a buyer holds in this raffle, and the chain's time of that. Null when it cannot be read. */
   const look = useCallback(
     async (who: Address) => {
       try {
         const { data, now: time } = await callApi("GET /api/accounts/[address]", `/api/accounts/${who}`);
-        return { entries: data.positions.find(entry => entry.id === id)?.position.entries ?? 0n, time };
+        const entries = data.positions.find(entry => entry.id === id)?.position.entries ?? 0n;
+        if (entries > most.current) most.current = entries;
+        return { entries: most.current, time };
       } catch {
         return null;
       }
     },
     [id]
-  );
-  const arrived = useCallback(
-    async (who: Address, { before, adds }: Attempt) => ((await look(who))?.entries ?? -1n) >= before + adds,
-    [look]
   );
 
   const finish = useCallback(
@@ -73,14 +73,32 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     [id]
   );
 
-  /** Waits until the chain shows the entries. Throws when the transaction failed. */
-  const confirm = useCallback(
-    async (who: Address, attempt: Attempt, hash: Hex | null, seconds = 180): Promise<boolean> => {
-      setStep({ name: "working", says: "Confirming your entries" });
-      const seen = await until(async () => (await arrived(who, attempt)) || (hash !== null && (await wentThrough(hash)) && false), seconds);
-      return seen === true;
+  /** Asks the chain about a purchase. True when it is over, and said so: its entries are in, or it has run out of time. */
+  const isOver = useCallback(
+    async (who: Address, attempt: Attempt): Promise<boolean> => {
+      const seen = await look(who);
+      if (!seen) return false;
+      if (seen.entries >= attempt.before + attempt.adds) {
+        finish(who, attempt);
+        return true;
+      }
+      if (attempt.kind === "own" || seen.time < Number(attempt.order.validBefore)) return false;
+      // From that time on nobody could collect it, and nobody had.
+      dropAttempt(id, who);
+      fail("Your last purchase ran out of time. Nothing was charged.");
+      return true;
     },
-    [arrived]
+    [fail, finish, id, look]
+  );
+
+  /** Waits until a purchase is over. False when that takes longer than `seconds`. Throws when its transaction failed. */
+  const confirm = useCallback(
+    async (who: Address, attempt: Attempt, hash: Hex | null, seconds: number): Promise<boolean> => {
+      setStep({ name: "working", says: "Confirming your entries" });
+      const over = await until(async () => (await isOver(who, attempt)) || (hash !== null && (await wentThrough(hash)) && false), seconds);
+      return over === true;
+    },
+    [isOver]
   );
 
   /** Carries on with a purchase that is under way, as often as needed. Only call this inside `exclusively`. */
@@ -89,7 +107,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       setProblem(null);
       if (attempt.kind === "own") {
         try {
-          if (await confirm(who, attempt, attempt.hash, attempt.hash ? 180 : 20)) return finish(who, attempt);
+          if (await confirm(who, attempt, attempt.hash, attempt.hash ? 180 : 20)) return;
           return fail(attempt.hash ? SLOW : UNKNOWN, "again", "stop");
         } catch (error) {
           dropAttempt(id, who);
@@ -100,34 +118,27 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       try {
         const { order, signature } = attempt;
         const { data } = await callApi("POST /api/raffles/purchase", "/api/raffles/purchase", { order, signature });
-        if (await confirm(who, attempt, data.hash)) return finish(who, attempt);
-        fail(SLOW, "again");
+        // Without a transaction it was collected earlier, so its entries can only be moments away.
+        if (!(await confirm(who, attempt, data.hash, data.hash ? 180 : 20))) fail(SLOW, "again");
       } catch (error) {
         // The answer can get lost after the purchase went through, so look for it for a while before saying anything.
         const unsure = !(error instanceof ApiError) || error.again;
-        let last = await look(who);
-        if (unsure && last) setStep({ name: "working", says: "Checking what became of it" });
-        const goal = attempt.before + attempt.adds;
-        const found = await until(
-          async () => {
-            last = (await look(who)) ?? last;
-            return last !== null && last.entries >= goal;
-          },
-          unsure && last ? LOOK_SECONDS : 0
-        );
-        if (found) return finish(who, attempt);
-        if (unsure && last && last.time >= Number(attempt.order.validBefore)) {
-          // From that time on nobody could collect it, and nobody had.
-          dropAttempt(id, who);
-          return fail("Your last purchase ran out of time. Nothing was charged.");
-        }
+        if (unsure) setStep({ name: "working", says: "Checking what became of it" });
+        if (await until(() => isOver(who, attempt), unsure ? LOOK_SECONDS : 0)) return;
         if (unsure) return fail(words(error), "again", "own-wallet");
         // LABx has asked USDC, and this purchase was not paid.
         dropAttempt(id, who);
         fail(error.message, ...(/signature/.test(error.message) ? (["two-steps"] as const) : []));
       }
     },
-    [confirm, fail, finish, id, look]
+    [confirm, fail, id, isOver]
+  );
+
+  const pickUp = useCallback(
+    async (who: Address, attempt: Attempt) => {
+      if (!(await isOver(who, attempt))) await proceed(who, attempt);
+    },
+    [isOver, proceed]
   );
 
   /** Takes up the purchase that is under way, after whoever is busy with it now. */
@@ -137,13 +148,12 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       setStep({ name: "working", says: "Sending your purchase" });
       await exclusively(id, who, true, async () => {
         const attempt = keptAttempt(id, who);
-        if (attempt) return proceed(who, attempt);
-        // Another tab has finished it.
-        if (known && (await arrived(who, known))) return finish(who, known);
-        setStep({ name: "ready" });
+        if (attempt) return pickUp(who, attempt);
+        // Another tab has dealt with it.
+        if (!known || !(await isOver(who, known))) setStep({ name: "ready" });
       });
     },
-    [arrived, finish, id, proceed]
+    [id, isOver, pickUp]
   );
 
   // A purchase from before a reload, or one that another tab has just started.
@@ -168,7 +178,8 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     setProblem(null);
     setStep({ name: "wallet", says: "Confirm in your wallet" });
     const started = await exclusively(id, buyer, false, async () => {
-      if (keptAttempt(id, buyer)) return proceed(buyer, keptAttempt(id, buyer)!);
+      const earlier = keptAttempt(id, buyer);
+      if (earlier) return pickUp(buyer, earlier);
       const held = await look(buyer);
       if (!held) return fail(UNREACHABLE);
       await run(buyer, held.entries);
@@ -236,12 +247,12 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     await exclusively(id, buyer, true, async () => {
       const attempt = keptAttempt(id, buyer);
       if (attempt?.kind !== "signed") return setStep({ name: "ready" });
+      if (await isOver(buyer, attempt)) return;
       setStep({ name: "wallet", says: "Confirm in your wallet" });
       try {
         const data = encodeFunctionData({ abi: raffleAbi, functionName: "buyFor", args: [attempt.order, attempt.signature] });
         const hash = await sendTransaction(buyer, { to: deployment.raffle, data });
-        if (await confirm(buyer, attempt, hash)) return finish(buyer, attempt);
-        fail(SLOW, "again");
+        if (!(await confirm(buyer, attempt, hash, 180))) fail(SLOW, "again");
       } catch (error) {
         fail(saidNo(error) ? "Cancelled in your wallet. Nothing was sent." : words(error), "again", "own-wallet");
       }

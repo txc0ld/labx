@@ -1,5 +1,7 @@
 import type { Page } from "playwright";
 import { describe, expect, it } from "vitest";
+import { parse } from "@/lib/raffle/json";
+import { orderHash, type Order } from "@/lib/raffle/order";
 import { TERMS } from "./harness";
 import { agree, choose, isIn, runBrowser, sees, USDC, world } from "./people";
 
@@ -182,6 +184,65 @@ describe.runIf(runBrowser)("a purchase in a hurry, or halfway elsewhere", () => 
     await sees(visit.page, "Your last purchase ran out of time. Nothing was charged.");
     expect(await underWay(visit.page)).toBe(0);
     expect(await at.chain.balance(who.address)).toBe(100n * USDC);
+    await visit.context.close();
+  }, 60_000);
+
+  it("lets go of a payment that the buyer has cancelled with USDC, even after buying the same before", async () => {
+    const [who, other] = [await seller(), await seller()];
+    await at.chain.mintUsdc(who.address, 100n * USDC);
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    await agree(visit.page);
+    await press(visit.page);
+    await isIn(visit.page);
+    await press(visit.page, "Buy more");
+    await visit.page.route("**/api/raffles/purchase", route => route.abort());
+    await agree(visit.page);
+    await press(visit.page);
+    await sees(visit.page, "LABx can't be reached right now.");
+    const kept = await visit.page.evaluate(
+      () => localStorage.getItem(Object.keys(localStorage).find(key => key.startsWith("labx.purchase"))!)!
+    );
+    await at.chain.cancelPayment(who, orderHash(parse<{ order: Order }>(kept).order));
+    await visit.page.unroute("**/api/raffles/purchase");
+    // LABx sees a used payment and a purchase just like it, and cannot tell. Nothing is promised, and nothing is asked again.
+    await press(visit.page, "Try again");
+    await visit.page.getByText("This is taking longer than usual.").waitFor({ timeout: 40_000 });
+    expect(await underWay(visit.page)).toBe(1);
+    // Once the payment has run out, the chain has the answer.
+    await at.chain.warp(16 * 60);
+    await press(visit.page, "Try again");
+    await sees(visit.page, "Your last purchase ran out of time. Nothing was charged.");
+    expect(await underWay(visit.page)).toBe(0);
+    expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1 });
+    expect(await at.chain.balance(who.address)).toBe(95n * USDC);
+    await visit.context.close();
+  }, 90_000);
+
+  it("is not fooled by an older answer about what the buyer holds", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    await sees(visit.page, "Buy for 5 USDC");
+    const old = await (await visit.page.request.get(`/api/accounts/${who.address}`)).text();
+    await agree(visit.page);
+    await press(visit.page);
+    await isIn(visit.page);
+    // The second purchase starts from an answer of before the first one. Then it is refused, and the answers are right again.
+    let late = true;
+    await visit.page.route("**/api/accounts/*", route =>
+      late ? route.fulfill({ contentType: "application/json", body: old }) : route.continue()
+    );
+    const error = "Someone just bought the last of these. Nothing was charged.";
+    await visit.page.route("**/api/raffles/purchase", route => {
+      late = false;
+      return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, error }) });
+    });
+    await press(visit.page, "Buy more");
+    await agree(visit.page);
+    await press(visit.page);
+    await sees(visit.page, error);
+    expect(await visit.page.getByRole("heading", { name: "You're in." }).count()).toBe(0);
     await visit.context.close();
   }, 60_000);
 

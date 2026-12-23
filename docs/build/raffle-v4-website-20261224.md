@@ -23,6 +23,7 @@ The server reads the chain. The browser talks to the site's own API and to the w
 
 - The server remembers what it read for 4 seconds and the edge for 3. Pages arrive with the raffles already in them. A read that fails is answered with the last good one for up to a minute.
 - Reads that belong together go out as one call, so that they describe one block. `now` in every answer is the chain's time. "Ended" follows it, not the visitor's clock.
+- Questions to a contract that somebody else wrote go out on their own. One that uses up all the gas can then only spoil its own answers.
 - After a wallet action the page asks the API until the chain shows the result. The state of the raffle and of the account is the only truth.
 
 ## Server (`web/lib/server`)
@@ -78,7 +79,8 @@ The raffle that has waited longest goes first. A run stops starting steps after 
 **Buying** (`usePurchase.ts`, `attempts.ts`). One signature. What keeps anyone from paying twice:
 
 - One purchase at a time for each raffle and buyer, across all tabs (a browser lock).
-- It is remembered before anything is sent, and carried on after a reload, a lost answer or in another tab, until the chain shows its entries or that it failed.
+- It is remembered before anything is sent, and carried on after a reload, a lost answer or in another tab, until the chain shows its entries, that it failed, or that its 15 minutes have passed without it. So a purchase never gets stuck.
+- Only a clear no in the wallet counts as a no. Any vaguer error leaves the purchase open, because the payment may be on its way.
 - Everything is checked for the buyer who started it. If the wallet turns to another account, nothing more is sent for the first one.
 - A signed purchase can be collected once. If LABx cannot be reached, the buyer can send the same one from their own wallet.
 - A wallet that cannot sign a payment gets two steps: allow the exact price, then buy.
@@ -101,7 +103,7 @@ A package that sells out is never replaced by another one without the buyer choo
 - `npm run test:chain`: the server's routes and the runner against the compiled contract on a local chain, with nodes that fail, two servers at once, raffles that get stuck, and every unclear answer from OpenSea.
 - `npm run test:browser`: whole raffles in Chromium with a test wallet. Every request to the wallet is counted. Reloads, lost answers, two tabs, two accounts and two wallets are in there, and every page at 320, 390, 768 and 1440.
 
-52 deliberate faults in the server and the pages, one at a time, are each noticed by a test. The test chain bundles its reads through Multicall3, as the public networks do.
+57 deliberate faults in the server and the pages, one at a time, are each noticed by a test. The test chain bundles its reads through Multicall3, as the public networks do.
 
 Not covered: a real phone through WalletConnect, and OpenSea's real service, which needs a key.
 
@@ -110,6 +112,7 @@ Not covered: a real phone through WalletConnect, and OpenSea's real service, whi
 - **Server, 24 Dec, Codex (gpt-6.2-astra, high), at `c073401`: NOT READY.** All accepted and fixed: a repeated purchase that said nothing was charged when it had been, one unreadable raffle that stopped the runner, unclear answers from OpenSea, labels from a second lookup, reads from two blocks, late limits. Repeated sends are avoided within one server; between servers they can still waste the gas of a refused call.
 - **Pages, 24 Dec, Codex (gpt-6.2-astra, high), at `a139970`: NOT READY.** All accepted and fixed: two tabs or a reload could lead to a second purchase, checks that followed the wallet to another account, a late wallet that replaced a newer one, a package swapped for the buyer, numbers that could change while listing, and sentences that promised more than the page knew.
 - **Pages again, 24 Dec, Codex (gpt-6.2-astra, high), at `c01701d`: NOT READY.** Accepted and fixed: an error from the wallet after a payment had gone out, a payment nobody confirmed that was forgotten after 45 seconds, "it was sent" when the page could not know, wording about the fee, requests without a time limit, and an expired purchase that kept being retried. Declined: refusing to sell in browsers without tab locks (from before 2022) or without storage, because the wallet still shows every payment before it goes out, and moving records of a format that was never released.
+- **Buying once more, 24 Dec, Codex (gpt-6.2-astra, high), at `e74b1d4`: NOT READY.** All accepted and fixed: a wallet's "request reset" that counted as a no, "it was sent to your wallet" before the page could know, a payment cancelled with USDC that never went away if the buyer had made the same purchase before, "no ETH" and "5%" without their conditions, and questions to strangers' contracts that shared one call with everyone else's. Found while fixing these: an older answer about a buyer's entries could show a refused purchase as made.
 
 ## Live on Sepolia
 

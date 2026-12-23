@@ -206,7 +206,7 @@ export function BuyPanel({
 
       <ul className="points">
         <li>
-          <span>One confirmation in your wallet. You don&apos;t need any ETH.</span>
+          <span>With most wallets it&apos;s one confirmation, and you don&apos;t need any ETH.</span>
         </li>
         <li>
           <span>Purchases are final. You can&apos;t leave a raffle once you&apos;re in.</span>

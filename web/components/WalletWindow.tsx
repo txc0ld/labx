@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useWallet } from "@/lib/wallet/useWallet";
-import { chooseWallet, connectBrowserWallet, connectPhoneWallet, installedWallets, phoneWallets, saidNo } from "@/lib/wallet/wallet";
+import { chooseWallet, closedWindow, connectBrowserWallet, connectPhoneWallet, installedWallets, phoneWallets } from "@/lib/wallet/wallet";
 
 /** Where a visitor picks a wallet. One for the whole site, opened with chooseWallet(). */
 export function WalletWindow() {
@@ -28,7 +28,7 @@ export function WalletWindow() {
       // Another wallet was chosen since.
       if (mine !== latest.current) return;
       setProblem(
-        saidNo(error) ? "Cancelled. Nothing was shared." : error instanceof Error ? error.message : "That didn't work. Try again."
+        closedWindow(error) ? "Cancelled. Nothing was shared." : error instanceof Error ? error.message : "That didn't work. Try again."
       );
       chooseWallet();
     } finally {

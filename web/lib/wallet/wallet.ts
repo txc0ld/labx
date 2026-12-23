@@ -224,24 +224,32 @@ export async function disconnect(): Promise<void> {
 
 // --- asking the wallet ---
 
-/** The number a wallet gives an error, wherever it put it. */
-function codeOf(error: unknown): number | undefined {
-  for (let cause = error; cause && typeof cause === "object"; cause = (cause as { cause?: unknown }).cause) {
-    const { code, data } = cause as { code?: unknown; data?: { originalError?: { code?: unknown } } };
-    const found = data?.originalError?.code ?? code;
-    if (typeof found === "number") return found;
-  }
-  return undefined;
+type WalletError = { code?: unknown; message?: unknown; data?: { originalError?: { code?: unknown } }; cause?: unknown };
+
+/** What a wallet said, and everything it was wrapped in on the way. */
+function layers(error: unknown): WalletError[] {
+  const found: WalletError[] = [];
+  for (let next = error; next && typeof next === "object"; next = (next as WalletError).cause) found.push(next as WalletError);
+  return found;
 }
 
-/** Whether the person said no, or closed the window. That is not a problem to report. */
+/** The number a wallet gives an error, wherever it put it. */
+const codeOf = (error: unknown) =>
+  layers(error)
+    .map(({ code, data }) => data?.originalError?.code ?? code)
+    .find(code => typeof code === "number");
+
+const says = (error: unknown, words: RegExp) => layers(error).some(({ message }) => typeof message === "string" && words.test(message));
+
+/** Whether the person said no. Nothing vaguer counts, because that can also come after a payment has gone out. */
 export function saidNo(error: unknown): boolean {
   const code = codeOf(error);
   if (code === 4001 || code === 5000) return true;
-  const message =
-    error instanceof Error ? error.message : typeof error === "object" ? String((error as { message?: unknown })?.message) : "";
-  return /user (rejected|denied|cancell?ed)|rejected (by|the) (user|request)|request (was )?(rejected|reset)/i.test(message);
+  return says(error, /user (rejected|denied|declined|cancell?ed)|(rejected|denied|declined|cancell?ed) by (the )?user/i);
 }
+
+/** Whether connecting ended because the person said no, or closed the phone wallet's window. That is not a problem to report. */
+export const closedWindow = (error: unknown) => saidNo(error) || says(error, /connection request reset/i);
 
 /** A request that never reached the wallet. */
 class NotSent extends Error {}
@@ -255,8 +263,8 @@ const REFUSED = [4100, 4200, -32601, -32602];
  */
 export function nothingSent(error: unknown): boolean {
   const code = codeOf(error);
-  const broke = error instanceof Error && /insufficient funds/i.test(error.message);
-  return error instanceof NotSent || saidNo(error) || broke || (code !== undefined && REFUSED.includes(code));
+  const refused = code !== undefined && REFUSED.includes(code);
+  return error instanceof NotSent || saidNo(error) || refused || says(error, /insufficient funds/i);
 }
 
 /** Has the wallet use LABx's network, and adds it to a wallet that does not know it. */

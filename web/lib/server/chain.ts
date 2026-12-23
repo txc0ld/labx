@@ -46,6 +46,16 @@ export function chain(): PublicClient {
   return (reader ??= createPublicClient({ chain: network.chain, transport: transport(), batch }));
 }
 
+let asker: PublicClient | undefined;
+
+/**
+ * For contracts that somebody else wrote. Each question goes out on its own: within one call, a contract that uses up all the
+ * gas would spoil the answers of the others, and a call that fails as a whole would look like a refusal of each question.
+ */
+export function strangers(): PublicClient {
+  return (asker ??= createPublicClient({ chain: network.chain, transport: transport() }));
+}
+
 /** The chain's own time in Unix seconds, of the same block as the reads made with it. */
 export async function chainTime(): Promise<number> {
   const address = network.chain.contracts!.multicall3!.address as Address;
@@ -71,7 +81,7 @@ export async function gasPrice(): Promise<{ maxFeePerGas: bigint; maxPriorityFee
   return { maxFeePerGas: maxFeePerGas * 2n, maxPriorityFeePerGas };
 }
 
-/** The contract's own refusal, or null when it was the node or the connection that failed. */
+/** The contract's own refusal of a question that went out on its own, or null when the node or the connection failed. */
 export function refusal(error: unknown): { name?: string; reason?: string } | null {
   if (!(error instanceof BaseError)) return null;
   const found = error.walk(
@@ -82,8 +92,7 @@ export function refusal(error: unknown): { name?: string; reason?: string } | nu
   );
   if (!(found instanceof ContractFunctionRevertedError)) return found ? {} : null;
   // The library also puts a node's "internal error" in this class. Only a call that ran and failed counts as a refusal.
-  const ran = error.walk(cause => cause instanceof ExecutionRevertedError);
-  if (!found.data && !found.signature && !ran && !/revert/i.test(found.reason ?? "")) return null;
+  if (!found.data && !found.signature && !/revert/i.test(found.reason ?? "")) return null;
   return { name: found.data?.errorName, reason: found.reason };
 }
 

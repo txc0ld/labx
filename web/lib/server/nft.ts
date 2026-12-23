@@ -2,7 +2,7 @@ import { isAddressEqual, type Address } from "viem";
 import type { NftView } from "@/lib/raffle/api";
 import { nftAbi } from "@/lib/raffle/contract";
 import { explorerLink, network } from "@/lib/raffle/deployments";
-import { chain } from "./chain";
+import { chain, strangers } from "./chain";
 import { openSeaCollection, openSeaEnabled, openSeaNft, type OpenSeaCollection, type OpenSeaNft } from "./opensea";
 import { remember } from "./remember";
 
@@ -28,13 +28,10 @@ function picture(value: unknown): string | null {
 }
 
 async function fromChain(contract: Address, tokenId: bigint): Promise<NftView> {
+  const ask = isLabxCollection(contract) ? chain() : strangers();
   const [collection, uri] = await Promise.all([
-    chain()
-      .readContract({ address: contract, abi: nftAbi, functionName: "name" })
-      .catch(() => ""),
-    chain()
-      .readContract({ address: contract, abi: nftAbi, functionName: "tokenURI", args: [tokenId] })
-      .catch(() => "")
+    ask.readContract({ address: contract, abi: nftAbi, functionName: "name" }).catch(() => ""),
+    ask.readContract({ address: contract, abi: nftAbi, functionName: "tokenURI", args: [tokenId] }).catch(() => "")
   ]);
   const about = metadata(uri);
   const known = collection.trim().slice(0, 80) || "NFT";

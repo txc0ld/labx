@@ -186,7 +186,7 @@ dialog > div { display: grid; gap: 1rem; padding: 1.35rem; }
 
 /* --- one raffle --- */
 
-.raffle { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 1.5rem clamp(1.5rem, 4.5vw, 4.5rem); align-items: start; }
+.raffle { display: grid; grid-template: auto 1fr / minmax(0, 1.05fr) minmax(0, 1fr); gap: 1.5rem clamp(1.5rem, 4.5vw, 4.5rem); align-items: start; }
 .raffle-art { grid-row: 1 / span 2; position: sticky; top: 1.25rem; }
 .raffle-head { display: grid; gap: 0.9rem; }
 .raffle-head h1 { font-size: clamp(1.6rem, 3.1vw, 3rem); }
@@ -285,7 +285,7 @@ dialog > div { display: grid; gap: 1rem; padding: 1.35rem; }
 }
 @media (max-width: 800px) {
   /* The name and what is happening come before the picture, and so does a result. */
-  .raffle { grid-template-columns: minmax(0, 1fr); }
+  .raffle { grid-template: none / minmax(0, 1fr); }
   .raffle-art { grid-row: auto; position: static; order: 1; width: 100%; max-width: 32rem; }
   .raffle-body { order: 2; }
   .raffle[data-ended="true"] .raffle-art { order: 3; }

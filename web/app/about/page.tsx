@@ -17,7 +17,7 @@ export default function AboutPage() {
           <h2>What it does</h2>
           <p>
             A seller puts an NFT up for raffle and sets the packages. Buyers buy packages, each with a number of entries. Chainlink picks
-            the winner, the NFT is sent to them, and the seller is paid. LABx keeps a share of the sales, 5% today.
+            the winner, the NFT is sent to them, and the seller is paid. LABx keeps a share of the sales, which every raffle shows.
           </p>
         </section>
         <section>

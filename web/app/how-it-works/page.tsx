@@ -10,7 +10,10 @@ export const metadata: Metadata = {
 
 const BUY = [
   ["Pick a raffle", "Every NFT is from a verified collection, and the raffle contract holds it from the moment it's listed."],
-  ["Buy a package", "Each package gives you entries. One confirmation in your wallet, paid in USDC. You don't need any ETH."],
+  [
+    "Buy a package",
+    "Each package gives you entries. You pay in USDC. With most wallets that's one confirmation, and you don't need any ETH."
+  ],
   ["Wait for the draw", "If you win, the NFT is sent to your wallet by itself. If the raffle is called off, all of your money is."]
 ];
 const SELL = [
@@ -79,9 +82,9 @@ export default function HowItWorksPage() {
         <section>
           <h3>What does it cost?</h3>
           <p>
-            Buyers pay the price on the package, and LABx normally pays the network&apos;s fee for them. Sellers pay LABx a share of what
-            their raffle brings in, 5% today, and a small network fee to list. Every raffle shows its own share, and that never changes. If
-            a raffle is called off, LABx takes nothing.
+            Buyers pay the price on the package, and LABx normally pays the network&apos;s fee for them. Sellers pay a small network fee to
+            list, and LABx keeps a share of what their raffle brings in. They see that share before they list, and it never changes for a
+            raffle that is live. If a raffle is called off, LABx takes nothing.
           </p>
         </section>
         <section>

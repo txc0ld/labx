@@ -17,7 +17,7 @@ export function Outcome({
 }: {
   raffle: Raffle;
   position: Position | null;
-  /** What USDC refused to deliver to this visitor, from any raffle. Null while that is not known. Only "nothing" means it arrived. */
+  /** What USDC refused to deliver to this visitor, from any raffle. Null while that is not known. Read together with `position`. */
   owed: bigint | null;
   now: number;
 }) {
@@ -81,11 +81,9 @@ export function Outcome({
             {short(raffle.winner)} won your NFT. Your share is {usdc(sellerShare(sales(raffle), raffle.feeBps))} USDC.{" "}
             {!delivered
               ? "It's on its way to your wallet."
-              : owed === 0n
-                ? "It was sent to your wallet."
-                : owed === null
-                  ? "It has been paid out."
-                  : "It has been paid out. USDC that couldn't be sent to your wallet is waiting for you above."}
+              : owed
+                ? "It has been paid out. USDC that couldn't be sent to your wallet is waiting for you above."
+                : "It has been paid out."}
           </p>
         ) : (
           mine > 0n && <p>Not this time. Your {entries(mine)} were in the draw.</p>
