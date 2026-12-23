@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { network } from "@/lib/raffle/deployments";
 import { kindOf, log } from "@/lib/server/http";
 import { runRaffles, warn } from "@/lib/server/runner";
 
@@ -14,6 +15,7 @@ function allowed(request: Request): boolean {
 /** Vercel calls this every minute. */
 export async function GET(request: Request): Promise<Response> {
   if (!allowed(request)) return new Response("Not allowed", { status: 401 });
+  if (!network.deployment) return Response.json({ result: "not-open" });
   // A node that fails once is asked again before anyone is woken up.
   for (const wait of [3_000, 0]) {
     try {
