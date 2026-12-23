@@ -1,0 +1,109 @@
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
+  createPublicClient,
+  createWalletClient,
+  ExecutionRevertedError,
+  fallback,
+  http,
+  isHex,
+  keccak256,
+  size,
+  type Hex,
+  type PrivateKeyAccount,
+  type PublicClient
+} from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { foundry } from "viem/chains";
+import type { Deployment } from "@/lib/raffle/contract";
+import { network } from "@/lib/raffle/deployments";
+import { Refusal } from "./http";
+
+/** The raffle contract this site serves. */
+export function deployment(): Deployment {
+  if (!network.deployment) throw new Refusal(`LABx isn't open on ${network.name} yet.`, 503);
+  return network.deployment;
+}
+
+/** LABx's own node first, and the network's public one when that fails. */
+function transport() {
+  const own = process.env.LABX_RPC_URL || network.rpc;
+  const urls = network.chain.id === foundry.id ? [own] : [...new Set([own, network.rpc])];
+  return fallback(
+    urls.map(url => http(url, { batch: true, timeout: 4_000, retryCount: 0 })),
+    { retryCount: 1 }
+  );
+}
+
+let reader: PublicClient | undefined;
+
+/** Reads made at the same moment go out as one request. */
+export function chain(): PublicClient {
+  return (reader ??= createPublicClient({ chain: network.chain, transport: transport(), batch: { multicall: true } }));
+}
+
+/** The chain's own time in Unix seconds. Every "ended" and "expired" follows it. */
+export async function chainTime(): Promise<number> {
+  return Number((await chain().getBlock()).timestamp);
+}
+
+function key(name: "LABX_KEEPER_PRIVATE_KEY" | "LABX_VERIFIER_PRIVATE_KEY"): PrivateKeyAccount {
+  const value = process.env[name]?.trim();
+  if (!isHex(value) || size(value) !== 32) throw new Error(`${name} is missing or is not a private key.`);
+  return privateKeyToAccount(value);
+}
+
+/** The wallet that pays for draws, payouts, refunds and purchases. It holds a little ETH and has no rights. */
+export const keeper = () => key("LABX_KEEPER_PRIVATE_KEY");
+
+/** The key that vouches for listings. It holds nothing and can do nothing else. */
+export const verifier = () => key("LABX_VERIFIER_PRIVATE_KEY");
+
+/** What LABx's wallet is willing to pay for gas: enough for the price to double before the transaction is included. */
+export async function gasPrice(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }> {
+  const { maxFeePerGas, maxPriorityFeePerGas } = await chain().estimateFeesPerGas();
+  return { maxFeePerGas: maxFeePerGas * 2n, maxPriorityFeePerGas };
+}
+
+/** The contract's own refusal, or null when it was the node or the connection that failed. */
+export function refusal(error: unknown): { name?: string; reason?: string } | null {
+  if (!(error instanceof BaseError)) return null;
+  const found = error.walk(
+    cause =>
+      cause instanceof ContractFunctionRevertedError ||
+      cause instanceof ExecutionRevertedError ||
+      cause instanceof ContractFunctionZeroDataError
+  );
+  if (!(found instanceof ContractFunctionRevertedError)) return found ? {} : null;
+  // The library also puts a node's "internal error" in this class. A real refusal carries data or says "reverted".
+  if (!found.data && !found.signature && !/revert/i.test(found.reason ?? "")) return null;
+  return { name: found.data?.errorName, reason: found.reason };
+}
+
+const NONCE_TAKEN = /nonce too low|replacement transaction underpriced/i;
+/** Every kind of node has its own words for this. */
+const ALREADY_SENT = /already ?(known|imported|exists)|known transaction/i;
+
+/**
+ * Sends a call to the raffle contract from LABx's wallet. Two servers can pick the same nonce at the same moment. The one
+ * that comes second reads it again and retries. The node estimates the gas, which fails if the call would.
+ */
+export async function send(call: { data: Hex; value?: bigint }, price?: Awaited<ReturnType<typeof gasPrice>>): Promise<Hex> {
+  const account = keeper();
+  const wallet = createWalletClient({ account, chain: network.chain, transport: transport() });
+  const fees = price ?? (await gasPrice());
+  for (let attempt = 1; ; attempt++) {
+    const request = await wallet.prepareTransactionRequest({ to: deployment().raffle, ...call, ...fees, type: "eip1559" });
+    // Others can buy between the estimate and the block, which can cost this call a little more.
+    const signed = await wallet.signTransaction({ ...request, gas: (request.gas * 5n) / 4n });
+    try {
+      return await chain().sendRawTransaction({ serializedTransaction: signed });
+    } catch (error) {
+      const message = error instanceof BaseError ? `${error.message} ${error.details}` : "";
+      if (ALREADY_SENT.test(message)) return keccak256(signed);
+      if (attempt === 5 || !NONCE_TAKEN.test(message)) throw error;
+      await new Promise(done => setTimeout(done, attempt * 100 + Math.random() * 200));
+    }
+  }
+}

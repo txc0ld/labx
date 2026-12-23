@@ -63,6 +63,9 @@ export const nftAbi = parseAbi([
   "function name() view returns (string)",
   "function tokenURI(uint256 tokenId) view returns (string)",
   "function supportsInterface(bytes4 interfaceId) view returns (bool)",
+  "function balanceOf(address owner) view returns (uint256)",
+  "function tokenOfOwnerByIndex(address owner, uint256 index) view returns (uint256)",
+  "function owner() view returns (address)",
   "function safeTransferFrom(address from, address to, uint256 tokenId, bytes data)"
 ]);
 

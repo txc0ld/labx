@@ -6,18 +6,16 @@ import type { Order } from "./order";
 import type { Raffle } from "./raffle";
 import type { Funds, Position } from "./read";
 
-/** An NFT as the site shows it. The name and picture come from the token's own metadata, never from the seller. */
+/** An NFT as the site shows it. The name and picture come from the token or a trusted source, never from the seller. */
 export type NftView = {
   contract: Address;
   tokenId: bigint;
   name: string;
-  /** https, or a data: image kept on chain. Null when the token has none that is safe to show. */
+  /** https, or a data: image kept on the chain. Null when there is none. */
   image: string | null;
-  /** The token's metadata address when only a visitor's browser may fetch it. */
-  metadataUrl: string | null;
   collection: string;
   /** Who vouches for the collection, and where a buyer can see that for themselves. */
-  verified: { source: "LABx" | "OpenSea"; url: string | null } | null;
+  verifiedBy: { source: "LABx" | "OpenSea"; url: string | null };
 };
 
 export type RaffleItem = { raffle: Raffle; nft: NftView };
@@ -33,6 +31,8 @@ export type Api = {
   "GET /api/raffles/[id]/purchases": { data: { purchases: Purchase[] } };
   /** What an account holds, sells and has entered. */
   "GET /api/accounts/[address]": { data: { funds: Funds; positions: { id: bigint; position: Position }[] } };
+  /** The NFTs in a wallet that can be raffled here. Pasting a link works even when this finds nothing. */
+  "GET /api/accounts/[address]/nfts": { data: { nfts: NftView[] } };
   /** Checks the NFT against a trusted source and the terms against LABx's rules, and signs them. */
   "POST /api/raffles/permit": {
     body: { seller: Address; nft: Address; tokenId: bigint; terms: ListingTerms };
@@ -40,8 +40,11 @@ export type Api = {
   };
   /** The check alone, while the seller is still choosing. */
   "POST /api/raffles/check": { body: { seller: Address; nft: Address; tokenId: bigint }; data: { nft: NftView } };
-  /** Sends a purchase the buyer signed. Sending the same order again is safe: it can only ever be collected once. */
-  "POST /api/raffles/purchase": { body: { order: Order; signature: Hex }; data: { hash: Hex } };
+  /**
+   * Sends a purchase the buyer signed. Sending the same order again is safe: it can only ever be collected once. The hash is
+   * null when it already has been.
+   */
+  "POST /api/raffles/purchase": { body: { order: Order; signature: Hex }; data: { hash: Hex | null } };
   "GET /api/transactions/[hash]": { data: { status: "pending" | "success" | "failed" } };
 };
 

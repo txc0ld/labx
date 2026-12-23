@@ -8,7 +8,7 @@ import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {LabxRaffleV4} from "../../src/LabxRaffleV4.sol";
 
-/// @dev Six decimals, an issuer blocklist and payment by signature (EIP-3009), like USDC.
+/// @dev Six decimals, an issuer blocklist, payment by signature (EIP-3009) and the same words for a refusal, like USDC.
 contract TestUsdc is ERC20("USD Coin", "USDC"), EIP712("USDC", "2") {
     enum Reply {
         True,
@@ -72,7 +72,8 @@ contract TestUsdc is ERC20("USD Coin", "USDC"), EIP712("USDC", "2") {
     }
 
     function _update(address from, address to, uint256 amount) internal override {
-        require(!blocked[from] && !blocked[to], "blocked");
+        require(!blocked[from] && !blocked[to], "Blacklistable: account is blacklisted");
+        require(from == address(0) || balanceOf(from) >= amount, "ERC20: transfer amount exceeds balance");
         super._update(from, to, amount);
     }
 }

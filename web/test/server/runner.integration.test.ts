@@ -1,0 +1,256 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { keccak256, parseAbi, toHex, type PrivateKeyAccount } from "viem";
+import type { ListingTerms } from "@/lib/raffle/listing";
+import { RECOVERY_DELAY, sellerShare } from "@/lib/raffle/raffle";
+import { raffleChain, type RaffleChain } from "../raffle/chain";
+import { catchMail, runChain, serveFrom, type Mail } from "./setup";
+
+const USDC = 1_000_000n;
+const TERMS = keccak256(toHex("terms"));
+const moody = parseAbi(["function mint(address to, uint256 tokenId)", "function set(uint8 mood)"]);
+const NORMAL = 0;
+const REFUSE = 2;
+
+const wrongBooks = vi.hoisted(() => ({ id: 0n, crash: false }));
+vi.mock("@/lib/raffle/books", async original => {
+  const real = await original<typeof import("@/lib/raffle/books")>();
+  const bookProblems: typeof real.bookProblems = (raffle, purchases) => {
+    if (raffle.id !== wrongBooks.id) return real.bookProblems(raffle, purchases);
+    if (wrongBooks.crash) throw new TypeError("something nobody thought of");
+    return ["the money held"];
+  };
+  return { ...real, bookProblems };
+});
+
+describe.runIf(runChain)("the draw runner, against the real contract", () => {
+  let chain: RaffleChain;
+  let run: typeof import("@/lib/server/runner").runRaffles;
+  let mails: Mail[];
+  let snapshot: string;
+  let token = 1000n;
+
+  beforeAll(async () => {
+    chain = await raffleChain();
+    serveFrom(chain);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    mails = catchMail();
+    run = (await import("@/lib/server/runner")).runRaffles;
+  }, 60_000);
+  afterAll(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    chain?.close();
+  });
+  beforeEach(async () => {
+    snapshot = (await chain.rpc("evm_snapshot")) as string;
+    mails.length = 0;
+    Object.assign(wrongBooks, { id: 0n, crash: false });
+  });
+  afterEach(() => chain.rpc("evm_revert", [snapshot]));
+
+  const terms = async (changes: Partial<ListingTerms> = {}): Promise<ListingTerms> => ({
+    endsAt: (await chain.now()) + 3600,
+    minEntrants: 2,
+    feeBps: 500,
+    packages: [{ price: 10n * USDC, entries: 1, supply: 100 }],
+    ...changes
+  });
+  const list = async (changes: Partial<ListingTerms> = {}) => chain.list(token++, await terms(changes));
+  async function buy(id: bigint, ...buyers: PrivateKeyAccount[]) {
+    for (const buyer of buyers) {
+      await chain.mintUsdc(buyer.address, 10n * USDC);
+      await chain.approve(buyer, 10n * USDC);
+      await chain.call(buyer, "buy", [id, 0n, 1, TERMS]);
+    }
+  }
+  /** One run of the runner, once everything it sent is in a block. */
+  async function tick() {
+    const report = await run();
+    await chain.rpc("evm_mine");
+    return Object.fromEntries(report.outcomes.map(({ id, step, result }) => [id, `${step} ${result}`]));
+  }
+
+  it("carries every raffle to its end, whatever each one needs, and then rests", async () => {
+    const { seller, alice, bob, runner } = chain.people;
+    const [wins, short, selling] = [await list(), await list({ minEntrants: 3 }), await list({ endsAt: (await chain.now()) + 90_000 })];
+    for (const id of [wins, short, selling]) await buy(id, alice, bob);
+    const paidIn = { alice: await chain.balance(alice.address), bob: await chain.balance(bob.address) };
+    expect(await tick()).toEqual({});
+
+    await chain.warp(3600);
+    expect(await tick()).toEqual({ [wins.toString()]: "draw sent", [short.toString()]: "cancel sent" });
+    expect(await tick()).toEqual({ [short.toString()]: "refund sent" });
+    expect(await chain.balance(alice.address)).toBe(paidIn.alice + 10n * USDC);
+    expect(await chain.balance(bob.address)).toBe(paidIn.bob + 10n * USDC);
+    expect(await tick()).toEqual({});
+
+    await chain.answer(1n);
+    expect(await tick()).toEqual({ [wins.toString()]: "settle sent" });
+    const paid = await chain.read(wins);
+    expect(paid).toMatchObject({ phase: "settled", winner: bob.address, balance: 0n });
+    expect(await chain.ownerOf(paid.tokenId)).toBe(bob.address);
+    expect(await chain.balance(seller.address)).toBe(sellerShare(20n * USDC, 500));
+    expect(await tick()).toEqual({});
+    expect((await chain.read(selling)).phase).toBe("open");
+    // The change from Chainlink's fee came back, so a draw costs well under a hundredth of an ETH.
+    expect(await chain.client.getBalance({ address: runner.address })).toBeGreaterThan(99n * 10n ** 18n);
+  });
+
+  it("does no harm when two runs overlap", async () => {
+    const { alice, bob, carol } = chain.people;
+    const ids = [await list({ minEntrants: 3 }), await list(), await list({ minEntrants: 3 })];
+    for (const id of ids) await buy(id, alice, bob);
+    await buy(ids[1], carol);
+    await chain.warp(3600);
+    await Promise.all([run(), run()]);
+    await chain.rpc("evm_mine");
+    await Promise.all([run(), run(), run()]);
+    await chain.rpc("evm_mine");
+    await chain.answer(5n);
+    await Promise.all([run(), run()]);
+    await chain.rpc("evm_mine");
+    expect(await tick()).toEqual({});
+    for (const id of [ids[0], ids[2]]) expect(await chain.read(id)).toMatchObject({ phase: "cancelled", balance: 0n, nftHeld: false });
+    expect(await chain.read(ids[1])).toMatchObject({ phase: "settled", balance: 0n });
+    expect(await chain.balance(chain.deployment.raffle)).toBe(0n);
+  });
+
+  it("refunds a raffle with more buyers than fit in one transaction", async () => {
+    const id = await list({ minEntrants: 100 });
+    const { mnemonicToAccount } = await import("viem/accounts");
+    const crowd = Array.from({ length: 53 }, (_, addressIndex) =>
+      mnemonicToAccount("legal winner thank year wave sausage worth useful legal winner thank yellow", { addressIndex })
+    );
+    for (const buyer of crowd) await chain.rpc("anvil_setBalance", [buyer.address, toHex(10n ** 18n)]);
+    for (const buyer of crowd) await buy(id, buyer as unknown as PrivateKeyAccount);
+    await chain.warp(3600);
+    await tick();
+    expect(await tick()).toEqual({ [id.toString()]: "refund sent" });
+    expect(await chain.read(id)).toMatchObject({ balance: 0n });
+    for (const buyer of crowd) expect(await chain.balance(buyer.address)).toBe(10n * USDC);
+  }, 30_000);
+
+  it("keeps trying a prize that cannot be delivered, refunds everyone after three days, and never holds up another raffle", async () => {
+    const { seller, alice, bob } = chain.people;
+    const nft = await chain.deploy("Hostile.t.sol", "MoodyNft");
+    const wallet = chain.wallet(seller);
+    const mood = async (next: number) =>
+      chain.mined(await wallet.writeContract({ address: nft, abi: moody, functionName: "set", args: [next] }));
+    await chain.mined(await wallet.writeContract({ address: nft, abi: moody, functionName: "mint", args: [seller.address, 1n] }));
+    const stuck = await chain.listOwned(seller, nft, 1n, await terms());
+    const fine = await list();
+    for (const id of [stuck, fine]) await buy(id, alice, bob);
+    await chain.warp(3600);
+    await tick();
+    // Chainlink answers both, in the order they were asked: the newest raffle comes first.
+    await chain.answer(0n);
+    expect((await chain.read(stuck)).phase).toBe("drawn");
+    await mood(REFUSE);
+    expect(await tick()).toMatchObject({ [stuck.toString()]: "settle sent" });
+    expect(await chain.read(stuck)).toMatchObject({ phase: "drawn", deliveryFailed: true });
+    expect(await tick()).toMatchObject({ [stuck.toString()]: "settle waiting" });
+    expect(mails.find(({ key }) => key.includes(`waiting/${stuck}/settle`))?.text).toContain("The NFT cannot be sent to the winner.");
+    await chain.warp(RECOVERY_DELAY);
+    expect(await tick()).toMatchObject({ [stuck.toString()]: "settle sent" });
+    expect(await chain.read(stuck)).toMatchObject({ phase: "cancelled", nftHeld: true });
+    expect(await tick()).toMatchObject({ [stuck.toString()]: "refund sent" });
+    expect(await tick()).toMatchObject({ [stuck.toString()]: "return-nft waiting" });
+    await mood(NORMAL);
+    expect(await tick()).toMatchObject({ [stuck.toString()]: "return-nft sent" });
+    expect(await chain.read(stuck)).toMatchObject({ balance: 0n, nftHeld: false });
+    // The other raffle's draw was requested first and never answered, so it ended in refunds too, on its own.
+    expect(await chain.read(fine)).toMatchObject({ phase: "cancelled", balance: 0n, nftHeld: false });
+  });
+
+  it("never draws a raffle whose books do not add up", async () => {
+    const { alice, bob } = chain.people;
+    const [bad, good] = [await list(), await list()];
+    for (const id of [bad, good]) await buy(id, alice, bob);
+    wrongBooks.id = bad;
+    await chain.warp(3600);
+    expect(await tick()).toEqual({ [bad.toString()]: "draw books-wrong", [good.toString()]: "draw sent" });
+    expect((await chain.read(bad)).phase).toBe("open");
+    expect(mails.find(({ key }) => key.includes(`books-wrong/${bad}`))?.text).toContain("the money held");
+    wrongBooks.id = 0n;
+    expect(await tick()).toEqual({ [bad.toString()]: "draw sent" });
+  });
+
+  it("carries on with the others when one raffle goes wrong in a way nobody thought of, and tells LABx if it lasts", async () => {
+    const { alice, bob } = chain.people;
+    const [first, broken, last] = [await list(), await list(), await list()];
+    for (const id of [first, broken, last]) await buy(id, alice, bob);
+    Object.assign(wrongBooks, { id: broken, crash: true });
+    await chain.warp(3600);
+    expect(await tick()).toEqual({
+      [last.toString()]: "draw sent",
+      [broken.toString()]: "draw failed",
+      [first.toString()]: "draw sent"
+    });
+    expect(mails.filter(({ key }) => key.includes("failed"))).toEqual([]);
+    await chain.warp(11 * 60);
+    expect(await tick()).toEqual({ [broken.toString()]: "draw failed" });
+    expect(mails.find(({ key }) => key.includes(`failed/${broken}/draw`))?.subject).toBe(`LABx: Raffle ${broken} is not moving`);
+    wrongBooks.crash = false;
+    wrongBooks.id = 0n;
+    expect(await tick()).toEqual({ [broken.toString()]: "draw sent" });
+  });
+
+  it("stops and asks for ETH when it has too little", async () => {
+    const { alice, bob, runner } = chain.people;
+    const id = await list();
+    await buy(id, alice, bob);
+    await chain.warp(3600);
+    await chain.rpc("anvil_setBalance", [runner.address, toHex(10n ** 16n - 1n)]);
+    expect((await run()).result).toBe("low-funds");
+    expect((await chain.read(id)).phase).toBe("open");
+    expect(mails.find(({ subject }) => subject === "LABx: The draw runner is out of ETH")?.text).toContain(runner.address);
+    await chain.rpc("anvil_setBalance", [runner.address, toHex(10n ** 16n)]);
+    expect(await tick()).toEqual({ [id.toString()]: "draw sent" });
+  });
+
+  it("tells LABx about a new raffle, under one key however often it runs", async () => {
+    const id = await list({ endsAt: null });
+    await run();
+    await run();
+    const listed = mails.filter(({ subject }) => subject.startsWith("LABx: new raffle"));
+    expect(new Set(listed.map(({ key }) => key))).toEqual(new Set([`${chain.deployment.raffle}/listed/${id}`]));
+    expect(listed[0].text).toContain("Entry: 10 USDC, 1 entries, 100 for sale");
+    expect(listed[0].text).toContain("No end date");
+    await chain.warp(16 * 60);
+    mails.length = 0;
+    await run();
+    expect(mails).toEqual([]);
+  });
+
+  describe("its address on the site", () => {
+    const call = async (authorization?: string) => {
+      const { GET } = await import("@/app/api/cron/raffles/route");
+      return GET(new Request("http://localhost/api/cron/raffles", { headers: authorization ? { authorization } : {} }));
+    };
+
+    it("answers only to the scheduler", async () => {
+      for (const wrong of [undefined, "", "Bearer ", "Bearer wrong", "Bearer undefined", "test cron secret"]) {
+        expect((await call(wrong)).status).toBe(401);
+      }
+      const right = await call("Bearer test cron secret");
+      expect(right.status).toBe(200);
+      expect(await right.json()).toMatchObject({ result: "done" });
+      // Without a secret nobody gets in, not even by guessing what "nothing" looks like.
+      for (const missing of ["", undefined]) {
+        vi.stubEnv("CRON_SECRET", missing);
+        for (const guess of ["Bearer ", "Bearer", "Bearer undefined"]) expect((await call(guess)).status).toBe(401);
+      }
+      vi.stubEnv("CRON_SECRET", "test cron secret");
+    });
+
+    it("tells LABx when it cannot run at all", async () => {
+      vi.stubEnv("LABX_KEEPER_PRIVATE_KEY", "not a key");
+      expect((await call("Bearer test cron secret")).status).toBe(503);
+      expect(mails.map(({ subject }) => subject)).toEqual(["LABx: The draw runner can't run"]);
+      expect(JSON.stringify(mails)).not.toContain("not a key");
+      const { testKey } = await import("../raffle/chain");
+      vi.stubEnv("LABX_KEEPER_PRIVATE_KEY", testKey("runner"));
+      expect((await call("Bearer test cron secret")).status).toBe(200);
+    }, 15_000);
+  });
+});

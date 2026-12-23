@@ -28,7 +28,8 @@ const mocks = parseAbi([
   "function calculateRequestPriceNative(uint32 callbackGas, uint32 words) view returns (uint256)",
   "function estimateRequestPriceNative(uint32 callbackGas, uint32 words, uint256 gasPrice) view returns (uint256)",
   "function lastId() view returns (uint256)",
-  "function fulfill(uint256 id, uint256 word) returns (bool ok)"
+  "function fulfill(uint256 id, uint256 word) returns (bool ok)",
+  "function mint() returns (uint256 tokenId)"
 ]);
 
 type Artifact = { abi: Abi; bytecode: { object: Hex } };
@@ -49,7 +50,8 @@ async function freePort(): Promise<number> {
   });
 }
 
-const key = (name: string) => privateKeyToAccount(keccak256(toHex(`LABx test account: ${name}`)));
+export const testKey = (name: string): Hex => keccak256(toHex(`LABx test account: ${name}`));
+const key = (name: string) => privateKeyToAccount(testKey(name));
 
 /** A local chain with the raffle contract, test USDC, a test collection and a stand-in for Chainlink. */
 export async function raffleChain() {
@@ -97,6 +99,7 @@ export async function raffleChain() {
   const vrf = await deploy("Fixture.sol", "TestVrf");
   const config = { owner: owner.address, treasury: treasury.address, verifier: verifier.address, feeBps: 500, usdc, vrf };
   const raffle = await deploy("LabxRaffleV4.sol", "LabxRaffleV4", [config]);
+  const art = await deploy("LabxTestArt.sol", "LabxTestArt");
   const deployment: Deployment = { chainId: foundry.id, raffle, block: 0n, usdc, usdcName: "USDC", vrf };
   await mined(await wallet(owner).writeContract({ address: raffle, abi: mocks, functionName: "setPaused", args: [false] }));
 
@@ -107,6 +110,8 @@ export async function raffleChain() {
     url,
     deployment,
     nft,
+    /** The free test NFTs, as anyone can mint them on Sepolia. */
+    art,
     people,
     treasury,
     verifier,
@@ -128,7 +133,9 @@ export async function raffleChain() {
     },
     /** Sends a transaction to the raffle contract and waits for it. */
     async call(account: PrivateKeyAccount, functionName: string, args: readonly unknown[], value?: bigint) {
-      return mined(await wallet(account).writeContract({ address: raffle, abi: raffleAbi, functionName, args, value } as never));
+      return mined(
+        await wallet(account).writeContract({ address: raffle, abi: [...raffleAbi, ...mocks], functionName, args, value } as never)
+      );
     },
     balance: (account: Address) => client.readContract({ address: usdc, abi: usdcAbi, functionName: "balanceOf", args: [account] }),
     ownerOf: (tokenId: bigint) => client.readContract({ address: nft, abi: nftAbi, functionName: "ownerOf", args: [tokenId] }),
@@ -138,6 +145,9 @@ export async function raffleChain() {
     async mintNft(to: Address, tokenId: bigint) {
       await mined(await wallet(deployer).writeContract({ address: nft, abi: mocks, functionName: "mint", args: [to, tokenId] }));
     },
+    async mintArt(account: PrivateKeyAccount) {
+      await mined(await wallet(account).writeContract({ address: art, abi: mocks, functionName: "mint" }));
+    },
     async block(account: Address, value: boolean) {
       await mined(await wallet(deployer).writeContract({ address: usdc, abi: mocks, functionName: "setBlocked", args: [account, value] }));
     },
@@ -145,20 +155,27 @@ export async function raffleChain() {
       await mined(await wallet(account).writeContract({ address: usdc, abi: usdcAbi, functionName: "approve", args: [raffle, amount] }));
     },
     /** LABx's signature for a listing, as its server gives it. */
-    async permit(seller: Address, tokenId: bigint, terms: ListingTerms) {
+    async permit(seller: Address, tokenId: bigint, terms: ListingTerms, collection: Address = nft) {
       const expiresAt = BigInt((await now()) + 3600);
-      const signature = await verifier.signTypedData(permitTypedData({ deployment, seller, nft, tokenId, terms, expiresAt }));
+      const signature = await verifier.signTypedData(permitTypedData({ deployment, seller, nft: collection, tokenId, terms, expiresAt }));
       return { expiresAt, signature };
     },
-    /** Mints an NFT to the seller and lists it in one transaction. */
-    async list(tokenId: bigint, terms: ListingTerms, seller: PrivateKeyAccount = people.seller): Promise<bigint> {
-      await this.mintNft(seller.address, tokenId);
-      const permit = await this.permit(seller.address, tokenId, terms);
+    /** Lists an NFT the seller already has, in one transaction. */
+    async listOwned(seller: PrivateKeyAccount, collection: Address, tokenId: bigint, terms: ListingTerms): Promise<bigint> {
+      const permit = await this.permit(seller.address, tokenId, terms, collection);
       await mined(
-        await wallet(seller).sendTransaction(listingTransaction({ raffle, seller: seller.address, nft, tokenId, terms, permit }))
+        await wallet(seller).sendTransaction(
+          listingTransaction({ raffle, seller: seller.address, nft: collection, tokenId, terms, permit })
+        )
       );
       return client.readContract({ address: raffle, abi: raffleAbi, functionName: "raffleCount" });
     },
+    /** Mints an NFT to the seller and lists it. */
+    async list(tokenId: bigint, terms: ListingTerms, seller: PrivateKeyAccount = people.seller): Promise<bigint> {
+      await this.mintNft(seller.address, tokenId);
+      return this.listOwned(seller, nft, tokenId, terms);
+    },
+    deploy,
     async drawFee(gasPrice: bigint) {
       const gas = await client.readContract({ address: raffle, abi: raffleAbi, functionName: "CALLBACK_GAS" });
       return client.readContract({ address: vrf, abi: mocks, functionName: "estimateRequestPriceNative", args: [gas, 1, gasPrice] });
