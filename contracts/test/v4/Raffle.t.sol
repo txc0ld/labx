@@ -1,0 +1,513 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.24;
+
+import {VRFV2PlusClient} from "../../src/vendor/VRFV2PlusClient.sol";
+import {LabxRaffleV4} from "../../src/LabxRaffleV4.sol";
+import {RaffleFixture} from "./Fixture.sol";
+
+/// @dev One raffle from the first sale to its end, by the rules in docs/build/raffle-v4-20261224.md.
+contract RaffleTest is RaffleFixture {
+    // --- buying ---
+
+    function test_aBuyerPaysExactlyThePackagePriceAndGetsItsEntries() public {
+        uint256 id = _dated();
+        usdc.mint(alice, 100e6);
+        vm.startPrank(alice);
+        usdc.approve(address(raffle), 45e6);
+        vm.expectEmit(address(raffle));
+        emit LabxRaffleV4.Purchased(id, alice, 1, 1, 5, 45e6, TERMS);
+        raffle.buy(id, 1, 1, TERMS);
+        vm.stopPrank();
+
+        assertEq(usdc.balanceOf(alice), 55e6);
+        assertEq(usdc.balanceOf(address(raffle)), 45e6);
+        (uint256 paid, uint256 entries) = raffle.entrantOf(id, alice);
+        assertEq(paid, 45e6);
+        assertEq(entries, 5);
+        assertEq(raffle.totalEntries(id), 5);
+        assertEq(_raffle(id).sales, 45e6);
+        assertEq(_raffle(id).packagesLeft, 119);
+    }
+
+    function test_entrantsAreCountedOncePerWallet() public {
+        uint256 id = _dated();
+        _buy(alice, id, 0, 1);
+        _buy(alice, id, 0, 4);
+        _buy(alice, id, 1, 1);
+        assertEq(_raffle(id).entrants, 1);
+        _buy(bob, id, 0, 1);
+        assertEq(_raffle(id).entrants, 2);
+    }
+
+    function test_theSellerCannotEnterTheirOwnRaffle() public {
+        uint256 id = _dated();
+        vm.prank(seller);
+        vm.expectRevert(LabxRaffleV4.SellerCannotEnter.selector);
+        raffle.buy(id, 0, 1, TERMS);
+    }
+
+    function test_nobodyCanBuyMoreThanIsLeft() public {
+        uint256 id = _dated();
+        _buy(alice, id, 1, 19);
+        vm.startPrank(bob);
+        vm.expectRevert(LabxRaffleV4.NotEnoughLeft.selector);
+        raffle.buy(id, 1, 2, TERMS);
+        vm.expectRevert(LabxRaffleV4.NotEnoughLeft.selector);
+        raffle.buy(id, 1, 0, TERMS);
+        vm.expectRevert(LabxRaffleV4.NotEnoughLeft.selector);
+        raffle.buy(id, 2, 1, TERMS);
+        vm.stopPrank();
+        _buy(bob, id, 1, 1);
+    }
+
+    function test_salesStopAtTheEndDate() public {
+        uint256 id = _dated();
+        vm.warp(_raffle(id).endsAt - 1);
+        _buy(alice, id, 0, 1);
+        vm.warp(_raffle(id).endsAt);
+        vm.prank(bob);
+        vm.expectRevert(LabxRaffleV4.NotOnSale.selector);
+        raffle.buy(id, 0, 1, TERMS);
+    }
+
+    function test_withoutEnoughUsdcOrApprovalNothingChanges() public {
+        uint256 id = _dated();
+        usdc.mint(alice, 9e6);
+        vm.startPrank(alice);
+        vm.expectRevert();
+        raffle.buy(id, 0, 1, TERMS);
+        usdc.approve(address(raffle), 10e6);
+        vm.expectRevert();
+        raffle.buy(id, 0, 1, TERMS);
+        vm.stopPrank();
+        assertEq(_raffle(id).entrants, 0);
+        assertEq(raffle.purchaseCount(id), 0);
+    }
+
+    function test_theLargestPossibleRaffleDoesNotOverflow() public {
+        uint256 id = _send(1, _listing(1, 0, 1, _onePackage(type(uint64).max, type(uint32).max, type(uint32).max)));
+        _buy(alice, id, 0, type(uint32).max);
+        uint256 sales = uint256(type(uint64).max) * type(uint32).max;
+        assertEq(_raffle(id).sales, sales);
+        assertEq(_paid(id, alice), sales);
+        assertEq(raffle.totalEntries(id), uint256(type(uint32).max) * type(uint32).max);
+    }
+
+    // --- ending ---
+
+    function test_sellingOutEndsTheRaffleAtOnce() public {
+        uint256 id = _send(1, _listing(1, block.timestamp + 7 days, 2, _onePackage(10e6, 1, 3)));
+        _buy(alice, id, 0, 2);
+        vm.warp(block.timestamp + 1 hours);
+        usdc.mint(bob, 10e6);
+        vm.startPrank(bob);
+        usdc.approve(address(raffle), 10e6);
+        vm.expectEmit(address(raffle));
+        emit LabxRaffleV4.Ended(id);
+        raffle.buy(id, 0, 1, TERMS);
+        vm.stopPrank();
+        assertEq(_raffle(id).endsAt, block.timestamp);
+        raffle.draw(id);
+        _assertPhase(id, LabxRaffleV4.Phase.Drawing);
+    }
+
+    function test_theSellerEndsAnOpenEndedRaffleOnceTheMinimumIsMet() public {
+        uint256 id = _openEnded();
+        _buy(alice, id, 0, 1);
+        vm.startPrank(seller);
+        vm.expectRevert(LabxRaffleV4.MinimumNotMet.selector);
+        raffle.end(id);
+        vm.stopPrank();
+        _buy(bob, id, 0, 1);
+
+        vm.prank(stranger);
+        vm.expectRevert(LabxRaffleV4.CannotEnd.selector);
+        raffle.end(id);
+        vm.expectRevert(LabxRaffleV4.NotEnded.selector);
+        raffle.draw(id);
+
+        vm.prank(seller);
+        raffle.end(id);
+        vm.prank(carol);
+        vm.expectRevert(LabxRaffleV4.NotOnSale.selector);
+        raffle.buy(id, 0, 1, TERMS);
+        vm.prank(seller);
+        vm.expectRevert(LabxRaffleV4.CannotEnd.selector);
+        raffle.end(id);
+        raffle.draw(id);
+    }
+
+    function test_theSellerCannotEndADatedRaffleEarly() public {
+        uint256 id = _dated();
+        _twoEntrants(id);
+        vm.prank(seller);
+        vm.expectRevert(LabxRaffleV4.CannotEnd.selector);
+        raffle.end(id);
+    }
+
+    function test_anOpenEndedRaffleCanBeDrawnByAnyoneAfter180Days() public {
+        uint256 id = _openEnded();
+        _twoEntrants(id);
+        vm.warp(block.timestamp + 180 days);
+        vm.prank(stranger);
+        raffle.draw(id);
+        _assertPhase(id, LabxRaffleV4.Phase.Drawing);
+    }
+
+    // --- drawing ---
+
+    function test_drawAsksChainlinkOnceWithTheFixedSettings() public {
+        uint256 id = _dated();
+        _twoEntrants(id);
+        vm.expectRevert(LabxRaffleV4.NotEnded.selector);
+        raffle.draw(id);
+        vm.warp(_raffle(id).endsAt);
+        vm.prank(stranger);
+        raffle.draw(id);
+
+        assertEq(coordinator.requestCount(), 1);
+        (bytes32 lane, uint256 subId, uint16 confirmations, uint32 gasLimit, uint32 words, bytes memory extra) =
+            coordinator.lastRequest();
+        assertEq(lane, keccak256("lane"));
+        assertEq(subId, 77);
+        assertEq(confirmations, 3);
+        assertEq(gasLimit, CALLBACK_GAS);
+        assertEq(words, 1);
+        assertEq(extra, abi.encodeWithSelector(bytes4(keccak256("VRF ExtraArgsV1")), VRFV2PlusClient.ExtraArgsV1(true)));
+        assertEq(_raffle(id).requestedAt, block.timestamp);
+
+        vm.expectRevert(LabxRaffleV4.NotEnded.selector);
+        raffle.draw(id);
+    }
+
+    function test_noDrawBelowTheMinimum() public {
+        uint256 id = _dated();
+        _buy(alice, id, 0, 50);
+        vm.warp(_raffle(id).endsAt);
+        vm.expectRevert(LabxRaffleV4.MinimumNotMet.selector);
+        raffle.draw(id);
+    }
+
+    function test_everyEntryWinsForTheBuyerWhoHoldsIt() public {
+        uint256 id = _dated();
+        _twoEntrants(id);
+        _buy(alice, id, 0, 2);
+        uint256 requestId = _endAndDraw(id);
+        address[10] memory holders = [alice, alice, alice, bob, bob, bob, bob, bob, alice, alice];
+        assertEq(raffle.totalEntries(id), holders.length);
+        for (uint256 entry; entry < holders.length; ++entry) {
+            uint256 snapshot = vm.snapshotState();
+            // Any word with this remainder must pick the same entry.
+            uint256 word = entry + holders.length * (type(uint256).max / holders.length - 1);
+            assertTrue(coordinator.fulfill(requestId, word));
+            assertEq(_raffle(id).winner, holders[entry]);
+            assertEq(_raffle(id).randomWord, word);
+            assertTrue(vm.revertToState(snapshot));
+        }
+    }
+
+    /// @dev Compares the contract's search with counting through the purchases one by one.
+    function testFuzz_winnerMatchesCountingThroughThePurchases(uint256 seed, uint8 rawCount, uint256 word) public {
+        uint256 count = bound(rawCount, 1, 40);
+        uint256 id = _send(1, _listing(1, block.timestamp + 1 days, 1, _packages()));
+        address[] memory buyers = new address[](count);
+        uint256[] memory entries = new uint256[](count);
+        uint256 total;
+        for (uint256 i; i < count; ++i) {
+            uint256 draw = uint256(keccak256(abi.encode(seed, i)));
+            buyers[i] = address(uint160(0x1000 + draw % 7));
+            bool small = draw >> 8 & 1 == 0;
+            uint32 quantity = small ? uint32(1 + (draw >> 16) % 2) : 1;
+            if (!small && i >= 20) (small, quantity) = (true, 1);
+            _buy(buyers[i], id, small ? 0 : 1, quantity);
+            entries[i] = small ? quantity : 5 * uint256(quantity);
+            total += entries[i];
+        }
+        assertEq(raffle.totalEntries(id), total);
+        assertTrue(coordinator.fulfill(_endAndDraw(id), word));
+        uint256 entry = word % total;
+        uint256 i;
+        while (entry >= entries[i]) entry -= entries[i++];
+        assertEq(_raffle(id).winner, buyers[i]);
+    }
+
+    /// @dev The largest raffle has 2^32 - 1 purchases, which takes 32 search steps. Measures the cost per step and
+    ///      checks that 32 of them still fit the callback gas.
+    function test_theCallbackHasEnoughGasForTheLargestRaffle() public {
+        (uint256 small, uint256 smallSteps) = _callbackGas(4);
+        (uint256 large, uint256 largeSteps) = _callbackGas(256);
+        uint256 perStep = (large - small) / (largeSteps - smallSteps);
+        uint256 worst = large + perStep * (32 - largeSteps);
+        emit log_named_uint("callback gas per search step", perStep);
+        emit log_named_uint("callback gas for the largest raffle", worst);
+        assertLt(worst, CALLBACK_GAS * 9 / 10);
+    }
+
+    /// @dev Makes one real purchase and writes the others straight into storage, since the search only reads the list.
+    function _callbackGas(uint256 purchases) internal returns (uint256 used, uint256 steps) {
+        uint256 id = _list(block.timestamp + 1 days, 1);
+        _buy(alice, id, 0, 1);
+        bytes32 list = keccak256(abi.encode(id, _purchasesSlot(id)));
+        vm.store(address(raffle), list, bytes32(purchases));
+        for (uint256 i = 1; i < purchases; ++i) {
+            bytes32 item = bytes32(uint256(keccak256(abi.encode(list))) + i);
+            vm.store(address(raffle), item, bytes32((i + 1) << 160 | uint160(alice)));
+        }
+        assertEq(raffle.totalEntries(id), purchases);
+        vm.warp(_raffle(id).endsAt);
+        raffle.draw(id);
+        uint256[] memory words = new uint256[](1);
+        words[0] = purchases - 1;
+        uint256 requestId = coordinator.lastId();
+        vm.cool(address(raffle));
+        vm.prank(address(coordinator));
+        uint256 before = gasleft();
+        raffle.rawFulfillRandomWords(requestId, words);
+        used = before - gasleft();
+        _assertPhase(id, LabxRaffleV4.Phase.Drawn);
+        while (2 ** steps < purchases) ++steps;
+    }
+
+    /// @dev The slot of the purchase lists, found by looking for the length of a list with one purchase.
+    function _purchasesSlot(uint256 id) internal view returns (uint256 slot) {
+        while (uint256(vm.load(address(raffle), keccak256(abi.encode(id, slot)))) != raffle.purchaseCount(id)) ++slot;
+    }
+
+    function test_onlyChainlinkCanAnswerAndOnlyOnce() public {
+        uint256 id = _dated();
+        _twoEntrants(id);
+        uint256 requestId = _endAndDraw(id);
+        uint256[] memory words = new uint256[](1);
+        vm.prank(safe);
+        vm.expectRevert(LabxRaffleV4.NotCoordinator.selector);
+        raffle.rawFulfillRandomWords(requestId, words);
+
+        // An unknown request changes nothing.
+        vm.prank(address(coordinator));
+        raffle.rawFulfillRandomWords(requestId + 1, words);
+        _assertPhase(id, LabxRaffleV4.Phase.Drawing);
+
+        assertTrue(coordinator.fulfill(requestId, 0));
+        assertEq(_raffle(id).winner, alice);
+        assertTrue(coordinator.fulfill(requestId, 3));
+        assertEq(_raffle(id).winner, alice);
+    }
+
+    /// @dev Before the limit only the result counts, from the limit on only the refund does.
+    function test_aResultAndARefundAreNeverBothPossible() public {
+        uint256 id = _dated();
+        _twoEntrants(id);
+        uint256 requestId = _endAndDraw(id);
+        uint256 limit = block.timestamp + 3 days;
+
+        vm.warp(limit - 1);
+        vm.prank(stranger);
+        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+        raffle.cancel(id);
+        vm.prank(safe);
+        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+        raffle.cancel(id);
+        uint256 snapshot = vm.snapshotState();
+        coordinator.fulfill(requestId, 0);
+        _assertPhase(id, LabxRaffleV4.Phase.Drawn);
+        assertTrue(vm.revertToState(snapshot));
+
+        vm.warp(limit);
+        coordinator.fulfill(requestId, 0);
+        _assertPhase(id, LabxRaffleV4.Phase.Drawing);
+        vm.prank(stranger);
+        raffle.cancel(id);
+        _assertPhase(id, LabxRaffleV4.Phase.Cancelled);
+        coordinator.fulfill(requestId, 0);
+        _assertPhase(id, LabxRaffleV4.Phase.Cancelled);
+        assertEq(_raffle(id).winner, address(0));
+    }
+
+    // --- paying out ---
+
+    function test_settleSendsTheNftAndTheMoneyWithoutAnyClaim() public {
+        uint256 id = _drawn(4); // Bob holds entries 3 to 7.
+        vm.expectEmit(address(raffle));
+        emit LabxRaffleV4.Settled(id, bob, seller, 71.25e6, 3.75e6);
+        vm.prank(stranger);
+        raffle.settle(id);
+
+        assertEq(nft.ownerOf(1000), bob);
+        assertEq(usdc.balanceOf(seller), 71.25e6); // 95% of 75 USDC
+        assertEq(usdc.balanceOf(treasury), 3.75e6); // 5%
+        assertEq(usdc.balanceOf(address(raffle)), 0);
+        assertEq(raffle.heldBy(address(nft), 1000), 0);
+        _assertPhase(id, LabxRaffleV4.Phase.Settled);
+
+        vm.expectRevert(LabxRaffleV4.NotDrawn.selector);
+        raffle.settle(id);
+        vm.prank(safe);
+        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+        raffle.cancel(id);
+        vm.expectRevert(LabxRaffleV4.NotCancelled.selector);
+        raffle.refund(id, _addresses(alice));
+    }
+
+    function test_settleNeedsAResult() public {
+        uint256 id = _dated();
+        _twoEntrants(id);
+        vm.expectRevert(LabxRaffleV4.NotDrawn.selector);
+        raffle.settle(id);
+        _endAndDraw(id);
+        vm.expectRevert(LabxRaffleV4.NotDrawn.selector);
+        raffle.settle(id);
+    }
+
+    /// @dev Nobody can call off a raffle once its winner is known, however long the payout takes.
+    function test_aWinIsNeverCancelled() public {
+        uint256 id = _drawn(0);
+        vm.warp(block.timestamp + 365 days);
+        address[3] memory callers = [safe, seller, bob];
+        for (uint256 i; i < callers.length; ++i) {
+            vm.prank(callers[i]);
+            vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+            raffle.cancel(id);
+        }
+        raffle.settle(id);
+        assertEq(nft.ownerOf(1000), alice);
+    }
+
+    function testFuzz_sellerAndFeeAddUpToSales(uint64 price, uint32 quantity, uint16 feeBps) public {
+        price = uint64(bound(price, 1, 1e15));
+        quantity = uint32(bound(quantity, 1, 1e6));
+        feeBps = uint16(bound(feeBps, 0, 1000));
+        vm.prank(safe);
+        raffle.setFee(feeBps);
+        uint256 id = _send(1, _listing(1, 0, 1, _onePackage(price, 1, quantity)));
+        _buy(alice, id, 0, quantity);
+        raffle.draw(id);
+        coordinator.fulfill(coordinator.lastId(), 0);
+        raffle.settle(id);
+        uint256 sales = uint256(price) * quantity;
+        assertEq(usdc.balanceOf(treasury), sales * feeBps / 10_000);
+        assertEq(usdc.balanceOf(seller) + usdc.balanceOf(treasury), sales);
+        assertEq(usdc.balanceOf(address(raffle)), 0);
+    }
+
+    // --- calling it off ---
+
+    function test_belowTheMinimumEveryoneGetsEverythingBack() public {
+        uint256 id = _list(block.timestamp + 7 days, 3);
+        _twoEntrants(id);
+        vm.prank(stranger);
+        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+        raffle.cancel(id);
+
+        vm.warp(_raffle(id).endsAt);
+        vm.prank(stranger);
+        raffle.cancel(id);
+        assertEq(nft.ownerOf(1000), seller);
+        assertEq(raffle.heldBy(address(nft), 1000), 0);
+
+        vm.prank(stranger);
+        raffle.refund(id, _addresses(alice, bob));
+        assertEq(usdc.balanceOf(alice), 30e6);
+        assertEq(usdc.balanceOf(bob), 45e6);
+        assertEq(usdc.balanceOf(address(raffle)), 0);
+        assertEq(usdc.balanceOf(treasury), 0);
+    }
+
+    function test_aRefundIsPaidOnceHoweverOftenItIsAsked() public {
+        uint256 id = _dated();
+        _twoEntrants(id);
+        vm.expectRevert(LabxRaffleV4.NotCancelled.selector);
+        raffle.refund(id, _addresses(alice));
+        vm.prank(safe);
+        raffle.cancel(id);
+        raffle.refund(id, _addresses(alice, alice));
+        raffle.refund(id, _addresses(alice, stranger));
+        assertEq(usdc.balanceOf(alice), 30e6);
+        assertEq(usdc.balanceOf(stranger), 0);
+        assertEq(usdc.balanceOf(address(raffle)), 45e6);
+        (uint256 paid, uint256 entries) = raffle.entrantOf(id, alice);
+        assertEq(paid, 0);
+        assertEq(entries, 3);
+    }
+
+    function test_theSellerCanCancelOnlyUntilTheMinimumIsMet() public {
+        uint256 id = _dated();
+        _buy(alice, id, 0, 1);
+        uint256 snapshot = vm.snapshotState();
+        vm.prank(seller);
+        raffle.cancel(id);
+        _assertPhase(id, LabxRaffleV4.Phase.Cancelled);
+        assertTrue(vm.revertToState(snapshot));
+
+        _buy(bob, id, 0, 1);
+        vm.prank(seller);
+        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+        raffle.cancel(id);
+        vm.warp(_raffle(id).endsAt);
+        vm.prank(seller);
+        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+        raffle.cancel(id);
+    }
+
+    function test_theOwnerCanCancelUntilTheDrawIsRequested() public {
+        uint256 id = _dated();
+        _twoEntrants(id);
+        uint256 snapshot = vm.snapshotState();
+        vm.prank(safe);
+        raffle.cancel(id);
+        _assertPhase(id, LabxRaffleV4.Phase.Cancelled);
+        assertTrue(vm.revertToState(snapshot));
+        _endAndDraw(id);
+        vm.prank(safe);
+        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+        raffle.cancel(id);
+    }
+
+    function test_anUndrawnRaffleCanBeCalledOffByAnyoneAfterThreeDaysAndStillDrawnUntilThen() public {
+        uint256 id = _dated();
+        _twoEntrants(id);
+        uint256 limit = uint256(_raffle(id).endsAt) + 3 days;
+        vm.warp(limit - 1);
+        vm.prank(stranger);
+        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+        raffle.cancel(id);
+        vm.warp(limit);
+        uint256 snapshot = vm.snapshotState();
+        raffle.draw(id);
+        _assertPhase(id, LabxRaffleV4.Phase.Drawing);
+        assertTrue(vm.revertToState(snapshot));
+        vm.prank(stranger);
+        raffle.cancel(id);
+        vm.expectRevert(LabxRaffleV4.NotEnded.selector);
+        raffle.draw(id);
+    }
+
+    function test_aCancelledRaffleSellsNothing() public {
+        uint256 id = _dated();
+        vm.prank(seller);
+        raffle.cancel(id);
+        vm.prank(alice);
+        vm.expectRevert(LabxRaffleV4.NotOnSale.selector);
+        raffle.buy(id, 0, 1, TERMS);
+        vm.expectRevert(LabxRaffleV4.NothingToReturn.selector);
+        raffle.returnNft(id);
+    }
+
+    // --- reading ---
+
+    function test_purchasesCanBeReadInPages() public {
+        uint256 id = _dated();
+        _twoEntrants(id);
+        _buy(carol, id, 0, 2);
+        assertEq(raffle.purchaseCount(id), 3);
+        LabxRaffleV4.Purchase[] memory page = raffle.getPurchases(id, 1, 5);
+        assertEq(page.length, 2);
+        assertEq(page[0].buyer, bob);
+        assertEq(page[0].entriesEnd, 8);
+        assertEq(page[1].buyer, carol);
+        assertEq(page[1].entriesEnd, 10);
+        assertEq(raffle.getPurchases(id, 0, 1).length, 1);
+        assertEq(raffle.getPurchases(id, 3, 5).length, 0);
+        assertEq(raffle.getPurchases(id, 1, type(uint256).max).length, 2);
+        assertEq(raffle.contractVersion(), 4);
+    }
+}
