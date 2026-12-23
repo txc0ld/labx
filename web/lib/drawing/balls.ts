@@ -1,0 +1,67 @@
+/** Balls in a round drum, seen from above. They roll where the drum leans, and push each other aside. */
+
+export type Ball = { x: number; y: number; vx: number; vy: number };
+
+export const BALL = 14.5;
+const STEP = 1 / 120;
+
+/** Moves the balls on by `seconds`. `pull` is the slope they roll down. Returns how fast the fastest one still is. */
+export function roll(balls: Ball[], inside: number, pull: readonly [number, number], seconds: number): number {
+  const room = inside - BALL;
+  let fastest = 0;
+  for (let left = Math.min(seconds, 0.05); left > 0; left -= STEP) {
+    for (const ball of balls) {
+      ball.vx = (ball.vx + pull[0] * STEP) * 0.992;
+      ball.vy = (ball.vy + pull[1] * STEP) * 0.992;
+      ball.x += ball.vx * STEP;
+      ball.y += ball.vy * STEP;
+    }
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < balls.length; i++) {
+        const one = balls[i];
+        for (let k = i + 1; k < balls.length; k++) bump(one, balls[k]);
+        const far = Math.hypot(one.x, one.y);
+        if (far <= room) continue;
+        const [nx, ny] = [one.x / far, one.y / far];
+        one.x = nx * room;
+        one.y = ny * room;
+        const out = one.vx * nx + one.vy * ny;
+        if (out > 0) {
+          one.vx -= 1.3 * out * nx;
+          one.vy -= 1.3 * out * ny;
+        }
+      }
+    }
+  }
+  for (const { vx, vy } of balls) fastest = Math.max(fastest, Math.hypot(vx, vy));
+  return fastest;
+}
+
+function bump(one: Ball, other: Ball): void {
+  const [dx, dy] = [other.x - one.x, other.y - one.y];
+  const apart = Math.hypot(dx, dy) || 0.01;
+  const close = 2 * BALL - apart;
+  if (close <= 0) return;
+  const [nx, ny] = [dx / apart, dy / apart];
+  one.x -= (nx * close) / 2;
+  one.y -= (ny * close) / 2;
+  other.x += (nx * close) / 2;
+  other.y += (ny * close) / 2;
+  const towards = (one.vx - other.vx) * nx + (one.vy - other.vy) * ny;
+  if (towards <= 0) return;
+  const push = 0.6 * towards;
+  one.vx -= push * nx;
+  one.vy -= push * ny;
+  other.vx += push * nx;
+  other.vy += push * ny;
+}
+
+/** Some balls at rest, spread evenly from the middle out. The first one is the red one. */
+export function atRest(count: number, inside: number): Ball[] {
+  const room = inside - BALL;
+  return Array.from({ length: count }, (_, i) => {
+    const far = room * Math.sqrt((i + 0.35) / count);
+    const angle = i * 2.39996 + 0.6;
+    return { x: far * Math.cos(angle), y: far * Math.sin(angle), vx: 0, vy: 0 };
+  });
+}

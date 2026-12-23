@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { short } from "@/lib/site/format";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { chooseWallet, disconnect } from "@/lib/wallet/wallet";
+import { Icon } from "./Icon";
 
 export function WalletButton() {
   const { status, address } = useWallet();
@@ -27,7 +28,8 @@ export function WalletButton() {
 
   if (status !== "connected" || !address) {
     return (
-      <button type="button" className="btn compact quiet" aria-busy={status === "starting"} onClick={() => chooseWallet()}>
+      <button type="button" className="btn" aria-busy={status === "starting"} onClick={() => chooseWallet()}>
+        {status !== "starting" && <Icon name="wallet" />}
         Connect wallet
       </button>
     );
@@ -35,7 +37,8 @@ export function WalletButton() {
   const shut = () => void (menu.current && (menu.current.open = false));
   return (
     <details ref={menu} className="menu">
-      <summary className="btn compact quiet numbers" aria-label={`Wallet ${address}`}>
+      <summary className="btn numbers" aria-label={`Wallet ${address}`}>
+        <span className="lamp" style={{ background: "var(--green)" }} aria-hidden="true" />
         {short(address)}
       </summary>
       <ul>

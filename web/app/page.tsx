@@ -1,4 +1,5 @@
-import Link from "next/link";
+import { GoLink } from "@/components/Go";
+import { Machine } from "@/components/Machine";
 import { NotOpen } from "@/components/NotOpen";
 import { Raffles } from "@/components/raffle/Raffles";
 import { Title } from "@/components/Title";
@@ -8,19 +9,20 @@ import { listRaffles } from "@/lib/server/raffles";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
+  // When the chain cannot be read now, the page keeps trying from the browser.
+  const initial = network.deployment ? await listRaffles().catch(() => undefined) : undefined;
   return (
-    <div className="stack" style={{ gap: "clamp(1.75rem, 4vw, 3.25rem)" }}>
-      <div className="row apart" style={{ alignItems: "end" }}>
-        <div className="stack">
+    <div className="pages">
+      <section className="hero device">
+        <div className="hero-words">
           <Title>Win NFTs</Title>
           <p className="lede">Buy a package, get entries, and Chainlink picks the winner.</p>
+          <GoLink href="/sell">Raffle your NFT</GoLink>
         </div>
-        <Link className="btn" href="/sell">
-          Raffle your NFT
-        </Link>
-      </div>
-      {/* When the chain cannot be read now, the page keeps trying from the browser. */}
-      {network.deployment ? <Raffles initial={await listRaffles().catch(() => undefined)} /> : <NotOpen />}
+        {/* The prize in its window is a real one. */}
+        <Machine picture={initial?.data.raffles.find(({ nft }) => nft.image)?.nft.image} />
+      </section>
+      {network.deployment ? <Raffles initial={initial} /> : <NotOpen />}
     </div>
   );
 }

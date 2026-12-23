@@ -28,7 +28,7 @@ export function Raffles({ initial }: { initial?: Snapshot<Api["GET /api/raffles"
       <section className="stack" aria-labelledby="open-raffles">
         <div className="row apart">
           <h2 id="open-raffles">Open raffles</h2>
-          {selling.length > 0 && <p className="soft numbers">{count(selling.length, "raffle")}</p>}
+          {selling.length > 0 && <p className="label">{count(selling.length, "raffle")}</p>}
         </div>
         {selling.length > 0 ? (
           <ul className="cards">
@@ -40,7 +40,7 @@ export function Raffles({ initial }: { initial?: Snapshot<Api["GET /api/raffles"
           <div className="panel">
             <p>No raffles are open right now.</p>
             <div>
-              <Link className="btn lime" href="/sell">
+              <Link className="btn" href="/sell">
                 Raffle your NFT
               </Link>
             </div>

@@ -1,12 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { network } from "@/lib/raffle/deployments";
 import { start } from "@/lib/wallet/wallet";
-import { CursorTrail } from "./CursorTrail";
 import { WalletButton } from "./WalletButton";
 import { WalletWindow } from "./WalletWindow";
 
@@ -24,7 +22,6 @@ const MORE = [
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const [moving, setMoving] = useState(true);
   useEffect(start, []);
 
   const links = (pages: typeof PAGES) =>
@@ -38,23 +35,25 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <CursorTrail />
-      <div className="grain" data-moving={moving} aria-hidden="true" />
       <a className="skip" href="#content">
         Skip to content
       </a>
       <div className="shell">
         <header className="header">
-          {network.test && <p className="header-test">Test site. Nothing here has real value.</p>}
           <Link className="logo" href="/" aria-label="LABx, all raffles">
-            <Image src="/brand/labx-logo.png" alt="" width={1500} height={500} unoptimized priority />
+            LABx
           </Link>
+          <nav aria-label="Main">
+            <ul className="choice">{links(PAGES)}</ul>
+          </nav>
           <div className="header-wallet">
             <WalletButton />
           </div>
-          <nav aria-label="Main">
-            <ul>{links(PAGES)}</ul>
-          </nav>
+          {network.test && (
+            <p className="status header-test" data-lamp="red">
+              Test site. Nothing here has real value.
+            </p>
+          )}
         </header>
         <main id="content" tabIndex={-1}>
           {children}
@@ -63,9 +62,6 @@ export function Shell({ children }: { children: ReactNode }) {
           <nav aria-label="More">
             <ul>{links(MORE)}</ul>
           </nav>
-          <button type="button" className="link small grain-switch" aria-pressed={!moving} onClick={() => setMoving(!moving)}>
-            {moving ? "Pause the background" : "Move the background"}
-          </button>
           <p>© {new Date().getFullYear()} LABx</p>
         </footer>
       </div>

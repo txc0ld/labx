@@ -4,30 +4,31 @@ import { useEffect, useState } from "react";
 import { goesAhead, type Raffle } from "@/lib/raffle/raffle";
 import { count, timeLeft } from "@/lib/site/format";
 
-/** How close a raffle is to the entrants it needs. */
+/** How close a raffle is to the entrants it needs, as on a battery. */
 export function Progress({ raffle }: { raffle: Raffle }) {
   const { entrants, minEntrants, minimumWaived } = raffle;
   const met = goesAhead(raffle);
   const share = met ? 1 : entrants / minEntrants;
   return (
-    <div className="progress">
-      <div className="bar" data-met={met} data-empty={entrants === 0} aria-hidden="true">
-        <div style={{ width: `${share * 100}%` }} />
-      </div>
-      <p className="small numbers">
+    <div className="meter">
+      <p className="meter-value numbers">
         {met ? (
           <>
-            <strong>{minimumWaived ? "The seller goes ahead" : "Minimum reached"}</strong> · {count(entrants, "entrant")}
+            <strong>{count(entrants, "entrant")}</strong>{" "}
+            <span className="small soft">{minimumWaived ? "The seller goes ahead" : "Minimum reached"}</span>
           </>
         ) : (
           <>
             <strong>
               {entrants.toLocaleString("en-US")} of {minEntrants.toLocaleString("en-US")}
             </strong>{" "}
-            entrants needed
+            <span className="small soft">entrants needed</span>
           </>
         )}
       </p>
+      <div className="bar" data-met={met} data-empty={entrants === 0} aria-hidden="true">
+        <div style={{ width: `${share * 100}%` }} />
+      </div>
     </div>
   );
 }

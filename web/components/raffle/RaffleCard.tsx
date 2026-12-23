@@ -21,25 +21,28 @@ export function RaffleCard({ item, now }: { item: RaffleItem; now: number }) {
   const selling = onSale(raffle, now);
   return (
     <li className="card">
-      <Artwork nft={nft}>{!selling && raffle.winner ? <span className="badge purple">Won</span> : null}</Artwork>
-      <div className="stack" style={{ gap: "0.35rem" }}>
+      <Artwork nft={nft} />
+      <p className="status" data-lamp={selling ? "on" : raffle.winner ? "red" : undefined}>
+        {selling ? <Ends raffle={raffle} now={now} /> : raffle.winner ? "Won" : raffle.phase === "cancelled" ? "Called off" : "Ended"}
+      </p>
+      <div className="card-sheet">
         <h3>
           <Link href={`/raffle/${raffle.id}`}>{nft.name}</Link>
         </h3>
-        <p className="row apart small numbers">
-          {selling ? (
-            <>
-              <strong>From {usdc(raffle.packages[0].price)} USDC</strong>
-              <span className="soft">
-                <Ends raffle={raffle} now={now} />
+        {selling ? (
+          <>
+            <Progress raffle={raffle} />
+            <p className="row apart numbers">
+              <span className="small soft">{nft.collection}</span>
+              <span className="small">
+                <strong>From {usdc(raffle.packages[0].price)} USDC</strong>
               </span>
-            </>
-          ) : (
-            <span className="soft">{result(raffle, now)}</span>
-          )}
-        </p>
+            </p>
+          </>
+        ) : (
+          <p className="small soft">{result(raffle, now)}</p>
+        )}
       </div>
-      {selling && <Progress raffle={raffle} />}
     </li>
   );
 }
