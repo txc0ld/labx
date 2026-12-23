@@ -12,6 +12,8 @@ import { parseUsdc, usdc } from "@/lib/site/format";
 import { until, useChainTime, useLive, wentThrough, whatHappened } from "@/lib/site/live";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { chooseWallet, sendTransaction } from "@/lib/wallet/wallet";
+import { Go } from "../Go";
+import { Icon, Pips } from "../Icon";
 import { NftPicker } from "./NftPicker";
 
 /** The fields as the seller typed them. */
@@ -135,7 +137,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
       <fieldset className="stack" disabled={busy !== null}>
         <section className="panel part" aria-labelledby="part-nft">
           <h2 id="part-nft">
-            <span className="part-number">1</span> Your NFT
+            <span className="knob">1</span> Your NFT
           </h2>
           {status === "connected" && address ? (
             <NftPicker seller={address} chosen={nft} onChoose={setNft} />
@@ -150,9 +152,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
 
         <section className="panel part" aria-labelledby="part-price">
           <h2 id="part-price">
-            <span className="part-number" style={{ background: "var(--purple)" }}>
-              2
-            </span>{" "}
+            <span className="knob">2</span>
             Your price
           </h2>
           <div className="field">
@@ -191,15 +191,13 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
             <section className="panel part" aria-labelledby="part-packages">
               <div className="row apart">
                 <h2 id="part-packages">
-                  <span className="part-number" style={{ background: "var(--pink)" }}>
-                    3
-                  </span>{" "}
+                  <span className="knob">3</span>
                   Packages
                 </h2>
                 {own && wanted && (
                   <button
                     type="button"
-                    className="btn compact quiet"
+                    className="btn compact"
                     onClick={() => {
                       setOwn(false);
                       setProblem(null);
@@ -226,19 +224,22 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                   </div>
                 );
                 return (
-                  <div key={tier} className="offer" data-tier={tier} role="group" aria-label={`${tier} package`}>
-                    <strong>{tier}</strong>
+                  <div key={tier} className="offer" role="group" aria-label={`${tier} package`}>
+                    <span className="offer-name">
+                      <Pips rank={index} />
+                      {tier}
+                    </span>
                     {field("price", "Price in USDC", "decimal")}
                     {field("entries", "Entries", "numeric")}
                     {field("supply", "How many", "numeric")}
                     {draft.packages.length > 1 && index === draft.packages.length - 1 ? (
                       <button
                         type="button"
-                        className="remove"
+                        className="btn round remove"
                         aria-label={`Remove ${tier}`}
                         onClick={() => change({ ...draft, packages: draft.packages.slice(0, -1) })}
                       >
-                        ×
+                        <Icon name="close" />
                       </button>
                     ) : null}
                   </div>
@@ -248,7 +249,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                 <div>
                   <button
                     type="button"
-                    className="btn compact quiet"
+                    className="btn compact"
                     onClick={() => {
                       const next = suggestPackage(draft.packages.length, packages![0].price || 1_000_000n, whole(draft.minimum) || 10);
                       change({ ...draft, packages: [...draft.packages, typed(next)] });
@@ -262,9 +263,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
 
             <section className="panel part" aria-labelledby="part-rules">
               <h2 id="part-rules">
-                <span className="part-number" style={{ background: "var(--mint)" }}>
-                  4
-                </span>{" "}
+                <span className="knob">4</span>
                 Rules
               </h2>
               <div className="field">
@@ -283,9 +282,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                 </p>
               </div>
               <div className="field">
-                <span className="label" id="end-label">
-                  End
-                </span>
+                <span id="end-label">End</span>
                 <div className="row">
                   <div className="choice" role="radiogroup" aria-labelledby="end-label">
                     <label>
@@ -350,14 +347,9 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
           {wrong && <p className="problem">{wrong}</p>}
           {problem && <p className="notice">{problem}</p>}
         </div>
-        <button
-          type="submit"
-          className="btn wide"
-          aria-busy={busy !== null}
-          disabled={busy !== null || paused || !nft || !terms || wrong !== null}
-        >
+        <Go type="submit" aria-busy={busy !== null} disabled={busy !== null || paused || !nft || !terms || wrong !== null}>
           {busy ?? (paused ? "Listing is paused" : nft ? "List raffle" : "Choose your NFT first")}
-        </button>
+        </Go>
         <p className="small soft">
           One confirmation. Your wallet shows your NFT being sent to the LABx raffle, where it stays until the raffle ends. Your terms
           can&apos;t change after that.

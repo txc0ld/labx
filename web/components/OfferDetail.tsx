@@ -15,13 +15,13 @@ export function OfferDetail({ offer }: { offer: PartnerOffer }) {
         <Title>{offer.partner}</Title>
         <p className="lede">{offer.benefit}</p>
       </div>
-      <div className="offer-grid">
+      <div className="partners">
         <PartnerPass offer={offer} linked={false} />
         <section className="panel" style={{ alignContent: "start" }}>
           <h2>Not ready to use yet</h2>
           <p>The code and the details are on their way. Until then you can have a look at what {offer.partner} does.</p>
           <div>
-            <a className="btn quiet" href={offer.website} target="_blank" rel="noreferrer">
+            <a className="btn" href={offer.website} target="_blank" rel="noreferrer">
               {offer.websiteLabel}
             </a>
           </div>

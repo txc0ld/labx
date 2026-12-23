@@ -7,6 +7,7 @@ import { goesAhead, sales, sellerCanCancel, sellerCanGoAhead, sellerShare, type 
 import { count, usdc } from "@/lib/site/format";
 import { until, wentThrough, whatHappened } from "@/lib/site/live";
 import { sendTransaction } from "@/lib/wallet/wallet";
+import { Go } from "../Go";
 import { LocalTime } from "./Progress";
 
 /** What a seller sees of their own raffle while it sells: where it stands and what they can do. */
@@ -51,13 +52,11 @@ export function SellerPanel({
     }
   }
 
-  const button = (call: "goAhead" | "cancel", label: string, look = "") => (
-    <div>
-      <button type="button" className={`btn ${look}`} aria-busy={busy?.call === call} disabled={busy !== null} onClick={() => act(call)}>
-        {busy?.call === call ? busy.says : label}
-      </button>
-    </div>
-  );
+  const asked = (call: "goAhead" | "cancel") => ({
+    "aria-busy": busy?.call === call,
+    disabled: busy !== null,
+    onClick: () => void act(call)
+  });
 
   return (
     <section className="panel">
@@ -87,11 +86,15 @@ export function SellerPanel({
 
       {sellerCanGoAhead(raffle, now) && (
         <div className="stack" style={{ gap: "0.6rem" }}>
-          {button(
-            "goAhead",
-            met ? "End and pick a winner" : raffle.openEnded ? `End now with ${people}` : `Go ahead with ${people}`,
-            met ? "" : "lime"
-          )}
+          <Go {...asked("goAhead")}>
+            {busy?.call === "goAhead"
+              ? busy.says
+              : met
+                ? "End and pick a winner"
+                : raffle.openEnded
+                  ? `End now with ${people}`
+                  : `Go ahead with ${people}`}
+          </Go>
           <p className="small soft">
             {met || raffle.openEnded
               ? `Sales stop at once and a winner is picked. You receive ${usdc(share)} USDC.`
@@ -101,7 +104,11 @@ export function SellerPanel({
       )}
       {sellerCanCancel(raffle, now) && (
         <div className="stack" style={{ gap: "0.6rem" }}>
-          {button("cancel", "Cancel raffle", "quiet")}
+          <div>
+            <button type="button" className="btn" {...asked("cancel")}>
+              {busy?.call === "cancel" ? busy.says : "Cancel raffle"}
+            </button>
+          </div>
           <p className="small soft">
             Everyone is refunded in full and your NFT comes back to you. You can do this until the minimum is met.
           </p>

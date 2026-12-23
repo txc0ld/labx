@@ -28,7 +28,7 @@ type Hands = { open: number; spin: boolean; wake: () => void };
  * LABx's machine. It puts itself together once when the page opens, tips towards a mouse or a finger, and opens with the slider
  * below it. With `spin` the balls tumble, as they do while a winner is picked.
  */
-export function Machine({ picture, spin = false, children }: { picture?: string | null; spin?: boolean; children?: React.ReactNode }) {
+export function Machine({ picture, spin = false, numbered = false }: { picture?: string | null; spin?: boolean; numbered?: boolean }) {
   const [open, setOpen] = useState(1);
   const hands = useRef<Hands>({ open: 1, spin, wake: () => {} });
 
@@ -39,7 +39,8 @@ export function Machine({ picture, spin = false, children }: { picture?: string 
   }
   // The slider moves along while the machine puts itself together, which shows what it does.
   useEffect(() => {
-    if (still() && !spin) return;
+    // With its parts numbered it stays open, because that is what the numbers are for.
+    if (numbered || (still() && !spin)) return;
     let frame = 0;
     let begin = 0;
     const close = (now: number) => {
@@ -56,12 +57,11 @@ export function Machine({ picture, spin = false, children }: { picture?: string 
       clearTimeout(wait);
       cancelAnimationFrame(frame);
     };
-  }, [spin]);
+  }, [numbered, spin]);
 
   return (
     <div className="machine">
-      <Drawing hands={hands} picture={picture ?? null} />
-      {children}
+      <Drawing hands={hands} picture={picture ?? null} numbered={numbered} />
       {!spin && (
         <Slide
           label="Open the machine"
@@ -78,7 +78,15 @@ export function Machine({ picture, spin = false, children }: { picture?: string 
   );
 }
 
-const Drawing = memo(function Drawing({ hands, picture }: { hands: React.RefObject<Hands>; picture: string | null }) {
+const Drawing = memo(function Drawing({
+  hands,
+  picture,
+  numbered
+}: {
+  hands: React.RefObject<Hands>;
+  picture: string | null;
+  numbered: boolean;
+}) {
   const page = useRef<SVGSVGElement>(null);
   const id = useId();
 
@@ -220,9 +228,23 @@ const Drawing = memo(function Drawing({ hands, picture }: { hands: React.RefObje
           )}
         </g>
       ))}
+      {numbered &&
+        ARRIVES.numbers.map((mark, index) => (
+          <g key={index} className="number">
+            <path data-k={`number/${index}`} d={leader(mark)} />
+            <g data-k={`number/${index}/place`} transform={place(mark)}>
+              <circle r="17" />
+              <text dy="0.34em">{index + 1}</text>
+            </g>
+          </g>
+        ))}
     </svg>
   );
 });
+
+type Mark = Frame["numbers"][number];
+const leader = ({ from, to }: Mark) => `M${from[0].toFixed(1)} ${from[1].toFixed(1)}L${to[0].toFixed(1)} ${to[1].toFixed(1)}`;
+const place = ({ to }: Mark) => `translate(${to[0].toFixed(1)} ${to[1].toFixed(1)})`;
 
 /** The line on which everything is put together, between a part and the one below it. */
 const axis = ({ parts }: Frame, index: number) => {
@@ -240,6 +262,10 @@ function painter(svg: SVGSVGElement) {
     put("shadow", frame.shadow);
     put("opening", frame.opening);
     put("picture", frame.picture, "transform");
+    frame.numbers.forEach((mark, index) => {
+      put(`number/${index}`, leader(mark));
+      put(`number/${index}/place`, place(mark), "transform");
+    });
     frame.parts.forEach((part, index) => {
       if (index > 0) put(`${part.name}/axis`, axis(frame, index));
       for (const key of ["side", "wall", "floor", "face", "lines", "dots"] as const) put(`${part.name}/${key}`, part[key]);

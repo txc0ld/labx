@@ -11,6 +11,7 @@ import { Artwork, Verified } from "./Artwork";
 import { BuyPanel } from "./BuyPanel";
 import { CheckRaffle } from "./CheckRaffle";
 import { Outcome } from "./Outcome";
+import { Lines } from "./Lines";
 import { Ends, Progress } from "./Progress";
 import { onSale } from "./RaffleCard";
 import { SellerPanel } from "./SellerPanel";
@@ -31,7 +32,6 @@ export function RafflePage({
   const { address } = useWallet();
   const { snapshot, refresh } = useLive("GET /api/raffles/[id]", `/api/raffles/${id}`, { initial, seconds: 6 });
   const account = useLive("GET /api/accounts/[address]", address && `/api/accounts/${address}`, { seconds: 10 });
-  const [checking, setChecking] = useState(false);
   const now = useChainTime(snapshot?.now ?? 0);
 
   const refreshAccount = account.refresh;
@@ -40,14 +40,14 @@ export function RafflePage({
   const funds = account.snapshot?.data.funds ?? null;
   const position = account.snapshot?.data.positions.find(entry => entry.id === BigInt(id))?.position ?? null;
   const held = position?.entries ?? 0n;
-  // Read with every change, because each purchase adds one.
-  const path = checking || held > 0n ? `/api/raffles/${id}/purchases` : null;
-  const purchases = useLive("GET /api/raffles/[id]/purchases", path, { seconds: 15 });
+  const purchases = useLive("GET /api/raffles/[id]/purchases", `/api/raffles/${id}/purchases`, { seconds: 15 });
 
   if (!snapshot) {
     return (
-      <div className="panel" role="status">
-        <p className="waiting">Loading the raffle</p>
+      <div className="narrow">
+        <div className="panel" role="status">
+          <p className="waiting">Loading the raffle</p>
+        </div>
       </div>
     );
   }
@@ -59,22 +59,30 @@ export function RafflePage({
   const mine = list && holdings(list).filter(({ buyer }) => buyer === address);
 
   return (
-    <article className="raffle" data-ended={!selling}>
-      <header className="raffle-head">
-        <p className="row small">
-          <span className="soft">{nft.collection}</span>
-          <Verified nft={nft} />
-        </p>
-        <h1>{nft.name}</h1>
-        {selling && <Progress raffle={raffle} />}
-        <p className="numbers">
-          <Ends raffle={raffle} now={now} exact />
-        </p>
-      </header>
-      <div className="raffle-art">
+    <article className="raffle device">
+      <div className="raffle-stage">
         <Artwork nft={nft} eager />
+        <div className="raffle-reading">
+          <p className="status" data-lamp={selling ? "on" : raffle.winner ? "red" : undefined}>
+            <Ends raffle={raffle} now={now} />
+          </p>
+          <Lines raffle={raffle} purchases={list} me={address} />
+          <Progress raffle={raffle} />
+        </div>
       </div>
       <div className="raffle-body">
+        <header className="raffle-head">
+          <p className="row small">
+            <span className="soft">{nft.collection}</span>
+            <Verified nft={nft} />
+          </p>
+          <h1>{nft.name}</h1>
+          {selling && (
+            <p className="soft numbers">
+              <Ends raffle={raffle} now={now} exact />
+            </p>
+          )}
+        </header>
         {isNew && isSeller && selling && <Share name={nft.name} id={id} />}
         {funds && address && (
           <WaitingMoney owed={funds.owed} account={address} deployment={deployment} onDone={() => void refreshAccount()} />
@@ -106,11 +114,13 @@ export function RafflePage({
           />
         )}
         {!selling ? (
-          <Outcome raffle={raffle} position={position} owed={funds?.owed ?? null} now={now} />
+          <Outcome raffle={raffle} picture={nft.image} position={position} owed={funds?.owed ?? null} now={now} />
         ) : (
           isSeller && <SellerPanel raffle={raffle} deployment={deployment} now={now} readRaffle={readRaffle} />
         )}
-        <CheckRaffle item={item} purchases={list} onOpen={() => setChecking(true)} />
+      </div>
+      <div className="raffle-more">
+        <CheckRaffle item={item} purchases={list} />
         <p className="small soft">
           Raffle {id}, sold by {short(raffle.seller)}. LABx keeps {raffle.feeBps / 100}% of its sales. Its terms can&apos;t change.
         </p>
@@ -134,7 +144,7 @@ function Share({ name, id }: { name: string; id: string }) {
       <h2>Your raffle is live.</h2>
       <p>Anyone can enter now. Send the link to people who&apos;d love to win it.</p>
       <div>
-        <button type="button" className="btn lime" onClick={() => void share()}>
+        <button type="button" className="btn" onClick={() => void share()}>
           {copied ? "Link copied" : "Share the link"}
         </button>
       </div>

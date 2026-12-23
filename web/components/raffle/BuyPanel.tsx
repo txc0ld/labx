@@ -10,6 +10,9 @@ import { entries, oneIn, usdc } from "@/lib/site/format";
 import { usePurchase, type Offer } from "@/lib/site/usePurchase";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { chooseWallet } from "@/lib/wallet/wallet";
+import { Go } from "../Go";
+import { Icon } from "../Icon";
+import { Slide } from "../Slide";
 import { PackageCard } from "./PackageCard";
 
 /** Buying a package: choose, agree, confirm once in the wallet. Give it a key of the buyer's address. */
@@ -56,7 +59,7 @@ export function BuyPanel({
           <div>
             <button
               type="button"
-              className="btn quiet"
+              className="btn"
               onClick={() => {
                 purchase.more();
                 onDone();
@@ -96,8 +99,8 @@ export function BuyPanel({
       <p>{problem.says}</p>
       {offers.length > 0 && (
         <div className="row">
-          {offers.map((way, index) => (
-            <button key={way} type="button" className={`btn compact ${index > 0 ? "quiet" : ""}`} onClick={ways[way].act}>
+          {offers.map(way => (
+            <button key={way} type="button" className="btn compact" onClick={ways[way].act}>
               {ways[way].label}
             </button>
           ))}
@@ -130,8 +133,19 @@ export function BuyPanel({
     >
       <fieldset className="stack" disabled={busy}>
         <legend className="sr">Choose a package</legend>
-        <h2 aria-hidden="true">Choose a package</h2>
-        <div className="packs">
+        <div className="stack" style={{ gap: "0.35rem" }}>
+          <h2 className="label" aria-hidden="true">
+            Choose a package
+          </h2>
+          {offer && (
+            <p className="display" aria-hidden="true">
+              {offer.tier}
+              <i />
+              {usdc(offer.price)} USDC
+            </p>
+          )}
+        </div>
+        <div className="packs" data-count={raffle.packages.length}>
           {raffle.packages.map(item => (
             <PackageCard
               key={item.id}
@@ -147,37 +161,40 @@ export function BuyPanel({
 
       {offer ? (
         <>
-          <div className="total">
-            <div className="stepper" role="group" aria-label="How many">
-              <button
-                type="button"
-                className="btn quiet"
-                aria-label="One fewer"
-                disabled={busy || quantity <= 1}
-                onClick={() => setWanted(quantity - 1)}
-              >
-                −
-              </button>
+          <div className="amount" role="group" aria-label="How many">
+            <button
+              type="button"
+              className="btn round"
+              aria-label="One fewer"
+              disabled={busy || quantity <= 1}
+              onClick={() => setWanted(quantity - 1)}
+            >
+              <Icon name="minus" />
+            </button>
+            <Slide label="How many" value={quantity} least={1} most={most[chosen]} disabled={busy} onChange={setWanted}>
+              <Icon name="ticket" />
               <output aria-live="polite">{quantity}</output>
-              <button
-                type="button"
-                className="btn quiet"
-                aria-label="One more"
-                disabled={busy || quantity >= most[chosen]}
-                onClick={() => setWanted(quantity + 1)}
-              >
-                +
-              </button>
-            </div>
-            <p>
+            </Slide>
+            <button
+              type="button"
+              className="btn round"
+              aria-label="One more"
+              disabled={busy || quantity >= most[chosen]}
+              onClick={() => setWanted(quantity + 1)}
+            >
+              <Icon name="plus" />
+            </button>
+          </div>
+          <div className="box">
+            <p className="total">
               <span className="soft">{entries(adds)} for </span>
               <strong>{usdc(cost)} USDC</strong>
             </p>
+            <p className="small">
+              When the winner is picked, you have at least a <strong>{oneIn(held + adds, everyEntry)}</strong> chance, even if every package
+              sells. With the entries sold so far it would be {oneIn(held + adds, raffle.totalEntries + adds)}.
+            </p>
           </div>
-          <p className="small">
-            When the winner is picked, you have at least a <strong>{oneIn(held + adds, everyEntry)}</strong> chance, even if every package
-            sells. With the entries sold so far it would be {oneIn(held + adds, raffle.totalEntries + adds)}.
-          </p>
         </>
       ) : (
         <p className="notice" role="status">
@@ -198,7 +215,7 @@ export function BuyPanel({
         </span>
       </label>
 
-      <button type="submit" className="btn wide" aria-busy={busy} disabled={!busy && (!offer || short || paused)}>
+      <Go type="submit" aria-busy={busy} disabled={busy || !offer || short || paused}>
         {step.name === "wallet" || step.name === "working"
           ? step.says
           : paused
@@ -208,7 +225,7 @@ export function BuyPanel({
               : status === "connected"
                 ? `Buy for ${usdc(cost)} USDC`
                 : "Connect wallet to enter"}
-      </button>
+      </Go>
 
       <div aria-live="polite" className="stack">
         {short && !busy && (

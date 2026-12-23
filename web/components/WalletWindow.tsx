@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { chooseWallet, closedWindow, connectBrowserWallet, connectPhoneWallet, installedWallets, phoneWallets } from "@/lib/wallet/wallet";
+import { Icon } from "./Icon";
 
 /** Where a visitor picks a wallet. One for the whole site, opened with chooseWallet(). */
 export function WalletWindow() {
@@ -49,8 +50,8 @@ export function WalletWindow() {
       <div>
         <div className="row apart">
           <h2 id="wallet-window-title">Connect a wallet</h2>
-          <button type="button" className="btn quiet compact" onClick={() => chooseWallet(false)}>
-            Close
+          <button type="button" className="btn round" aria-label="Close" onClick={() => chooseWallet(false)}>
+            <Icon name="close" />
           </button>
         </div>
         <div className="wallets">
@@ -58,20 +59,22 @@ export function WalletWindow() {
             <button
               key={id}
               type="button"
-              className="btn quiet"
+              className="wallet"
               aria-busy={asking === name}
               onClick={() => connect(name, () => connectBrowserWallet(id))}
             >
-              {/* The picture comes with the wallet, as data. */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {icon && asking !== name ? <img src={icon} alt="" /> : null}
+              <span className="knob">
+                {/* The picture comes with the wallet, as data. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {icon ? <img src={icon} alt="" /> : <Icon name="wallet" />}
+              </span>
               {asking === name ? `Open ${name} to confirm` : name}
             </button>
           ))}
           {phoneWallets && (
             <button
               type="button"
-              className="btn quiet"
+              className="wallet"
               aria-busy={asking === "phone"}
               onClick={() =>
                 connect("phone", async () => {
@@ -81,10 +84,9 @@ export function WalletWindow() {
                 })
               }
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
-                <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
-                <path d="M10.5 18.5h3" strokeLinecap="round" />
-              </svg>
+              <span className="knob">
+                <Icon name="phone" />
+              </span>
               <span>
                 Wallet on a phone
                 <small>Scan a code, or open your wallet app</small>

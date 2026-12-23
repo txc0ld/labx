@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Machine } from "@/components/Machine";
 import { Title } from "@/components/Title";
 import { network } from "@/lib/raffle/deployments";
 
@@ -8,12 +9,16 @@ export const metadata: Metadata = {
   description: "How to win an NFT on LABx, how to raffle your own, and how the winner is picked."
 };
 
+/** The numbered parts of the machine. */
+const PARTS = [
+  ["The prize", "Every NFT is from a verified collection, and the raffle contract holds it from the moment it's listed."],
+  ["The entries", "Each package puts entries in the drum. Everyone can see who holds which ones."],
+  ["The draw", "Chainlink supplies one random number, and that decides which entry wins."],
+  ["The payout", "The NFT goes to the winner and the money to the seller, by themselves."]
+];
 const BUY = [
-  ["Pick a raffle", "Every NFT is from a verified collection, and the raffle contract holds it from the moment it's listed."],
-  [
-    "Buy a package",
-    "Each package gives you entries. You pay in USDC. With most wallets that's one confirmation, and you don't need any ETH."
-  ],
+  ["Pick a raffle", "Every raffle shows how many people it needs and when it ends."],
+  ["Buy a package", "You pay in USDC. With most wallets that's one confirmation, and you don't need any ETH."],
   ["Wait for the draw", "If you win, the NFT is sent to your wallet by itself. If the raffle is called off, all of your money is."]
 ];
 const SELL = [
@@ -26,7 +31,7 @@ const Steps = ({ steps }: { steps: string[][] }) => (
   <ol className="steps">
     {steps.map(([heading, text], index) => (
       <li key={heading}>
-        <span className="part-number" style={{ background: ["var(--lime)", "var(--purple)", "var(--pink)"][index] }} aria-hidden="true">
+        <span className="knob" aria-hidden="true">
           {index + 1}
         </span>
         <h3>{heading}</h3>
@@ -38,27 +43,35 @@ const Steps = ({ steps }: { steps: string[][] }) => (
 
 export default function HowItWorksPage() {
   return (
-    <div className="narrow stack" style={{ gap: "clamp(2rem, 4.5vw, 3.75rem)" }}>
-      <Title>How it works</Title>
-      <section className="stack" aria-labelledby="win">
-        <h2 id="win">Win an NFT</h2>
-        <Steps steps={BUY} />
-        <div>
-          <Link className="btn" href="/">
-            See open raffles
-          </Link>
+    <div className="pages">
+      <section className="explained device">
+        <Machine numbered />
+        <div className="stack" style={{ gap: "1.5rem" }}>
+          <Title>How it works</Title>
+          <Steps steps={PARTS} />
         </div>
       </section>
-      <section className="stack" aria-labelledby="sell">
-        <h2 id="sell">Raffle your own</h2>
-        <Steps steps={SELL} />
-        <div>
-          <Link className="btn lime" href="/sell">
-            Raffle your NFT
-          </Link>
-        </div>
-      </section>
-      <section className="panel text" aria-labelledby="fair">
+      <div className="pair">
+        <section className="panel" aria-labelledby="win">
+          <h2 id="win">Win an NFT</h2>
+          <Steps steps={BUY} />
+          <div>
+            <Link className="btn" href="/">
+              See open raffles
+            </Link>
+          </div>
+        </section>
+        <section className="panel" aria-labelledby="sell">
+          <h2 id="sell">Raffle your own</h2>
+          <Steps steps={SELL} />
+          <div>
+            <Link className="btn" href="/sell">
+              Raffle your NFT
+            </Link>
+          </div>
+        </section>
+      </div>
+      <section className="panel text two" aria-labelledby="fair">
         <h2 id="fair">Good to know</h2>
         <section>
           <h3>How is the winner picked?</h3>

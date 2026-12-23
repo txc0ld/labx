@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { GoLink } from "@/components/Go";
+import { Machine } from "@/components/Machine";
 import { Title } from "@/components/Title";
 
 export const metadata: Metadata = { title: "Page not found" };
 
 export default function NotFound() {
   return (
-    <div className="narrow stack" style={{ gap: "1.5rem" }}>
-      <Title>Not found</Title>
-      <p className="lede">There&apos;s nothing at this address.</p>
-      <div>
-        <Link className="btn" href="/">
-          See all raffles
-        </Link>
-      </div>
+    <div className="pages">
+      <section className="hero device">
+        <div className="hero-words">
+          <Title>Not found</Title>
+          <p className="lede">There&apos;s nothing at this address.</p>
+          <GoLink href="/">See all raffles</GoLink>
+        </div>
+        <Machine spin />
+      </section>
     </div>
   );
 }

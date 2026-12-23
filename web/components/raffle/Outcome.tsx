@@ -1,21 +1,26 @@
 "use client";
 
 import Link from "next/link";
+import { winningEntry } from "@/lib/raffle/books";
 import { explorerNft } from "@/lib/raffle/deployments";
 import { goesAhead, nextStep, RECOVERY_DELAY, sales, sellerShare, type Raffle } from "@/lib/raffle/raffle";
 import type { Position } from "@/lib/raffle/read";
 import { entries, short, usdc } from "@/lib/site/format";
 import { useWallet } from "@/lib/wallet/useWallet";
+import { Machine } from "../Machine";
 import { LocalTime } from "./Progress";
 
 /** What happened to a raffle that has stopped selling, told to whoever is looking. */
 export function Outcome({
   raffle,
+  picture,
   position,
   owed,
   now
 }: {
   raffle: Raffle;
+  /** The NFT's, for the window of the machine. */
+  picture: string | null;
   position: Position | null;
   /** What USDC refused to deliver to this visitor, from any raffle. Null while that is not known. Read together with `position`. */
   owed: bigint | null;
@@ -27,7 +32,7 @@ export function Outcome({
   const step = nextStep(raffle, now);
   const others = (
     <div>
-      <Link className="btn quiet" href="/">
+      <Link className="btn" href="/">
         See open raffles
       </Link>
     </div>
@@ -59,6 +64,7 @@ export function Outcome({
           </p>
         )}
         {others}
+        <Machine picture={picture} />
       </section>
     );
   }
@@ -66,9 +72,20 @@ export function Outcome({
   if (raffle.winner && (raffle.phase === "settled" || raffle.phase === "drawn")) {
     const [won, delivered] = [raffle.winner === address, raffle.phase === "settled"];
     const history = explorerNft(raffle.nft, raffle.tokenId);
+    const entry = winningEntry(raffle);
     return (
       <section className={won ? "panel won" : "panel"} aria-live="polite">
         <h2>{won ? "You won!" : isSeller ? "Sold" : `${short(raffle.winner)} won`}</h2>
+        {entry !== null && (
+          <div>
+            <p className="label">Winning entry</p>
+            <p className="display">
+              {entry.toLocaleString("en-US")}
+              <i />
+              of {raffle.totalEntries.toLocaleString("en-US")}
+            </p>
+          </div>
+        )}
         {raffle.deliveryFailed && !delivered ? (
           <p>
             The NFT&apos;s collection isn&apos;t letting it move right now. LABx keeps trying. If it still can&apos;t be sent by{" "}
@@ -94,10 +111,11 @@ export function Outcome({
               See your NFT
             </a>
           )}
-          <Link className="btn quiet" href="/">
+          <Link className="btn" href="/">
             See open raffles
           </Link>
         </div>
+        <Machine picture={picture} />
       </section>
     );
   }
@@ -107,6 +125,7 @@ export function Outcome({
       <h2 className="waiting">Picking the winner</h2>
       <p>Sales have stopped. Chainlink usually answers within a few minutes, and this page shows the winner by itself.</p>
       {mine > 0n && <p className="notice good">You have {entries(mine)} in the draw.</p>}
+      <Machine picture={picture} spin />
     </section>
   );
 }

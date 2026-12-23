@@ -9,7 +9,7 @@ export default function PrivacyPage() {
     <div className="reading stack" style={{ gap: "1.75rem" }}>
       <Title>Your data</Title>
       <p className="lede">LABx has no accounts, asks for no name or email address, and keeps no database of its visitors.</p>
-      <div className="text">
+      <div className="panel text">
         <section>
           <h2>Who we are</h2>
           <p>

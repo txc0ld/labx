@@ -173,6 +173,14 @@ export const PARTS: readonly Part[] = [
   { name: "prize", from: 78, to: 94, opens: 318, outline: tile(32, 11, WINDOW), shapes: [] }
 ];
 
+/** Numbers for the parts that a visitor should know, each at the end of a line that starts at the part. */
+const NUMBERED: { part: string; at: Point; away: Point }[] = [
+  { part: "prize", at: [WINDOW[0] + 32, WINDOW[1]], away: [74, -22] },
+  { part: "drum", at: [DRUM[0] - 104, DRUM[1] - 30], away: [-58, 62] },
+  { part: "chip", at: [DRUM[0] + 18, DRUM[1] + 40], away: [104, -118] },
+  { part: "coin", at: [-20, -63], away: [-74, 66] }
+];
+
 /** A part's outlines on the page. Each is an SVG path. */
 export type Drawn = {
   name: string;
@@ -196,6 +204,7 @@ export type Frame = {
   /** Lays a picture onto the prize. It is 2 wide, around the middle. */
   picture: string;
   shadow: string;
+  numbers: { from: Point; to: Point }[];
   /** Where the balls roll. */
   pull: Point;
 };
@@ -270,6 +279,11 @@ export function drawMachine(open: number, balls: readonly Ball[], lean: Point = 
     opening,
     picture: `matrix(${[e1[0] - o[0], e1[1] - o[1], e2[0] - o[0], e2[1] - o[1], o[0], o[1]].map(v => v.toFixed(3)).join(" ")})`,
     shadow: closed(put(base.outline, base.from + base.opens * t - 26)),
+    numbers: NUMBERED.map(({ part, at, away }) => {
+      const { to, opens } = PARTS.find(({ name }) => name === part)!;
+      const [from] = put([at], to + opens * t);
+      return { from, to: [from[0] + away[0], from[1] + away[1]] };
+    }),
     // Even lying flat, the balls gather a little towards the viewer.
     pull: [between(eye.flat[0], eye.upright[0], t), between(eye.flat[1] - 0.12, eye.upright[1], t)]
   };

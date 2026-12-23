@@ -121,7 +121,7 @@ export function NftPicker({
         <div className="row">
           <button
             type="button"
-            className="btn compact quiet"
+            className="btn compact"
             aria-busy={busy === "mint"}
             disabled={busy !== null}
             onClick={() => void mint(network.testArt!)}

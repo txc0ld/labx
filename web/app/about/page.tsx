@@ -12,7 +12,7 @@ export default function AboutPage() {
     <div className="reading stack" style={{ gap: "1.75rem" }}>
       <Title>About LABx</Title>
       <p className="lede">LABx is where people raffle NFTs, and where anyone can win one.</p>
-      <div className="text">
+      <div className="panel text">
         <section>
           <h2>What it does</h2>
           <p>
@@ -47,7 +47,7 @@ export default function AboutPage() {
         <Link className="btn" href="/how-it-works">
           How it works
         </Link>
-        <Link className="btn quiet" href="/rules">
+        <Link className="btn" href="/rules">
           Raffle rules
         </Link>
       </div>

@@ -9,7 +9,7 @@ export default function RulesPage() {
   return (
     <div className="reading stack" style={{ gap: "1.75rem" }}>
       <Title>Raffle rules</Title>
-      <div className="text">
+      <div className="panel text">
         {RULES.map(({ heading, text }) => (
           <section key={heading}>
             <h2>{heading}</h2>

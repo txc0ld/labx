@@ -11,7 +11,7 @@ import { Verified } from "./Artwork";
 const numbers = (first: bigint, last: bigint) => (first === last ? `Entry ${first}` : `Entries ${first} to ${last}`);
 
 /** Everything a visitor needs to check a raffle for themselves. All of it is worked out here, from the purchases. */
-export function CheckRaffle({ item, purchases, onOpen }: { item: RaffleItem; purchases: Purchase[] | null; onOpen: () => void }) {
+export function CheckRaffle({ item, purchases }: { item: RaffleItem; purchases: Purchase[] | null }) {
   const { raffle, nft } = item;
   const { address } = useWallet();
   const won = winningEntry(raffle);
@@ -21,8 +21,11 @@ export function CheckRaffle({ item, purchases, onOpen }: { item: RaffleItem; pur
   const problems = purchases && bookProblems(raffle, purchases);
 
   return (
-    <details className="panel" onToggle={event => event.currentTarget.open && onOpen()}>
-      <summary>Check this raffle</summary>
+    <details className="panel">
+      <summary>
+        Check this raffle
+        <span className="plus" aria-hidden="true" />
+      </summary>
       <div className="stack">
         <ul className="points">
           <li>
