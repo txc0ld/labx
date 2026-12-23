@@ -10,6 +10,7 @@ export function WalletWindow() {
   const window = useRef<HTMLDialogElement>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const latest = useRef(0);
   const wallets = choosing ? installedWallets() : [];
 
   useEffect(() => {
@@ -17,19 +18,21 @@ export function WalletWindow() {
     if (!choosing && window.current?.open) window.current.close();
   }, [choosing]);
 
-  async function connect(name: string, ask: () => Promise<void>) {
+  async function connect(name: string, ask: () => Promise<boolean>) {
+    const mine = ++latest.current;
     setAsking(name);
     setProblem(null);
     try {
-      await ask();
-      chooseWallet(false);
+      if (await ask()) chooseWallet(false);
     } catch (error) {
+      // Another wallet was chosen since.
+      if (mine !== latest.current) return;
       setProblem(
         saidNo(error) ? "Cancelled. Nothing was shared." : error instanceof Error ? error.message : "That didn't work. Try again."
       );
       chooseWallet();
     } finally {
-      setAsking(null);
+      if (mine === latest.current) setAsking(null);
     }
   }
 
@@ -74,7 +77,7 @@ export function WalletWindow() {
                 connect("phone", async () => {
                   // Its own window has to be on top.
                   chooseWallet(false);
-                  await connectPhoneWallet();
+                  return connectPhoneWallet();
                 })
               }
             >

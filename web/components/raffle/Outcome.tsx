@@ -9,7 +9,18 @@ import { useWallet } from "@/lib/wallet/useWallet";
 import { LocalTime } from "./Progress";
 
 /** What happened to a raffle that has stopped selling, told to whoever is looking. */
-export function Outcome({ raffle, position, now }: { raffle: Raffle; position: Position | null; now: number }) {
+export function Outcome({
+  raffle,
+  position,
+  owed,
+  now
+}: {
+  raffle: Raffle;
+  position: Position | null;
+  /** What USDC refused to deliver to this visitor, from any raffle. While there is some, nothing here says that money arrived. */
+  owed: bigint;
+  now: number;
+}) {
   const { address } = useWallet();
   const isSeller = address === raffle.seller;
   const mine = position?.entries ?? 0n;
@@ -32,8 +43,12 @@ export function Outcome({ raffle, position, now }: { raffle: Raffle; position: P
           Everyone gets a full refund, and the NFT goes back to the seller.
         </p>
         {mine > 0n && (
-          <p className={waiting ? "notice" : "notice good"}>
-            {waiting ? `Your ${usdc(position?.paid ?? 0n)} USDC is on its way back to your wallet.` : "Your money is back in your wallet."}
+          <p className={waiting || owed > 0n ? "notice" : "notice good"}>
+            {waiting
+              ? `Your ${usdc(position?.paid ?? 0n)} USDC is on its way back to your wallet.`
+              : owed > 0n
+                ? "USDC couldn't be sent back to your wallet. It's waiting for you above."
+                : "Your money is back in your wallet."}
           </p>
         )}
         {isSeller && (
@@ -61,8 +76,12 @@ export function Outcome({ raffle, position, now }: { raffle: Raffle; position: P
           <p>{delivered ? "The NFT is in your wallet." : "The NFT is on its way to your wallet. There's nothing you need to do."}</p>
         ) : isSeller ? (
           <p>
-            {short(raffle.winner)} won your NFT. {usdc(sellerShare(sales(raffle), raffle.feeBps))} USDC{" "}
-            {delivered ? "was sent to your wallet." : "is on its way to your wallet."}
+            {short(raffle.winner)} won your NFT. Your share is {usdc(sellerShare(sales(raffle), raffle.feeBps))} USDC.{" "}
+            {!delivered
+              ? "It's on its way to your wallet."
+              : owed > 0n
+                ? "USDC couldn't be sent to your wallet. It's waiting for you above."
+                : "It was sent to your wallet."}
           </p>
         ) : (
           mine > 0n && <p>Not this time. Your {entries(mine)} were in the draw.</p>

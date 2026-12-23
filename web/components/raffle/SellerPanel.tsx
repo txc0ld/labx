@@ -34,7 +34,7 @@ export function SellerPanel({
     setBusy({ call, says: "Confirm in your wallet" });
     try {
       const data = encodeFunctionData({ abi: raffleAbi, functionName: call, args: [raffle.id] });
-      const hash = await sendTransaction({ to: deployment.raffle, data });
+      const hash = await sendTransaction(raffle.seller, { to: deployment.raffle, data });
       setBusy({ call, says: "Waiting for the network" });
       const changed = await until(async () => {
         const next = await readRaffle();
@@ -89,7 +89,7 @@ export function SellerPanel({
           you do nothing, everyone is refunded and you get your NFT back.
         </p>
       )}
-      {met && !raffle.openEnded && <p>Nothing left to do. When it ends, a winner is picked and you&apos;re paid by itself.</p>}
+      {met && !raffle.openEnded && <p>Nothing left to do. When it ends, a winner is picked and you&apos;re paid without doing anything.</p>}
 
       {sellerCanGoAhead(raffle, now) && (
         <div className="stack" style={{ gap: "0.6rem" }}>

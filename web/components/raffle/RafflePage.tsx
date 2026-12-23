@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import type { RaffleItem } from "@/lib/raffle/api";
 import { holdings } from "@/lib/raffle/books";
 import type { Deployment } from "@/lib/raffle/contract";
-import { count, entries, short } from "@/lib/site/format";
+import { entries, short } from "@/lib/site/format";
 import { useChainTime, useLive, type Snapshot } from "@/lib/site/live";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { Artwork, Verified } from "./Artwork";
@@ -35,10 +35,6 @@ export function RafflePage({
   const now = useChainTime(snapshot?.now ?? 0);
 
   const refreshAccount = account.refresh;
-  const readEntries = useCallback(async () => {
-    const fresh = await refreshAccount();
-    return fresh && (fresh.data.positions.find(entry => entry.id === BigInt(id))?.position.entries ?? 0n);
-  }, [refreshAccount, id]);
   const readRaffle = useCallback(async () => (await refresh())?.data.raffle ?? null, [refresh]);
 
   const funds = account.snapshot?.data.funds ?? null;
@@ -92,17 +88,18 @@ export function RafflePage({
           </p>
         )}
         {!selling ? (
-          <Outcome raffle={raffle} position={position} now={now} />
+          <Outcome raffle={raffle} position={position} owed={funds?.owed ?? 0n} now={now} />
         ) : isSeller ? (
           <SellerPanel raffle={raffle} deployment={deployment} now={now} readRaffle={readRaffle} />
         ) : (
           <BuyPanel
+            // Another account is another buyer, with a purchase of its own.
+            key={address}
             raffle={raffle}
             deployment={deployment}
             held={held}
             funds={funds}
             now={now}
-            readEntries={readEntries}
             onDone={() => {
               void refresh();
               void refreshAccount();
@@ -112,7 +109,7 @@ export function RafflePage({
         )}
         <CheckRaffle item={item} purchases={list} onOpen={() => setChecking(true)} />
         <p className="small soft">
-          Raffle {id}, sold by {short(raffle.seller)}. {count(raffle.packages.length, "package")}, listed terms can&apos;t change.
+          Raffle {id}, sold by {short(raffle.seller)}. LABx keeps {raffle.feeBps / 100}% of its sales. Its terms can&apos;t change.
         </p>
       </div>
     </article>

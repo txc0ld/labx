@@ -6,11 +6,13 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint . --max-warnings 15",
-    "typecheck": "tsc --noEmit --noUnusedLocals --noUnusedParameters"
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit --noUnusedLocals --noUnusedParameters",
+    "test": "vitest run",
+    "test:chain": "RUN_CHAIN_INTEGRATION=1 vitest run test/raffle test/server",
+    "test:browser": "NEXT_PUBLIC_CHAIN_ID=31337 LABX_NEXT_DIST_DIR=.next-test next build && RUN_BROWSER=1 vitest run test/site"
   },
   "dependencies": {
     "@walletconnect/ethereum-provider": "2.26.1",

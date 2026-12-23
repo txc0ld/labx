@@ -68,7 +68,8 @@ export default function HowItWorksPage() {
           <h3>What if too few people enter?</h3>
           <p>
             Every raffle needs a minimum number of entrants. If it ends with fewer, everyone gets a full refund and the seller gets the NFT
-            back. The seller can agree to fewer while it&apos;s still on sale. Fewer people only makes your chance better.
+            back. The seller can agree to fewer while it&apos;s still on sale. Your chance is never worse than the one you were shown for
+            every package sold.
           </p>
         </section>
         <section>
@@ -78,8 +79,8 @@ export default function HowItWorksPage() {
         <section>
           <h3>What does it cost?</h3>
           <p>
-            Buyers pay the price on the package and nothing else. Sellers pay 5% of what their raffle brings in. If a raffle is called off,
-            nobody pays anything.
+            Buyers pay the price on the package, and LABx pays the network&apos;s fee for them. Sellers pay LABx 5% of what their raffle
+            brings in, and a small network fee to list. If a raffle is called off, LABx takes nothing.
           </p>
         </section>
         <section>

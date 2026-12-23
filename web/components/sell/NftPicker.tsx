@@ -53,7 +53,7 @@ export function NftPicker({
     setProblem(null);
     try {
       const data = encodeFunctionData({ abi: parseAbi(["function mint() returns (uint256)"]), functionName: "mint" });
-      const hash = await sendTransaction({ to: collection, data });
+      const hash = await sendTransaction(seller, { to: collection, data });
       const before = found?.length ?? 0;
       const nft = await until(async () => {
         await wentThrough(hash);

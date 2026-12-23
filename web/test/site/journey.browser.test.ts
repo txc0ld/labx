@@ -21,7 +21,7 @@ describe.runIf(runBrowser)("a raffle, as its people see it", () => {
 
     // The least the seller would take. Every number below follows from it.
     await shop.page.getByLabel("What's the least you'd accept?").fill("23.17");
-    await sees(shop.page, "At least, if it goes ahead");
+    await sees(shop.page, "At least, once the minimum is met");
     const least = await shop.page.locator(".sell-side dd").first().innerText();
     expect(Number(least.replace(" USDC", ""))).toBeGreaterThanOrEqual(23.17);
     await shop.page.getByRole("button", { name: "List raffle" }).click();
@@ -97,5 +97,30 @@ describe.runIf(runBrowser)("a raffle, as its people see it", () => {
     await sees(entrant.page, "Refunded");
     await entrant.context.close();
     await shop.context.close();
+  }, 60_000);
+
+  it("never says that money arrived when USDC refused to deliver it", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other, { minEntrants: 5 });
+    const entrant = await open(who, `/raffle/${id}`);
+    await agree(entrant.page);
+    await entrant.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await isIn(entrant.page);
+    await at.chain.block(who.address, true);
+    await at.chain.warp(2 * 86_400);
+    await at.site.runDraws();
+    await at.site.runDraws();
+    await sees(entrant.page, "5 USDC is waiting for you");
+    await sees(entrant.page, "It's waiting for you above.");
+    expect(await entrant.page.getByText("Your money is back").count()).toBe(0);
+
+    await at.chain.block(who.address, false);
+    await at.chain.rpc("anvil_setBalance", [who.address, "0x8ac7230489e80000"]);
+    entrant.wallet.asks();
+    await entrant.page.getByRole("button", { name: "Send it to my wallet" }).click();
+    await sees(entrant.page, "Your money is back in your wallet.");
+    expect(entrant.wallet.asks()).toEqual(["eth_sendTransaction"]);
+    expect(await at.chain.balance(who.address)).toBe(100n * USDC);
+    await entrant.context.close();
   }, 60_000);
 });

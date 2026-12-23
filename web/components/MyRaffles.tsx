@@ -66,7 +66,7 @@ export function MyRaffles({ deployment }: { deployment: Deployment }) {
   const paid = ({ paid: amount, entries: held }: Position) => (
     <>
       <strong>{entries(held)}</strong>
-      <span className="soft">{amount > 0n ? `${usdc(amount)} USDC` : "Refunded"}</span>
+      <span className="soft">{amount > 0n ? `${usdc(amount)} USDC` : funds.owed > 0n ? "See above" : "Refunded"}</span>
     </>
   );
 
@@ -103,13 +103,15 @@ export function MyRaffles({ deployment }: { deployment: Deployment }) {
               return row(
                 item,
                 raffle.phase === "cancelled" ? (
-                  <span className="soft">NFT returned</span>
+                  <span className="soft">{raffle.nftHeld ? "NFT on its way back" : "NFT returned"}</span>
                 ) : (
                   <>
                     <strong>{usdc(share)} USDC</strong>
                     <span className="soft">
                       {raffle.phase === "settled"
-                        ? "Paid to you"
+                        ? funds.owed > 0n
+                          ? "See above"
+                          : "Paid to you"
                         : goesAhead(raffle)
                           ? "Yours when it ends"
                           : `${raffle.entrants} of ${raffle.minEntrants} entrants`}

@@ -104,7 +104,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
       setBusy("Checking your NFT");
       const { data } = await callApi("POST /api/raffles/permit", "/api/raffles/permit", what);
       setBusy("Confirm in your wallet");
-      const hash = await sendTransaction(listingTransaction({ raffle: deployment.raffle, ...what, permit: data.permit }));
+      const hash = await sendTransaction(address, listingTransaction({ raffle: deployment.raffle, ...what, permit: data.permit }));
       setBusy("Listing your raffle");
       const listed = await until(async () => {
         const { data: all } = await callApi("GET /api/raffles", "/api/raffles");
@@ -324,7 +324,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
         {atLeast !== null && terms ? (
           <dl className="facts">
             <div>
-              <dt>At least, if it goes ahead</dt>
+              <dt>At least, once the minimum is met</dt>
               <dd>{usdc(atLeast)} USDC</dd>
             </div>
             <div>
@@ -335,12 +335,12 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
         ) : (
           <p className="soft">Type the least you&apos;d accept, and this shows what your raffle can bring in.</p>
         )}
-        <p className="small soft">After LABx&apos;s {feeBps / 100}% of sales. There are no other fees.</p>
+        <p className="small soft">After LABx&apos;s {feeBps / 100}% of sales.</p>
         <div aria-live="polite" className="stack">
           {below && wanted && packages && (
             <div className="notice bad">
               <p>That&apos;s less than the {usdc(wanted)} USDC you want.</p>
-              <button type="button" className="btn compact" onClick={repair}>
+              <button type="button" className="btn compact" disabled={busy !== null} onClick={repair}>
                 Ask for {entrantsFor(wanted, packages[0].price, feeBps).toLocaleString("en-US")} entrants
               </button>
             </div>

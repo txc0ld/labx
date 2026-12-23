@@ -139,6 +139,11 @@ export async function raffleChain() {
         await wallet(account).writeContract({ address: raffle, abi: [...raffleAbi, ...mocks], functionName, args, value } as never)
       );
     },
+    /** Pauses the contract with a transaction that goes to the front of the next block. Does not wait for it. */
+    async pauseFirst() {
+      const fees = { maxFeePerGas: 10n ** 12n, maxPriorityFeePerGas: 10n ** 11n, gas: 200_000n };
+      await wallet(owner).writeContract({ address: raffle, abi: mocks, functionName: "setPaused", args: [true], ...fees });
+    },
     balance: (account: Address) => client.readContract({ address: usdc, abi: usdcAbi, functionName: "balanceOf", args: [account] }),
     ownerOf: (tokenId: bigint, collection: Address = nft) =>
       client.readContract({ address: collection, abi: nftAbi, functionName: "ownerOf", args: [tokenId] }),

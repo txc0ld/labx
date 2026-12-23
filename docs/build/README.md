@@ -1,5 +1,7 @@
 # Build documentation index
 
+**Current:** [the raffle contract](raffle-v4-20261224.md) and [the site and its server](raffle-v4-website-20261224.md), both from 24 December 2026. Everything below describes earlier versions, whose code is only in the repository's history.
+
 This page lists the build records. [The documentation index](../README.md) lists the project documents and audits.
 
 Use these documents for the current version 3 source:

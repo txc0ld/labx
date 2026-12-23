@@ -27,7 +27,7 @@ export function WaitingMoney({
     setSays("Confirm in your wallet");
     try {
       const data = encodeFunctionData({ abi: raffleAbi, functionName: "withdraw", args: [account] });
-      const hash = await sendTransaction({ to: deployment.raffle, data });
+      const hash = await sendTransaction(account, { to: deployment.raffle, data });
       setSays("Waiting for the network");
       await until(() => wentThrough(hash), 180);
       onDone();
@@ -42,7 +42,10 @@ export function WaitingMoney({
   return (
     <section className="panel">
       <h2>{usdc(owed)} USDC is waiting for you</h2>
-      <p>USDC refused to send it to your wallet before. It&apos;s yours, and it stays here until it can be sent.</p>
+      <p>
+        USDC refused to send it to your wallet before. It&apos;s yours, and it stays here until it can be sent. Your wallet needs a little
+        ETH for this.
+      </p>
       <div>
         <button type="button" className="btn lime" aria-busy={says !== null} disabled={says !== null} onClick={collect}>
           {says ?? "Send it to my wallet"}

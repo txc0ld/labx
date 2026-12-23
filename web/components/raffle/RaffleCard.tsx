@@ -12,7 +12,7 @@ export const onSale = (raffle: Raffle, now: number) => nextStep(raffle, now) ===
 /** How a raffle ended, or what it is waiting for, in a few words. */
 export function result(raffle: Raffle, now: number): string {
   if (raffle.winner) return `Won by ${short(raffle.winner)}`;
-  if (raffle.phase === "cancelled") return raffle.balance > 0n ? "Called off, refunds on their way" : "Called off, everyone refunded";
+  if (raffle.phase === "cancelled") return raffle.balance > 0n ? "Called off, refunds on their way" : "Called off and refunded";
   return nextStep(raffle, now) === "cancel" ? "Not enough entrants, refunding everyone" : "Picking the winner";
 }
 

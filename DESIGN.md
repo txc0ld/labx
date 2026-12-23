@@ -1,27 +1,34 @@
 # LABx design
 
-Preserve the existing artwork-led interface. Customers buy memberships with bonus NFT raffle entries and partner discounts. Keep main pages concise; put explanations in `/guide`, transaction reviews and expandable details.
+A raffle site that anyone can use. Judge every screen by whether it helps a seller list or a buyer enter. If a word, a step or a choice does neither, leave it out.
+
+## Words
+
+- Say raffle, package, entries, entrants, end date, refund. Never escrow, snapshot, gas, hash, permit or chain ID.
+- Say what happens next and who does it. "Confirm in your wallet", "Sending your purchase", "Your money is back in your wallet."
+- State a chance as if every package sells, first. The better number for right now comes second.
+- An error says what happened to the person's money or NFT, and what they can do.
+- One main button for each state.
 
 ## Brand
 
-- Use the supplied `web/public/brand/labx-logo.png` and favicon. Preserve source artwork bytes and display NFT images uncropped.
-- Basetica is the body/control font. Uppercase Sixtyfour remains the main website heading style. The short promotional film uses larger Basetica text for rapid reading.
-- Use full-opacity lime `#b9ff87`, purple `#b37df6` and pink `#ff79c0`. The cursor trail is mint `#87ffb1`.
-- The page background is light with a 24px dot grid. Continuous grain has a pause control and a static reduced-motion fallback.
-- Header logo sits above centered navigation. Menu items have no purple selection blocks. Wallet access uses an icon; chain and transaction context belong in the relevant workflow.
+- The supplied logo (`web/public/brand/labx-logo.png`) and favicon. NFT pictures are shown whole, never cropped.
+- Basetica for text and controls. Uppercase Sixtyfour for each page's one heading, whose letters settle into place once. "You won!" also gets it.
+- Lime `#b9ff87`, purple `#b37df6`, pink `#ff79c0`, mint `#99e9b4`, ink `#202124`. The cursor trail is `#87ffb1`.
+- A light page with a 24 px dot grid and a continuous film grain, which can be paused and stands still for those who prefer less motion.
+- The logo sits above the centred menu. The current page is underlined, never boxed. The wallet is at the right.
 
-## Materials and layout
+## Materials
 
-Ordinary buttons use a solid fill with a soft inset highlight/shadow, generous hit targets and visible focus. Keep their pillow emboss subtle and readable. Membership cards retain their approved smooth metallic gradients, embossed uppercase titles and black circles: purple Entry, bronze, silver, gold and lime Platinum. Avoid adding badges, repeated kickers or speculative dashboard statistics.
+- Buttons are one solid colour with a soft inset highlight and shadow. They press in.
+- The five packages are smooth metal with embossed capitals and black circles: Entry purple, Bronze, Silver, Gold, Platinum lime. The order never changes.
+- Progress fills purple and turns lime when the minimum is met. A win is a lime panel.
+- Panels are light with a thin border. No badges, repeated labels or statistics that nobody asked for.
 
-Use consistent page-top breathing room, clear groups and responsive wrapping. The footer stays simple and light with black links/icons. Its links must reach real pages. Mobile should retain the same hierarchy without clipped text or horizontal scrolling.
+## Layout and access
 
-Explore supports empty, single and multiple authoritative listings. An unavailable connection is distinct from an empty catalog. Raffle details retain the artwork, accurate prices/fees/supply and a concise primary action, with recovery alternatives when eligible. Studio and Profile must expose the complete seller/buyer process, including claims and pagination. Never invent activity, balances, winners or partner redemption.
+- Phones first: 320 px wide without sideways scrolling. A raffle's name, and a result, come before its picture.
+- One h1 per page, real labels, visible focus, targets of at least 44 px, everything usable by keyboard. What changes by itself is announced.
+- Pages arrive with their content. Nothing important waits for a script or an animation.
 
-## Motion and accessibility
-
-Text resolution and original scroll effects preserve semantic text and readable final states. Avoid copying paid reference source/assets. Use transforms and opacity, clean up observers/listeners and honor live reduced-motion changes. Content must remain usable without animation or JavaScript where applicable.
-
-The 15-second splash explains membership purchase, bonus NFT raffle entries and partner discounts. It plays once on an initial homepage arrival, starts muted, has Sound and Skip controls, and bypasses direct routes, reduced motion and data-saving preferences. Failures release the page. Portrait and landscape compositions are separate exports.
-
-Keep one h1 per page, native form labels and controls, keyboard navigation, clear errors/status, visible focus and at least 44px action targets. Artwork alt text describes the supplied work. Decorative motion must not obscure names, prices or transaction review information.
+`web/app/globals.css` holds all of it. The partner cards keep their own brands' colours in `web/app/discounts/partners.css`.

@@ -1,25 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { network } from "@/lib/raffle/deployments";
 import type { Deployment } from "@/lib/raffle/contract";
 import { goesAhead, keptForNewEntrants, mostYouCanBuy, type Raffle } from "@/lib/raffle/raffle";
 import type { Funds } from "@/lib/raffle/read";
 import { entries, oneIn, usdc } from "@/lib/site/format";
-import { usePurchase } from "@/lib/site/usePurchase";
+import { usePurchase, type Offer } from "@/lib/site/usePurchase";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { chooseWallet } from "@/lib/wallet/wallet";
 import { PackageCard } from "./PackageCard";
 
-/** Buying a package: choose, agree, confirm once in the wallet. */
+/** Buying a package: choose, agree, confirm once in the wallet. Give it a key of the buyer's address. */
 export function BuyPanel({
   raffle,
   deployment,
   held,
   funds,
   now,
-  readEntries,
   onDone
 }: {
   raffle: Raffle;
@@ -28,31 +27,16 @@ export function BuyPanel({
   held: bigint;
   funds: Funds | null;
   now: number;
-  readEntries: () => Promise<bigint | null>;
   onDone: () => void;
 }) {
   const { status, address } = useWallet();
-  const [chosen, setChosen] = useState(0);
-  const [wanted, setWanted] = useState(1);
-  const { step, problem, ...purchase } = usePurchase({ deployment, id: raffle.id, buyer: address, now, readEntries });
-
+  const form = useRef<HTMLFormElement>(null);
   const most = raffle.packages.map(({ id }) => mostYouCanBuy(raffle, id, held > 0n));
-  // What was chosen can sell out while the page is open.
-  const packageId =
-    most[chosen] > 0
-      ? chosen
-      : Math.max(
-          0,
-          most.findIndex(left => left > 0)
-        );
-  const offer = raffle.packages[packageId];
-  const quantity = Math.min(wanted, Math.max(1, most[packageId]));
-  const cost = offer.price * BigInt(quantity);
-  const adds = BigInt(offer.entries) * BigInt(quantity);
-  const everyEntry = raffle.packages.reduce((sum, { entries: each, supply }) => sum + BigInt(each) * BigInt(supply), 0n);
+  // The first one that is left is chosen to begin with. After that only the buyer changes it, even when it sells out.
+  const [chosen, setChosen] = useState(() => most.findIndex(left => left > 0));
+  const [wanted, setWanted] = useState(1);
+  const { step, problem, ...purchase } = usePurchase({ deployment, id: raffle.id, buyer: address, now });
   const busy = step.name === "wallet" || step.name === "working";
-  const nothingLeft = most.every(left => left === 0);
-  const short = status === "connected" && funds !== null && funds.usdc < cost;
 
   if (step.name === "done") {
     return (
@@ -78,13 +62,34 @@ export function BuyPanel({
     );
   }
 
+  const offer = most[chosen] > 0 ? raffle.packages[chosen] : null;
+  const quantity = offer ? Math.min(wanted, most[chosen]) : 0;
+  const cost = offer ? offer.price * BigInt(quantity) : 0n;
+  const adds = offer ? BigInt(offer.entries) * BigInt(quantity) : 0n;
+  const everyEntry = raffle.packages.reduce((sum, { entries: each, supply }) => sum + BigInt(each) * BigInt(supply), 0n);
+  const short = status === "connected" && funds !== null && funds.usdc < cost;
+
+  /** Every way to buy needs a package, enough USDC and the rules accepted. */
+  function pay(way: "signature" | "two-steps") {
+    if (busy || !offer || !form.current?.reportValidity()) return;
+    if (status !== "connected") return chooseWallet();
+    const done = way === "signature" ? purchase.buy(offer, quantity) : purchase.buyInTwoSteps(offer, quantity, funds?.allowance ?? 0n);
+    void done.then(onDone);
+  }
+  const ways: Record<Offer, { label: string; act: () => void }> = {
+    again: { label: "Try again", act: purchase.again },
+    "own-wallet": { label: "Send it from my wallet", act: () => void purchase.sendItMyself().then(onDone) },
+    "two-steps": { label: "Pay in two steps instead", act: () => pay("two-steps") },
+    stop: { label: "I cancelled it in my wallet", act: purchase.stop }
+  };
+
   return (
     <form
+      ref={form}
       className="panel"
       onSubmit={event => {
         event.preventDefault();
-        if (status !== "connected") chooseWallet();
-        else if (!busy) void purchase.buy(offer, quantity).then(onDone);
+        pay("signature");
       }}
     >
       <fieldset className="stack" disabled={busy}>
@@ -97,45 +102,54 @@ export function BuyPanel({
               offer={item}
               most={most[item.id]}
               kept={keptForNewEntrants(raffle)}
-              chosen={item.id === packageId && !nothingLeft}
+              chosen={item.id === offer?.id}
               onChoose={() => setChosen(item.id)}
             />
           ))}
         </div>
       </fieldset>
 
-      <div className="total">
-        <div className="stepper" role="group" aria-label="How many">
-          <button
-            type="button"
-            className="btn quiet"
-            aria-label="One fewer"
-            disabled={busy || quantity <= 1}
-            onClick={() => setWanted(quantity - 1)}
-          >
-            −
-          </button>
-          <output aria-live="polite">{quantity}</output>
-          <button
-            type="button"
-            className="btn quiet"
-            aria-label="One more"
-            disabled={busy || quantity >= most[packageId]}
-            onClick={() => setWanted(quantity + 1)}
-          >
-            +
-          </button>
-        </div>
-        <p>
-          <span className="soft">{entries(adds)} for </span>
-          <strong>{usdc(cost)} USDC</strong>
+      {offer ? (
+        <>
+          <div className="total">
+            <div className="stepper" role="group" aria-label="How many">
+              <button
+                type="button"
+                className="btn quiet"
+                aria-label="One fewer"
+                disabled={busy || quantity <= 1}
+                onClick={() => setWanted(quantity - 1)}
+              >
+                −
+              </button>
+              <output aria-live="polite">{quantity}</output>
+              <button
+                type="button"
+                className="btn quiet"
+                aria-label="One more"
+                disabled={busy || quantity >= most[chosen]}
+                onClick={() => setWanted(quantity + 1)}
+              >
+                +
+              </button>
+            </div>
+            <p>
+              <span className="soft">{entries(adds)} for </span>
+              <strong>{usdc(cost)} USDC</strong>
+            </p>
+          </div>
+          <p className="small">
+            When the winner is picked, you have at least a <strong>{oneIn(held + adds, everyEntry)}</strong> chance, even if every package
+            sells. With the entries sold so far it would be {oneIn(held + adds, raffle.totalEntries + adds)}.
+          </p>
+        </>
+      ) : (
+        <p className="notice" role="status">
+          {most.some(left => left > 0)
+            ? "That package is gone. Choose another one."
+            : "There's nothing left for you to buy in this raffle."}
         </p>
-      </div>
-
-      <p className="small">
-        At least a <strong>{oneIn(held + adds, everyEntry)}</strong> chance to win, even if every package sells. Right now it would be{" "}
-        {oneIn(held + adds, raffle.totalEntries + adds)}.
-      </p>
+      )}
 
       <label className="check">
         <input type="checkbox" required disabled={busy} />
@@ -148,12 +162,14 @@ export function BuyPanel({
         </span>
       </label>
 
-      <button type="submit" className="btn wide" aria-busy={busy} disabled={nothingLeft || (short && !busy)}>
+      <button type="submit" className="btn wide" aria-busy={busy} disabled={!busy && (!offer || short)}>
         {step.name === "wallet" || step.name === "working"
           ? step.says
-          : status === "connected"
-            ? `Buy for ${usdc(cost)} USDC`
-            : "Connect wallet to enter"}
+          : !offer
+            ? "Choose a package"
+            : status === "connected"
+              ? `Buy for ${usdc(cost)} USDC`
+              : "Connect wallet to enter"}
       </button>
 
       <div aria-live="polite" className="stack">
@@ -174,28 +190,16 @@ export function BuyPanel({
             <p>{problem.says}</p>
             {problem.offers.length > 0 && (
               <div className="row">
-                {problem.offers.includes("again") && (
-                  <button type="button" className="btn compact" onClick={purchase.again}>
-                    Try again
+                {problem.offers.map((way, index) => (
+                  <button key={way} type="button" className={`btn compact ${index > 0 ? "quiet" : ""}`} onClick={ways[way].act}>
+                    {ways[way].label}
                   </button>
-                )}
-                {problem.offers.includes("own-wallet") && (
-                  <button type="button" className="btn compact quiet" onClick={() => void purchase.sendItMyself().then(onDone)}>
-                    Send it from my wallet
-                  </button>
-                )}
-                {problem.offers.includes("two-steps") && (
-                  <button
-                    type="button"
-                    className="btn compact"
-                    onClick={() => void purchase.buyInTwoSteps(offer, quantity, funds?.allowance ?? 0n).then(onDone)}
-                  >
-                    Pay in two steps instead
-                  </button>
-                )}
+                ))}
               </div>
             )}
-            {problem.offers.some(way => way !== "again") && <p className="small">Your own wallet needs a little ETH for this.</p>}
+            {(problem.offers.includes("own-wallet") || problem.offers.includes("two-steps")) && (
+              <p className="small">Your own wallet needs a little ETH for this.</p>
+            )}
           </div>
         )}
       </div>
@@ -210,7 +214,7 @@ export function BuyPanel({
         <li>
           <span>
             {goesAhead(raffle)
-              ? "This raffle goes ahead. A winner is picked when it ends."
+              ? "Enough people are in, so a winner is picked when it ends. If anything stops the draw, everyone gets a full refund."
               : `It goes ahead with ${raffle.minEntrants.toLocaleString("en-US")} entrants, or fewer if the seller agrees. If it doesn't, everyone gets a full refund.`}
           </span>
         </li>

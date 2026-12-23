@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TERMS } from "./harness";
+import { TERMS, testWallet, visitor } from "./harness";
 import { chooseNft, runBrowser, sees, USDC, world } from "./people";
 
 describe.runIf(runBrowser)("the seller's page", () => {
@@ -111,6 +111,50 @@ describe.runIf(runBrowser)("the seller's page", () => {
     await page.reload();
     await page.getByRole("button", { name: "Connect wallet" }).waitFor();
     expect(wallet.asks()).toEqual([]);
+    await context.close();
+  }, 60_000);
+
+  it("lists exactly the numbers on the page, which stay put while it is listing", async () => {
+    const who = await seller();
+    await at.chain.mintArt(who);
+    const { page, wallet, context } = await open(who, "/sell");
+    await chooseNft(page);
+    await page.getByLabel("What's the least you'd accept?").fill("1000");
+    await page.getByLabel("Minimum entrants").fill("50");
+    let release = () => {};
+    const held = new Promise<void>(done => (release = done));
+    await page.route("**/api/raffles/permit", async route => {
+      await held;
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "List raffle" }).click();
+    await sees(page, "Checking your NFT");
+    expect(await page.getByRole("button", { name: "Ask for 106 entrants" }).isDisabled()).toBe(true);
+    expect(await page.getByLabel("Minimum entrants").isDisabled()).toBe(true);
+    release();
+    await sees(page, "Your raffle is live.");
+    const id = BigInt(new URL(page.url()).pathname.split("/")[2]);
+    expect(await at.chain.read(id)).toMatchObject({ minEntrants: 50, packages: [{ price: 10n * USDC, supply: 140 }, {}, {}] });
+    expect(wallet.asks()).toEqual(["eth_sendTransaction"]);
+    await context.close();
+  }, 60_000);
+
+  it("uses the wallet that was chosen last, however late the first one answers", async () => {
+    const [slow, quick] = [await buyer(), await buyer()];
+    const [first, second] = [testWallet(at.chain, slow, "Slow Wallet"), testWallet(at.chain, quick, "Quick Wallet")];
+    const { page, context } = await visitor(at.browser, at.site, first);
+    await second.install(context);
+    await page.goto("/");
+    const release = first.hold("eth_requestAccounts");
+    await page.getByRole("button", { name: "Connect wallet" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Slow Wallet" }).click();
+    await sees(page, "Open Slow Wallet to confirm");
+    await page.getByRole("dialog").getByRole("button", { name: "Quick Wallet" }).click();
+    const shown = `${quick.address.slice(0, 6)}…${quick.address.slice(-4)}`;
+    await sees(page, shown);
+    release();
+    await page.waitForTimeout(500);
+    expect(await page.getByRole("banner").locator("summary").innerText()).toBe(shown);
     await context.close();
   }, 60_000);
 });

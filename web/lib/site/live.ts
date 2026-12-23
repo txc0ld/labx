@@ -41,10 +41,11 @@ export function useLive<R extends Get>(
     wanted.current = path;
     if (!path) return;
     let timer: ReturnType<typeof setTimeout>;
+    let gone = false;
     const again = () => {
       timer = setTimeout(async () => {
         if (!document.hidden) await refresh();
-        again();
+        if (!gone) again();
       }, seconds * 1000);
     };
     const onShow = () => void (!document.hidden && refresh());
@@ -52,6 +53,7 @@ export function useLive<R extends Get>(
     again();
     document.addEventListener("visibilitychange", onShow);
     return () => {
+      gone = true;
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onShow);
     };
@@ -83,9 +85,9 @@ export async function until<T>(check: () => Promise<T | null | undefined | false
   }
 }
 
-/** Whether a transaction has gone through. Throws words for the person when it failed. */
+/** Whether a transaction has gone through, as far as LABx can tell now. Throws words for the person when it failed. */
 export async function wentThrough(hash: string): Promise<boolean> {
-  const { data } = await callApi("GET /api/transactions/[hash]", `/api/transactions/${hash}`);
-  if (data.status === "failed") throw new Error("The network refused the transaction. Nothing changed.");
-  return data.status === "success";
+  const answer = await callApi("GET /api/transactions/[hash]", `/api/transactions/${hash}`).catch(() => null);
+  if (answer?.data.status === "failed") throw new Error("The network refused the transaction. Nothing changed.");
+  return answer?.data.status === "success";
 }

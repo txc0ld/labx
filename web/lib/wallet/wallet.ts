@@ -2,7 +2,6 @@ import {
   createWalletClient,
   custom,
   getAddress,
-  isAddress,
   numberToHex,
   type Address,
   type EIP1193Provider,
@@ -148,19 +147,40 @@ function loadPhone() {
   return phone;
 }
 
+type Found = { provider: EIP1193Provider; accounts: readonly string[]; chainId: number };
+
+/** Counts the times a wallet was looked for. An answer that comes after a newer question is not used. */
+let latest = 0;
+
+/** Asks one wallet and adopts it. Returns false when another wallet was chosen or this one was let go meanwhile. */
+async function connectWith(id: string, ask: () => Promise<Found>): Promise<boolean> {
+  const mine = ++latest;
+  const { provider, accounts, chainId } = await ask();
+  if (mine !== latest) return false;
+  if (!accounts[0]) throw new Error("Your wallet didn't share an address. Unlock it and try again.");
+  adopt(id, provider, accounts, chainId);
+  return true;
+}
+
+const asPhone = (provider: Awaited<ReturnType<typeof loadPhone>>): Found => ({
+  provider: provider as unknown as EIP1193Provider,
+  accounts: provider.accounts,
+  chainId: provider.chainId
+});
+
+/** Finds the wallet that was connected before, without asking anyone anything. */
 async function restore(id: string) {
   if (id === PHONE) {
-    if (!phoneWallets) return forget();
+    if (!phoneWallets) throw new Error("Phone wallets are not set up.");
     const provider = await loadPhone();
-    if (!provider.session || !provider.accounts[0]) return forget();
-    return adopt(PHONE, provider as unknown as EIP1193Provider, provider.accounts, provider.chainId);
+    if (!provider.session) throw new Error("The phone has ended the connection.");
+    return asPhone(provider);
   }
   // Wallets load beside the page and can be a moment later than it.
   for (let waited = 0; waited < 2000 && !browserWallet(id); waited += 50) await pause(50);
-  const wallet = browserWallet(id);
-  const accounts = await wallet?.provider.request({ method: "eth_accounts" });
-  if (!wallet || !accounts?.[0]) return forget();
-  adopt(id, wallet.provider, accounts, await chainOf(wallet.provider));
+  const provider = browserWallet(id)?.provider;
+  if (!provider) throw new Error("That wallet is not here.");
+  return { provider, accounts: await provider.request({ method: "eth_accounts" }), chainId: await chainOf(provider) };
 }
 
 let started = false;
@@ -172,25 +192,30 @@ export function start() {
   discover();
   const id = remembered();
   if (!id) return set({ status: "none" });
-  restore(id).catch(forget);
+  const mine = latest + 1;
+  connectWith(id, () => restore(id)).catch(() => mine === latest && forget());
 }
 
-export async function connectBrowserWallet(id: string): Promise<void> {
-  const wallet = browserWallet(id);
-  if (!wallet) throw new Error("That wallet isn't there any more. Reload the page and try again.");
-  const accounts = await wallet.provider.request({ method: "eth_requestAccounts" });
-  if (!accounts[0]) throw new Error("Your wallet didn't share an address. Unlock it and try again.");
-  adopt(id, wallet.provider, accounts, await chainOf(wallet.provider));
+/** These return false when the visitor chose another wallet while this one was still asking. */
+export function connectBrowserWallet(id: string): Promise<boolean> {
+  return connectWith(id, async () => {
+    const provider = browserWallet(id)?.provider;
+    if (!provider) throw new Error("That wallet isn't there any more. Reload the page and try again.");
+    return { provider, accounts: await provider.request({ method: "eth_requestAccounts" }), chainId: await chainOf(provider) };
+  });
 }
 
-export async function connectPhoneWallet(): Promise<void> {
-  const provider = await loadPhone();
-  if (!provider.session) await provider.connect();
-  adopt(PHONE, provider as unknown as EIP1193Provider, provider.accounts, provider.chainId);
+export function connectPhoneWallet(): Promise<boolean> {
+  return connectWith(PHONE, async () => {
+    const provider = await loadPhone();
+    if (!provider.session) await provider.connect();
+    return asPhone(provider);
+  });
 }
 
 export async function disconnect(): Promise<void> {
   const last = connection;
+  latest++;
   forget();
   if (last?.id === PHONE) await (await loadPhone()).disconnect().catch(() => {});
   // Most wallets also take back the page's permission. One that cannot has still been forgotten here.
@@ -218,14 +243,14 @@ export function saidNo(error: unknown): boolean {
   return /user (rejected|denied|cancell?ed)|rejected (by|the) (user|request)|request (was )?(rejected|reset)/i.test(message);
 }
 
-function current(): { provider: EIP1193Provider; address: Address } {
-  if (!connection || !state.address || !isAddress(state.address)) throw new Error("Connect your wallet first.");
-  return { provider: connection.provider, address: state.address };
-}
+/** A request that never reached the wallet. */
+class NotSent extends Error {}
+
+/** Whether it is certain that a failed request sent nothing. A wallet that never answered may still do what it was asked. */
+export const nothingSent = (error: unknown) => error instanceof NotSent || codeOf(error) !== undefined || saidNo(error);
 
 /** Has the wallet use LABx's network, and adds it to a wallet that does not know it. */
-async function ensureNetwork(): Promise<void> {
-  const { provider } = current();
+async function ensureNetwork(provider: EIP1193Provider): Promise<void> {
   const { chain, name, explorer } = network;
   if ((await chainOf(provider)) === chain.id) return set({ chainId: chain.id });
   const chainId = numberToHex(chain.id);
@@ -234,27 +259,33 @@ async function ensureNetwork(): Promise<void> {
   } catch (error) {
     if (codeOf(error) !== 4902) throw error;
     const { nativeCurrency } = chain;
+    const blockExplorerUrls = explorer ? [explorer] : undefined;
     await provider.request({
       method: "wallet_addEthereumChain",
-      params: [{ chainId, chainName: name, nativeCurrency, rpcUrls: [publicNode], blockExplorerUrls: explorer ? [explorer] : undefined }]
+      params: [{ chainId, chainName: name, nativeCurrency, rpcUrls: [publicNode], blockExplorerUrls }]
     });
   }
-  if ((await chainOf(provider)) !== chain.id) throw new Error(`Switch your wallet to ${name} and try again.`);
+  if ((await chainOf(provider)) !== chain.id) throw new NotSent(`Switch your wallet to ${name} and try again.`);
   set({ chainId: chain.id });
 }
 
-async function client() {
-  await ensureNetwork();
-  const { provider, address } = current();
-  return createWalletClient({ account: address, chain: network.chain, transport: custom(provider, { retryCount: 0 }) });
+/** The wallet, ready to act for exactly this account on LABx's network. */
+async function actingFor(from: Address) {
+  const asked = connection;
+  const still = () => asked !== null && connection === asked && state.address === from;
+  const changed = new NotSent("Your wallet has turned to another account. Nothing was sent.");
+  if (!asked || !still()) throw changed;
+  await ensureNetwork(asked.provider);
+  if (!still()) throw changed;
+  return createWalletClient({ account: from, chain: network.chain, transport: custom(asked.provider, { retryCount: 0 }) });
 }
 
 /** Asks for one transaction. The wallet works out the gas and the fee. */
-export async function sendTransaction(call: { to: Address; data: Hex }): Promise<Hex> {
-  return (await client()).sendTransaction(call);
+export async function sendTransaction(from: Address, call: { to: Address; data: Hex }): Promise<Hex> {
+  return (await actingFor(from)).sendTransaction(call);
 }
 
 /** Asks for one signature. It costs nothing and sends nothing. */
-export async function signTypedData<const T extends TypedDataDefinition>(typedData: T): Promise<Hex> {
-  return (await client()).signTypedData(typedData as TypedDataDefinition);
+export async function signTypedData<const T extends TypedDataDefinition>(from: Address, typedData: T): Promise<Hex> {
+  return (await actingFor(from)).signTypedData(typedData as TypedDataDefinition);
 }

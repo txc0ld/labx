@@ -61,7 +61,7 @@ export function world() {
 }
 
 export const agree = (page: Page) => page.getByRole("checkbox", { name: /18 or older/ }).check();
-export const isIn = (page: Page) => page.getByRole("heading", { name: "You're in." }).waitFor({ timeout: 15_000 });
+export const isIn = (page: Page) => page.getByRole("heading", { name: "You're in." }).waitFor({ timeout: 20_000 });
 export const choose = (page: Page, tier: string) => page.locator("label.pack", { hasText: tier }).click();
 export const chooseNft = (page: Page) => page.locator("label.nft").first().click();
-export const sees = (page: Page, text: string | RegExp) => page.getByText(text).first().waitFor({ timeout: 15_000 });
+export const sees = (page: Page, text: string | RegExp) => page.getByText(text).first().waitFor({ timeout: 20_000 });

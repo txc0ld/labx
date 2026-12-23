@@ -76,16 +76,21 @@ const ASKS = [
   "wallet_addEthereumChain"
 ];
 
-/** A wallet as a browser extension provides one. It signs with a test key and answers at once. */
-export function testWallet(chain: RaffleChain, account: PrivateKeyAccount) {
+/** A wallet as a browser extension provides one. It signs with test keys and answers at once, unless told to wait. */
+export function testWallet(chain: RaffleChain, first: PrivateKeyAccount, name = "Test Wallet") {
   const requests: WalletRequest[] = [];
+  let account = first;
   let connected = false;
   let chainId = 31337;
   const refuse = new Set<string>();
   const fail = new Map<string, { code: number; message: string }>();
+  const waiting = new Map<string, Promise<void>>();
+  const id = name.toLowerCase().replace(/\s/g, ".");
+  let home: BrowserContext | undefined;
 
   async function answer({ method, params }: WalletRequest): Promise<unknown> {
     requests.push({ method, params });
+    await waiting.get(method);
     if (refuse.delete(method)) throw { code: 4001, message: "User rejected the request." };
     const failure = fail.get(method);
     if (failure) throw failure;
@@ -104,13 +109,14 @@ export function testWallet(chain: RaffleChain, account: PrivateKeyAccount) {
         connected = false;
         return null;
       case "eth_sendTransaction": {
-        const { to, data, value } = params[0] as { to: Hex; data?: Hex; value?: Hex };
+        const { from, to, data, value } = params[0] as { from: Hex; to: Hex; data?: Hex; value?: Hex };
+        if (from.toLowerCase() !== account.address.toLowerCase()) throw { code: 4100, message: "That account is not the active one." };
         // Like a wallet: the gas and the fee are its own business.
         return chain.wallet(account).sendTransaction({ to, data, value: value ? BigInt(value) : undefined });
       }
       case "eth_signTypedData_v4": {
         const { domain, types, primaryType, message } = JSON.parse(params[1] as string);
-        const rest = Object.fromEntries(Object.entries(types).filter(([name]) => name !== "EIP712Domain"));
+        const rest = Object.fromEntries(Object.entries(types).filter(([type]) => type !== "EIP712Domain"));
         return account.signTypedData({ domain, types: rest, primaryType, message } as never);
       }
       default:
@@ -119,7 +125,6 @@ export function testWallet(chain: RaffleChain, account: PrivateKeyAccount) {
   }
 
   return {
-    account,
     requests,
     /** How often the person was asked for something since the last time this was read. */
     asks() {
@@ -130,44 +135,62 @@ export function testWallet(chain: RaffleChain, account: PrivateKeyAccount) {
     /** Says no to the next request of this kind. */
     refuseNext: (method: string) => void refuse.add(method),
     failAlways: (method: string, error: { code: number; message: string }) => void fail.set(method, error),
-    onNetwork: (id: number) => void (chainId = id),
+    /** Leaves requests of this kind open until the returned function is called. */
+    hold(method: string) {
+      let release = () => {};
+      waiting.set(method, new Promise<void>(done => (release = done)));
+      return () => {
+        waiting.delete(method);
+        release();
+      };
+    },
+    onNetwork: (network: number) => void (chainId = network),
+    /** The person turns to another account in the wallet. */
+    async switchTo(next: PrivateKeyAccount) {
+      account = next;
+      const tell = ({ from, address }: { from: string; address: string }) =>
+        window.dispatchEvent(new CustomEvent(`${from}:accounts`, { detail: [address] }));
+      for (const page of home?.pages() ?? []) await page.evaluate(tell, { from: id, address: next.address });
+    },
     async install(context: BrowserContext) {
-      await context.exposeFunction("__testWallet", (request: WalletRequest) =>
+      home = context;
+      const ask = `__${id.replace(/\W/g, "_")}`;
+      await context.exposeFunction(ask, (request: WalletRequest) =>
         answer(request).then(
           result => ({ result }),
           (error: { code?: number; message?: string }) => ({ error: { code: error.code ?? -32603, message: error.message ?? "failed" } })
         )
       );
-      await context.addInitScript(() => {
-        const listeners: Record<string, ((value: unknown) => void)[]> = {};
-        const provider = {
-          async request({ method, params = [] }: { method: string; params?: unknown[] }) {
-            const ask = (
-              window as unknown as {
-                __testWallet: (r: unknown) => Promise<{ result?: unknown; error?: { code: number; message: string } }>;
-              }
-            ).__testWallet;
-            const { result, error } = await ask({ method, params });
-            if (error) throw Object.assign(new Error(error.message), { code: error.code });
-            if (method === "wallet_switchEthereumChain")
-              listeners.chainChanged?.forEach(listener => listener((params[0] as { chainId: string }).chainId));
-            return result;
-          },
-          on: (event: string, listener: (value: unknown) => void) => void (listeners[event] ??= []).push(listener),
-          removeListener: (event: string, listener: (value: unknown) => void) =>
-            void (listeners[event] = (listeners[event] ?? []).filter(other => other !== listener))
-        };
-        const info = {
-          uuid: "7f1f1c5e-0000-4000-8000-000000000000",
-          name: "Test Wallet",
-          rdns: "test.wallet",
-          icon: "data:image/svg+xml,<svg/>"
-        };
-        const announce = () =>
-          window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: Object.freeze({ info, provider }) }));
-        window.addEventListener("eip6963:requestProvider", announce);
-        announce();
-      });
+      await context.addInitScript(
+        ([wallet, shown, call]) => {
+          const listeners: Record<string, ((value: unknown) => void)[]> = {};
+          window.addEventListener(`${wallet}:accounts`, event =>
+            listeners.accountsChanged?.forEach(listener => listener((event as CustomEvent).detail))
+          );
+          const provider = {
+            async request({ method, params = [] }: { method: string; params?: unknown[] }) {
+              type Answer = { result?: unknown; error?: { code: number; message: string } };
+              const { result, error } = await (window as unknown as Record<string, (r: unknown) => Promise<Answer>>)[call]({
+                method,
+                params
+              });
+              if (error) throw Object.assign(new Error(error.message), { code: error.code });
+              if (method === "wallet_switchEthereumChain")
+                listeners.chainChanged?.forEach(listener => listener((params[0] as { chainId: string }).chainId));
+              return result;
+            },
+            on: (event: string, listener: (value: unknown) => void) => void (listeners[event] ??= []).push(listener),
+            removeListener: (event: string, listener: (value: unknown) => void) =>
+              void (listeners[event] = (listeners[event] ?? []).filter(other => other !== listener))
+          };
+          const info = { uuid: crypto.randomUUID(), name: shown, rdns: wallet, icon: "data:image/svg+xml,<svg/>" };
+          const announce = () =>
+            window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: Object.freeze({ info, provider }) }));
+          window.addEventListener("eip6963:requestProvider", announce);
+          announce();
+        },
+        [id, name, ask] as const
+      );
     }
   };
 }

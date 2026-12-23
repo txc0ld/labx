@@ -16,11 +16,7 @@ describe.runIf(runBrowser)("buying a package", () => {
     });
     await agree(visit.page);
     await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
-    const bought = visit.page.getByRole("heading", { name: "You're in." });
-    await bought.or(visit.page.getByText("can't be reached")).first().waitFor({ timeout: 15_000 });
-    await visit.page.unroute("**/api/raffles/purchase");
-    const again = visit.page.getByRole("button", { name: "Try again" });
-    if (await again.isVisible()) await again.click();
+    // Nobody has to do anything, and nobody is told that something went wrong.
     await isIn(visit.page);
     expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4"]);
     expect(await at.chain.balance(who.address)).toBe(95n * USDC);
@@ -45,7 +41,7 @@ describe.runIf(runBrowser)("buying a package", () => {
     // It is over: another reload does not bring it back.
     await visit.page.reload();
     await sees(visit.page, "You have 1 entry");
-    expect(await visit.page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("labx.order")))).toEqual([]);
+    expect(await visit.page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("labx.purchase")))).toEqual([]);
     await visit.context.close();
   }, 60_000);
 

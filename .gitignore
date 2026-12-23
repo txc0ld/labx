@@ -6,8 +6,6 @@ coverage
 .vercel
 .env*
 !.env.example
-web/data/store.json
-web/data/store.json.*.tmp
 contracts/out
 contracts/cache
 contracts/broadcast
