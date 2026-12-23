@@ -107,13 +107,18 @@ export function nextStep(raffle: Raffle, now: number): NextStep {
   }
 }
 
-/** The most of one package a wallet can buy now. The last packages are kept for as many new entrants as the raffle still needs. */
+/** How many of the first, cheapest package are kept for new entrants, so that the raffle can still reach its minimum. */
+export function keptForNewEntrants(raffle: Pick<Raffle, "entrants" | "minEntrants">): number {
+  return Math.max(0, raffle.minEntrants - raffle.entrants);
+}
+
+/** The most of one package a wallet can buy now. */
 export function mostYouCanBuy(raffle: Raffle, packageId: number, alreadyEntered: boolean): number {
   const chosen = raffle.packages[packageId];
   if (!chosen) return 0;
-  const entrantsAfter = raffle.entrants + (alreadyEntered ? 0 : 1);
-  const keptForOthers = Math.max(0, raffle.minEntrants - entrantsAfter);
-  return Math.max(0, Math.min(chosen.supply - chosen.sold, raffle.packagesLeft - keptForOthers));
+  const left = chosen.supply - chosen.sold;
+  if (packageId !== 0) return left;
+  return Math.max(0, left - keptForNewEntrants({ ...raffle, entrants: raffle.entrants + (alreadyEntered ? 0 : 1) }));
 }
 
 /** USDC taken so far. Unlike `balance`, it does not fall when a raffle is paid out or refunded. */

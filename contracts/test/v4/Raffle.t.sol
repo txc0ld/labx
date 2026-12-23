@@ -103,21 +103,50 @@ contract RaffleTest is RaffleFixture {
         _draw(id);
     }
 
-    /// @dev Whatever people buy, a raffle that sells out has met its minimum and can be drawn.
-    function testFuzz_aSoldOutRaffleCanAlwaysBeDrawn(uint256 seed, uint32 supply, uint32 minimum) public {
-        supply = uint32(bound(supply, 1, 30));
+    /// @dev One wallet cannot take every cheap package and leave new entrants only the dear ones.
+    function test_theCheapestPackageIsKeptForNewEntrants() public {
+        LabxRaffleV4.PackageInput[] memory packages = new LabxRaffleV4.PackageInput[](2);
+        packages[0] = LabxRaffleV4.PackageInput({price: 10e6, entries: 1, supply: 20});
+        packages[1] = LabxRaffleV4.PackageInput({price: 1000e6, entries: 150, supply: 5});
+        uint256 id = _send(1, _listing(block.timestamp + 7 days, 10, packages));
+        usdc.mint(stranger, 10_000e6);
+        vm.startPrank(stranger);
+        usdc.approve(address(raffle), 10_000e6);
+        vm.expectRevert(LabxRaffleV4.ReservedForNewEntrants.selector);
+        raffle.buy(id, 0, 20, TERMS);
+        raffle.buy(id, 0, 11, TERMS);
+        vm.expectRevert(LabxRaffleV4.ReservedForNewEntrants.selector);
+        raffle.buy(id, 0, 1, TERMS);
+        // The dear ones are not kept for anyone.
+        raffle.buy(id, 1, 5, TERMS);
+        vm.stopPrank();
+        for (uint160 i = 1; i <= 9; ++i) {
+            _buy(address(0x2000 + i), id, 0, 1);
+        }
+        assertEq(_raffle(id).entrants, 10);
+        _draw(id);
+    }
+
+    /// @dev Whatever people buy, new entrants can always reach the minimum with the cheapest package, and a raffle that
+    ///      sells out can be drawn.
+    function testFuzz_theMinimumStaysInReach(uint256 seed, uint32 supply, uint32 minimum) public {
+        supply = uint32(bound(supply, 1, 20));
         minimum = uint32(bound(minimum, 1, supply));
-        uint256 id = _send(1, _listing(block.timestamp + 7 days, minimum, _onePackage(1e6, 1, supply)));
+        LabxRaffleV4.PackageInput[] memory packages = new LabxRaffleV4.PackageInput[](2);
+        packages[0] = LabxRaffleV4.PackageInput({price: 1e6, entries: 1, supply: supply});
+        packages[1] = LabxRaffleV4.PackageInput({price: 2e6, entries: 3, supply: 1 + supply / 2});
+        uint256 id = _send(1, _listing(block.timestamp + 7 days, minimum, packages));
         for (uint256 i; _raffle(id).packagesLeft > 0; ++i) {
-            address buyer = address(uint160(0x1000 + uint256(keccak256(abi.encode(seed, i))) % 40));
-            uint32 quantity = uint32(1 + uint256(keccak256(abi.encode(seed, i, "n"))) % 4);
-            usdc.mint(buyer, 4e6);
+            uint256 r = uint256(keccak256(abi.encode(seed, i)));
+            address buyer = address(uint160(0x1000 + r % 40));
+            usdc.mint(buyer, 8e6);
             vm.startPrank(buyer);
-            usdc.approve(address(raffle), 4e6);
-            try raffle.buy(id, 0, quantity, TERMS) {} catch {}
+            usdc.approve(address(raffle), 8e6);
+            try raffle.buy(id, r >> 8 & 1, uint32(1 + (r >> 16) % 4), TERMS) {} catch {}
             vm.stopPrank();
-            LabxRaffleV4.Raffle memory r = _raffle(id);
-            assertGe(uint256(r.entrants) + r.packagesLeft, r.minEntrants, "the minimum went out of reach");
+            LabxRaffleV4.RaffleView memory v = raffle.getRaffle(id);
+            uint256 cheapLeft = v.packages[0].supply - v.packages[0].sold;
+            assertGe(uint256(v.raffle.entrants) + cheapLeft, v.raffle.minEntrants, "the minimum went out of reach");
         }
         _draw(id);
     }

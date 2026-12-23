@@ -61,9 +61,10 @@ contract InvariantTest is RaffleFixture {
         uint256 endsAt = duration % 3 == 0 ? 0 : block.timestamp + bound(duration, 1 hours, 30 days);
         uint256 tokenId = nextToken++;
         LabxRaffleV4.PackageInput[] memory packages = new LabxRaffleV4.PackageInput[](2);
-        packages[0] = LabxRaffleV4.PackageInput(uint64(bound(price, 1, 1e12)), 1, uint32(supply));
-        packages[1] = LabxRaffleV4.PackageInput(uint64(bound(price / 7, 1, 1e12)), 7, 2);
-        bytes memory listing = _listing(endsAt, uint32(bound(minimum, 1, 4 < supply + 2 ? 4 : supply + 2)), packages);
+        price = bound(price, 1, 1e12);
+        packages[0] = LabxRaffleV4.PackageInput(uint64(price), 1, uint32(supply));
+        packages[1] = LabxRaffleV4.PackageInput(uint64(price * 5), 7, 2);
+        bytes memory listing = _listing(endsAt, uint32(bound(minimum, 1, supply < 4 ? supply : 4)), packages);
         bytes memory data = _data(from, address(nft), tokenId, listing);
         nft.mint(from, tokenId);
         vm.prank(from);
@@ -264,7 +265,8 @@ contract InvariantTest is RaffleFixture {
         assertEq(raffle.totalEntries(id), sold, "entries sold");
         assertEq(held, sold, "entries held");
         assertEq(r.packagesLeft, left, "packages left");
-        assertGe(uint256(r.entrants) + left, r.minEntrants, "the minimum can always be reached");
+        uint256 cheapLeft = packages[0].supply - packages[0].sold;
+        assertGe(uint256(r.entrants) + cheapLeft, r.minEntrants, "the minimum can always be reached");
     }
 
     /// @dev The fuzzer picks actions blindly, so most of its runs never finish a raffle. These drive the same actions with

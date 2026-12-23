@@ -186,13 +186,14 @@ run("the site's raffle code against the real contract", () => {
       }
     };
     await check(alice, false);
-    await chain.call(alice, "buy", [id, 0n, 2, TERMS]);
+    await chain.call(alice, "buy", [id, 0n, 1, TERMS]);
+    // The last three of the cheapest package are for the three entrants still needed, so Alice can buy no more of it.
+    expect(mostYouCanBuy(await chain.read(id), 0, true)).toBe(0);
+    expect(mostYouCanBuy(await chain.read(id), 0, false)).toBe(1);
+    expect(mostYouCanBuy(await chain.read(id), 1, true)).toBe(5);
     await check(alice, true);
     await check(bob, false);
     await chain.call(alice, "buy", [id, 1n, 4, TERMS]);
-    // Three packages are left for the three entrants still needed, so Alice can buy no more and Bob one.
-    expect(mostYouCanBuy(await chain.read(id), 0, true)).toBe(0);
-    expect(mostYouCanBuy(await chain.read(id), 0, false)).toBe(1);
     await check(alice, true);
     await check(bob, false);
   });
@@ -206,8 +207,9 @@ run("the site's raffle code against the real contract", () => {
       { ...good, endsAt: now - 1 },
       { ...good, endsAt: now + 181 * 86_400 },
       { ...good, minEntrants: 0 },
-      { ...good, minEntrants: 121 },
-      { ...good, minEntrants: 120 },
+      { ...good, minEntrants: 101 },
+      { ...good, minEntrants: 100 },
+      { ...good, packages: [twoPackages[1], twoPackages[0]] },
       { ...good, packages: [] },
       { ...good, packages: Array.from({ length: 6 }, () => twoPackages[0]) },
       { ...good, packages: [{ price: 0n, entries: 1, supply: 5 }] },

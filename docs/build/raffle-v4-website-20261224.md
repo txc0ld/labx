@@ -36,11 +36,11 @@ One network per deployment, chosen by `NEXT_PUBLIC_CHAIN_ID` (11155111 today; 31
 1. LABx's own list, `LABX_TRUSTED_COLLECTIONS` (comma-separated addresses).
 2. OpenSea on mainnet, with `OPENSEA_API_KEY`: the collection is verified, and the token is not disabled or flagged as suspicious.
 
-Outcomes are verified, not verified (with a plain reason) and unavailable (a source failed; never permit). Also refuse, unless the collection is on LABx's list: a seller who is the collection's `owner()`, because they could block the transfer after seeing the winner; and tokens that expire, such as ENS names. Check OpenSea's current API documentation for paths and field names. Fixed hosts only, a timeout, a bounded response size, no secrets or upstream text in logs or answers.
+Outcomes are verified, not verified (with a plain reason) and unavailable (a source failed; never permit). Also refuse, unless the collection is on LABx's list: a seller who is the collection's `owner()`, because they could block the transfer after seeing the winner; tokens that expire, such as ENS names; and collections that refuse transfers while something else is going on inside them, such as Uniswap v4 positions. Check OpenSea's current API documentation for paths and field names. Fixed hosts only, a timeout, a bounded response size, no secrets or upstream text in logs or answers.
 
-**LABx's rules for terms** (`web/lib/raffle/terms.ts`), on top of `listingProblem`: a package costs at least 1 USDC, no package gives more than 5 times the entries per USDC of another, and the fee is the contract's current one.
+**LABx's rules for terms** (`web/lib/raffle/terms.ts`), on top of `listingProblem`: a package costs at least 1 USDC, no package gives more than 5 times the entries per USDC of another, and the fee is the contract's current one. The contract itself needs Entry to be the cheapest package, with at least as many Entry packages as the minimum number of entrants.
 
-**Permit.** After both checks, sign `permitTypedData` with `LABX_VERIFIER_PRIVATE_KEY`, valid for 30 minutes. Refuse if the key's address is not the contract's `verifier()`, and log that once per request without the key.
+**Permit.** After both checks, encode the listing from the fields that were checked, never from bytes the browser sent, and sign `permitTypedData` with `LABX_VERIFIER_PRIVATE_KEY`, valid for 15 minutes of the chain's time. Refuse if the key's address is not the contract's `verifier()`, and log that once per request without the key.
 
 **Purchase.** Sends `buyFor` from the server's wallet, `LABX_KEEPER_PRIVATE_KEY`. Simulate first and turn the contract's or USDC's reason into plain words. An order can be collected once, so sending it again is safe: that is how a lost send heals. No lock and no stored nonce. If the node says the nonce is taken, read it again and retry a few times.
 
@@ -49,7 +49,7 @@ Outcomes are verified, not verified (with a plain reason) and unavailable (a sou
 | Step | Action |
 | --- | --- |
 | draw | `draw`, paying Chainlink's fee for the gas price sent |
-| settle | `settle` |
+| settle | `settle`. After a failed delivery, keep trying on every run and send only when a simulation says the NFT will move or the 3 days are over |
 | cancel | `cancel` |
 | refund | `refund` for buyers who still have something paid in, up to 50 at a time |
 | return-nft | `returnNft` |
@@ -75,7 +75,7 @@ Say raffle, package, entries, entrants, end date, refund. Never escrow, snapshot
 | State | Panel |
 | --- | --- |
 | On sale | Progress and end ("Ends 28 Dec, 5:00 pm, or when it sells out" / "No end date. Ends when it sells out or when the seller ends it"). The packages as cards: name, price, entries, how many are left. Quantity. The total and the buyer's chance. The 18+ and terms checkbox. "Buy for 10 USDC". Under it: "One confirmation in your wallet. You don't need ETH." Then one line: "If fewer than 50 people enter, everyone gets a full refund." |
-| Only packages kept for new entrants are left | For someone already in: "The last 3 packages are kept for new entrants, so the raffle can reach its minimum." |
+| The last Entry packages are kept for new entrants | On the Entry card, for someone already in: "The last 3 are kept for new entrants, so the raffle can reach its minimum." Other packages stay on sale |
 | Ended, drawing | "Picking the winner. Chainlink usually answers within a few minutes." |
 | Won | The winner's short address. For the winner: "You won! The NFT is in your wallet." For the seller: "Sold. 95 USDC was sent to your wallet." |
 | Called off | "This raffle was called off. Everyone gets a full refund." For a buyer: "Your 10 USDC is back in your wallet." |
@@ -89,7 +89,7 @@ Buying, in order: connect if needed; check the USDC balance ("You have 2 USDC an
 **`/sell`.** One page, three short parts, then the button.
 
 1. **Your NFT.** Pick from the wallet's NFTs, or paste a link (OpenSea, Etherscan, Blur, Magic Eden, LooksRare, Rarible) or a contract address and token ID. The answer appears at once: "Verified collection" with its source, or a plain reason why it cannot be listed.
-2. **Packages.** One to five: price in USDC, entries, how many. Starts with three. "Add a package", "Remove". A line underneath: "If everything sells: 1,500 USDC. You receive 1,425 after LABx's 5%."
+2. **Packages.** One to five: price in USDC, entries, how many. Starts with three. "Add a package", "Remove". Entry is the cheapest, and there must be at least as many Entry packages as the minimum entrants: "Offer at least 50 Entry packages, one for each entrant you need." A line underneath: "If everything sells: 1,500 USDC. You receive 1,425 after LABx's 5%."
 3. **Rules.** Minimum entrants, with "If fewer people enter, everyone is refunded and you get your NFT back." End date: "No end date" or a date and time in the seller's own time zone.
 
 "List raffle". Under it: "One confirmation. Your wallet will show your NFT being sent to the LABx raffle, where it stays until the raffle ends." Then straight to the live raffle with "Your raffle is live" and a link to share. Problems show beside the field, in words.

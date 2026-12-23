@@ -9,6 +9,7 @@ export type ListingTerms = {
   minEntrants: number;
   /** LABx's share as the seller was shown it. The listing fails if it has changed. */
   feeBps: number;
+  /** The cheapest one first. */
   packages: readonly { price: bigint; entries: number; supply: number }[];
 };
 
@@ -33,11 +34,12 @@ export function listingProblem(terms: ListingTerms, now: number): string | null 
     if (price <= 0n || price > MAX_PRICE) return `Set a price for ${TIERS[index]}.`;
     if (!Number.isInteger(entries) || entries < 1 || entries > MAX_ENTRIES) return `Set how many entries ${TIERS[index]} gives.`;
     if (!Number.isInteger(supply) || supply < 1) return `Set how many ${TIERS[index]} packages are for sale.`;
+    if (price < packages[0].price) return `${TIERS[0]} has to be the cheapest package.`;
   }
   const total = packages.reduce((sum, { supply }) => sum + supply, 0);
   if (total > MAX_SUPPLY) return "Offer fewer packages.";
   if (!Number.isInteger(minEntrants) || minEntrants < 1) return "Set the minimum number of entrants.";
-  if (minEntrants > total) return `The minimum can't be more than the ${total} packages for sale.`;
+  if (minEntrants > packages[0].supply) return `Offer at least ${minEntrants} ${TIERS[0]} packages, one for each entrant you need.`;
   if (endsAt !== null && endsAt <= now) return "Choose an end date in the future.";
   if (endsAt !== null && endsAt > now + MAX_DURATION) return "Choose an end date within 180 days.";
   return null;

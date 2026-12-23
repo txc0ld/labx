@@ -82,7 +82,9 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
 
     /// @notice What the seller chooses.
     /// @param endsAt When sales stop. Zero means no end date.
+    /// @param minEntrants At most the supply of the first package.
     /// @param feeBps LABx's share as the seller was shown it. The listing fails if it has changed.
+    /// @param packages The cheapest one first.
     struct Listing {
         uint40 endsAt;
         uint32 minEntrants;
@@ -296,8 +298,8 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
 
     function _open(uint256 id, address seller, address nft, uint256 tokenId, Listing memory listing) private {
         uint32 supply = _setPackages(id, listing.packages);
-        // A minimum above the number of packages could never be met.
-        if (listing.minEntrants == 0 || listing.minEntrants > supply) revert BadListing();
+        // Each entrant the raffle needs must be able to buy the cheapest package, which comes first.
+        if (listing.minEntrants == 0 || listing.minEntrants > listing.packages[0].supply) revert BadListing();
         bool openEnded = listing.endsAt == 0;
         uint256 latest = block.timestamp + MAX_DURATION;
         if (!openEnded && (listing.endsAt <= block.timestamp || listing.endsAt > latest)) revert BadListing();
@@ -348,8 +350,9 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
 
     // --- anyone ---
 
-    /// @notice Asks Chainlink for the winner of a raffle that ended with its minimum met. Happens once per raffle. The
-    ///         caller pays Chainlink's fee, `vrf.calculateRequestPriceNative(CALLBACK_GAS, 1)`, and gets the rest back.
+    /// @notice Asks Chainlink for the winner of a raffle that ended with its minimum met. Happens once per raffle.
+    /// @dev The caller pays Chainlink's fee and gets the change back. The fee follows the transaction's own gas price, so
+    ///      work it out with `vrf.estimateRequestPriceNative(CALLBACK_GAS, 1, maxFeePerGas)`.
     function draw(uint256 id) external payable nonReentrant {
         Raffle storage r = _raffles[id];
         if (r.phase != Phase.Open || block.timestamp < r.endsAt) revert NotEnded();
@@ -548,8 +551,9 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         if (entrant.paid == 0) r.entrants += 1;
         entrant.paid += uint128(cost);
         entrant.entries += uint128(entries);
-        // The last packages are kept for new entrants, so that no raffle can sell out below its minimum.
-        if (uint256(r.entrants) + r.packagesLeft < r.minEntrants) revert ReservedForNewEntrants();
+        // The last of the cheapest package are kept for new entrants, so that nobody can put the minimum out of reach.
+        Package storage cheapest = _packages[id][0];
+        if (uint256(r.entrants) + cheapest.supply - cheapest.sold < r.minEntrants) revert ReservedForNewEntrants();
         emit Purchased(id, buyer, packageId, quantity, entries, cost, terms);
         if (r.packagesLeft == 0) {
             r.endsAt = uint40(block.timestamp);
@@ -577,6 +581,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         for (uint256 i; i < inputs.length; ++i) {
             PackageInput memory input = inputs[i];
             if (input.price == 0 || input.entries == 0 || input.supply == 0) revert BadListing();
+            if (input.price < inputs[0].price) revert BadListing();
             // Checked arithmetic refuses more than 2^32 - 1 packages in all.
             supply += input.supply;
             _packages[id][i] = Package(input.price, input.entries, input.supply, 0);

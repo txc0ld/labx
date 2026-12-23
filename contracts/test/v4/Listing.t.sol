@@ -62,6 +62,17 @@ contract ListingTest is RaffleFixture {
         _refuse(_listing(0, 0, _onePackage(1e6, 1, 5)), LabxRaffleV4.BadListing.selector);
         _refuse(_listing(0, 6, _onePackage(1e6, 1, 5)), LabxRaffleV4.BadListing.selector);
         _send(2, _listing(0, 5, _onePackage(1e6, 1, 5)));
+        // Only the first package counts towards the minimum: 100 of it here, and 20 of the other.
+        _refuse(_listing(0, 101, _packages()), LabxRaffleV4.BadListing.selector);
+        _send(3, _listing(0, 100, _packages()));
+    }
+
+    function test_theCheapestPackageComesFirst() public {
+        LabxRaffleV4.PackageInput[] memory packages = _repeat(3);
+        packages[2].price = packages[0].price - 1;
+        _refuse(_listing(0, 1, packages), LabxRaffleV4.BadListing.selector);
+        packages[2].price = packages[0].price;
+        _send(2, _listing(0, 1, packages));
     }
 
     function test_oneToFivePackagesEachWithAPriceEntriesAndSupply() public {
