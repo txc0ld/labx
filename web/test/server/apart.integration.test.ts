@@ -81,6 +81,15 @@ describe.runIf(runChain)("nodes that are a block apart", () => {
     else expect(answer.hash).toBeNull();
   });
 
+  it("does not take a no from a node that is behind the buyer's signature", async () => {
+    const { carol } = chain.people;
+    // Carol has no USDC yet as far as this node knows, but she signed long after its latest block.
+    const validBefore = BigInt((await chain.now()) + 900 + 300);
+    const order: Order = { ...bought.order, buyer: carol.address, validBefore };
+    const signature = await carol.signTypedData(paymentTypedData(chain.deployment, order, 10n * USDC));
+    await expect(sendPurchase({ order, signature })).rejects.toThrow("The node is behind.");
+  });
+
   it.each([0, 1])("tells of a payment and its entries from the same block (%i)", async first => {
     const { buyer } = bought.order;
     apart(first);

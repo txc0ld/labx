@@ -30,13 +30,13 @@ export function WaitingMoney({
       const hash = await sendTransaction(account, { to: deployment.raffle, data });
       setSays("Waiting for the network");
       await until(() => wentThrough(hash), 180);
-      onDone();
     } catch (error) {
       const wallet = error instanceof WalletProblem && error.kind !== "refused";
-      const refused = "USDC still refuses to send it to this wallet. It stays safe here.";
+      const refused = "That wasn't sent. USDC may still refuse this wallet. What is waiting here stays safe.";
       setProblem(wallet ? whatHappened(error, "", "Look at this page again in a minute.") : refused);
     } finally {
       setSays(null);
+      onDone();
     }
   }
 

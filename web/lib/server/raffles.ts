@@ -44,8 +44,8 @@ async function raffleOr404(id: string): Promise<Raffle> {
 }
 
 export const getRaffle = remember(SECONDS, async (id): Reply<"GET /api/raffles/[id]"> => {
-  const [raffle, now] = await Promise.all([raffleOr404(id), chainTime()]);
-  return { data: await withNft(raffle), now };
+  const [raffle, now, paused] = await Promise.all([raffleOr404(id), chainTime(), setting("paused")]);
+  return { data: { ...(await withNft(raffle)), paused }, now };
 });
 
 export const getPurchases = remember(SECONDS, async (id): Reply<"GET /api/raffles/[id]/purchases"> => {

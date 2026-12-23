@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import type { RaffleItem } from "@/lib/raffle/api";
+import type { Api } from "@/lib/raffle/api";
 import { holdings } from "@/lib/raffle/books";
 import type { Deployment } from "@/lib/raffle/contract";
 import { entries, short } from "@/lib/site/format";
@@ -24,7 +24,7 @@ export function RafflePage({
 }: {
   id: string;
   deployment: Deployment;
-  initial?: Snapshot<RaffleItem>;
+  initial?: Snapshot<Api["GET /api/raffles/[id]"]["data"]>;
   /** The seller has just listed it. */
   isNew: boolean;
 }) {
@@ -87,16 +87,14 @@ export function RafflePage({
               : "."}
           </p>
         )}
-        {!selling ? (
-          <Outcome raffle={raffle} position={position} owed={funds?.owed ?? null} now={now} />
-        ) : isSeller ? (
-          <SellerPanel raffle={raffle} deployment={deployment} now={now} readRaffle={readRaffle} />
-        ) : (
+        {!isSeller && (
           <BuyPanel
             // Another account is another buyer, with a purchase of its own.
             key={address}
             raffle={raffle}
             deployment={deployment}
+            selling={selling}
+            paused={item.paused}
             held={held}
             funds={funds}
             now={now}
@@ -106,6 +104,11 @@ export function RafflePage({
               void purchases.refresh();
             }}
           />
+        )}
+        {!selling ? (
+          <Outcome raffle={raffle} position={position} owed={funds?.owed ?? null} now={now} />
+        ) : (
+          isSeller && <SellerPanel raffle={raffle} deployment={deployment} now={now} readRaffle={readRaffle} />
         )}
         <CheckRaffle item={item} purchases={list} onOpen={() => setChecking(true)} />
         <p className="small soft">

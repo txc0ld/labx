@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
-import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {LabxRaffleV4} from "../../src/LabxRaffleV4.sol";
 
 /// @dev Six decimals, an issuer blocklist, payment by signature (EIP-3009) and the same words for a refusal, like USDC.
@@ -66,7 +66,7 @@ contract TestUsdc is ERC20("USD Coin", "USDC"), EIP712("USDC", "2") {
         );
         bytes32 digest =
             _hashTypedDataV4(keccak256(abi.encode(typehash, from, to, value, validAfter, validBefore, nonce)));
-        require(ECDSA.recover(digest, signature) == from, "FiatTokenV2: invalid signature");
+        require(SignatureChecker.isValidSignatureNow(from, digest, signature), "FiatTokenV2: invalid signature");
         authorizationState[from][nonce] = true;
         _transfer(from, to, value);
     }
@@ -80,6 +80,21 @@ contract TestUsdc is ERC20("USD Coin", "USDC"), EIP712("USDC", "2") {
         require(!blocked[from] && !blocked[to], "Blacklistable: account is blacklisted");
         require(from == address(0) || balanceOf(from) >= amount, "ERC20: transfer amount exceeds balance");
         super._update(from, to, amount);
+    }
+}
+
+/// @dev A wallet that is a contract. It accepts every signature, after using up as much gas as it was told to.
+contract CostlyWallet {
+    uint256 public immutable COST;
+
+    constructor(uint256 cost) {
+        COST = cost;
+    }
+
+    function isValidSignature(bytes32, bytes calldata) external view returns (bytes4) {
+        uint256 start = gasleft();
+        while (start - gasleft() < COST) {}
+        return this.isValidSignature.selector;
     }
 }
 

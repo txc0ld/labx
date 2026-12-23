@@ -105,6 +105,16 @@ export function refusal(error: unknown): { name?: string; reason?: string } | nu
   return { name: found.data?.errorName, reason: found.reason };
 }
 
+/** What LABx's wallet keeps for draws, payouts and refunds. With less than this it no longer pays for purchases. */
+export const RESERVE = 2n * 10n ** 16n;
+
+type Call = {
+  data: Hex;
+  value?: bigint;
+  /** LABx does not pay for more gas than this. */
+  mostGas?: bigint;
+};
+
 const NONCE_TAKEN = /nonce too low|replacement transaction underpriced/i;
 /** Every kind of node has its own words for this. */
 const ALREADY_SENT = /already ?(known|imported|exists)|known transaction/i;
@@ -116,7 +126,7 @@ const ON_ITS_WAY_MS = 40_000;
 type Price = Awaited<ReturnType<typeof gasPrice>>;
 
 /** Sends a call to the raffle contract from LABx's wallet, or returns the transaction that is already doing the same. */
-export function send(call: { data: Hex; value?: bigint }, price?: Price): Promise<Hex> {
+export function send(call: Call, price?: Price): Promise<Hex> {
   const now = Date.now();
   for (const [data, { at }] of sent) if (now - at > ON_ITS_WAY_MS) sent.delete(data);
   const earlier = sent.get(call.data);
@@ -131,12 +141,13 @@ export function send(call: { data: Hex; value?: bigint }, price?: Price): Promis
  * Two servers can pick the same nonce at the same moment. The one that comes second reads it again and retries. The node
  * estimates the gas, which fails if the call would.
  */
-async function submit(call: { data: Hex; value?: bigint }, price?: Price): Promise<Hex> {
+async function submit({ mostGas, ...call }: Call, price?: Price): Promise<Hex> {
   const account = keeper();
   const wallet = createWalletClient({ account, chain: network.chain, transport: transport() });
   const fees = price ?? (await gasPrice());
   for (let attempt = 1; ; attempt++) {
     const request = await wallet.prepareTransactionRequest({ to: deployment().raffle, ...call, ...fees, type: "eip1559" });
+    if (mostGas && request.gas > mostGas) throw new Refusal("LABx can't pay for this one. Send it from your own wallet.", 503);
     // Others can buy between the estimate and the block, which can cost this call a little more.
     const signed = await wallet.signTransaction({ ...request, gas: (request.gas * 5n) / 4n });
     try {

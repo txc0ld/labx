@@ -174,4 +174,21 @@ describe.runIf(runBrowser)("buying a package", () => {
     await again.context.close();
     await fresh.context.close();
   }, 60_000);
+
+  it("shows a pause before anyone signs anything", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    await at.chain.call(at.chain.owner, "setPaused", [true]);
+    const visit = await open(who, `/raffle/${id}`);
+    await sees(visit.page, "LABx has paused purchases for now.");
+    expect(await visit.page.getByRole("button", { name: "Purchases are paused" }).isDisabled()).toBe(true);
+    await visit.page.goto("/sell");
+    await sees(visit.page, "LABx has paused new raffles for now.");
+    expect(await visit.page.getByRole("button", { name: "Listing is paused" }).isDisabled()).toBe(true);
+    await visit.page.goto("/");
+    await sees(visit.page, "LABx has paused buying and listing for now.");
+    expect(visit.wallet.asks()).toEqual([]);
+    await at.chain.call(at.chain.owner, "setPaused", [false]);
+    await visit.context.close();
+  }, 60_000);
 });

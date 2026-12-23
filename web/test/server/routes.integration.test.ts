@@ -218,7 +218,7 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       expect(all.data).toMatchObject({ feeBps: 500, paused: false });
       expect(all.now).toBe(await chain.now());
       const one = await get<"GET /api/raffles/[id]">("raffle", { id: newest.raffle.id.toString() });
-      expect(one.ok && one.data).toEqual(newest);
+      expect(one.ok && one.data).toEqual({ ...newest, paused: false });
     });
 
     it("signs nothing that breaks LABx's rules", async () => {
@@ -345,6 +345,44 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       vi.stubGlobal("fetch", real);
       expect(answers.map(({ status }) => status)).toEqual([503, 503]);
       expect(await chain.read(id)).toMatchObject({ packagesLeft: 1 });
+    });
+
+    it("pays for a contract wallet too, but not for one that uses up LABx's gas", async () => {
+      const { runner } = chain.people;
+      const id = await chain.list(77n, await terms());
+      const spent = async () => chain.client.getTransactionCount({ address: runner.address });
+      const buyFrom = async (cost: bigint) => {
+        const wallet = await chain.deploy("Fixture.sol", "CostlyWallet", [cost]);
+        await chain.mintUsdc(wallet, 10n * USDC);
+        const { order } = await signed(runner, id);
+        return post<"POST /api/raffles/purchase">("purchase", { order: { ...order, buyer: wallet }, signature: "0x01" });
+      };
+      const fair = await buyFrom(30_000n);
+      if (!fair.ok) throw new Error(fair.error);
+      await settled(fair.data.hash);
+      const before = await spent();
+      expect(await buyFrom(5_000_000n)).toMatchObject({
+        ok: false,
+        status: 503,
+        error: "LABx can't pay for this one. Send it from your own wallet."
+      });
+      expect(await spent()).toBe(before);
+    });
+
+    it("keeps enough for draws and refunds before it pays for purchases", async () => {
+      const { alice, runner } = chain.people;
+      const id = await chain.list(76n, await terms());
+      await chain.mintUsdc(alice.address, 10n * USDC);
+      const request = await signed(alice, id);
+      const all = await chain.client.getBalance({ address: runner.address });
+      await chain.rpc("anvil_setBalance", [runner.address, toHex(2n * 10n ** 16n - 1n)]);
+      expect(await post("purchase", request)).toMatchObject({
+        ok: false,
+        status: 503,
+        error: "LABx can't pay the network's fee right now. Send it from your own wallet."
+      });
+      await chain.rpc("anvil_setBalance", [runner.address, toHex(all)]);
+      expect(await post("purchase", request)).toMatchObject({ ok: true });
     });
 
     it("says what became of one payment, whatever else its buyer has bought", async () => {

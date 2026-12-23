@@ -6,7 +6,7 @@ import { orderHash, type Order } from "@/lib/raffle/order";
 import { TERMS } from "./harness";
 import { agree, isIn, runBrowser, sees, USDC, world } from "./people";
 
-describe.runIf(runBrowser)("a purchase whose fate is unclear", () => {
+describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear", () => {
   const { at, buyer, seller, listed, open } = world();
   const press = (page: Page, name = "Buy for 5 USDC") => page.getByRole("button", { name }).click();
   const underWay = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("labx.purchase")).length);
@@ -56,7 +56,7 @@ describe.runIf(runBrowser)("a purchase whose fate is unclear", () => {
     await at.chain.cancelPayment(who, orderHash(parse<{ order: Order }>(kept).order));
     await visit.page.unroute("**/api/raffles/purchase");
     await press(visit.page, "Try again");
-    await sees(visit.page, "You cancelled this payment from your wallet. Nothing was charged.");
+    await sees(visit.page, "This payment is closed and can't be charged again.");
     expect(await underWay(visit.page)).toBe(0);
     expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1 });
     expect(await at.chain.balance(who.address)).toBe(95n * USDC);
@@ -139,76 +139,37 @@ describe.runIf(runBrowser)("a purchase whose fate is unclear", () => {
     await visit.context.close();
   }, 60_000);
 
-  it("does not take earlier entries for those of a payment that the wallet lost", async () => {
-    const [who, other] = [await seller(), await seller()];
-    await at.chain.mintUsdc(who.address, 100n * USDC);
-    await at.chain.approve(who, 10n * USDC);
+  it("claims nothing about a purchase whose fate cannot be read", async () => {
+    const [who, other] = [await buyer(), await seller()];
     const id = await listed(other);
     const visit = await open(who, `/raffle/${id}`);
-    await sees(visit.page, "Buy for 5 USDC");
-    const old = await (await visit.page.request.get(`/api/raffles/${id}/entrants/${who.address}`)).text();
-    visit.wallet.failAlways("eth_signTypedData_v4", { code: -32601, message: "Method not supported" });
+    const refusal = JSON.stringify({ ok: false, error: "Your wallet doesn't have enough USDC. Nothing was charged." });
+    let asked = 0;
+    // LABx sends the first one and its answer gets lost. The second one is refused by a node that is far behind.
+    await visit.page.route("**/api/raffles/purchase", async route => {
+      if (++asked > 1) return route.fulfill({ status: 409, contentType: "application/json", body: refusal });
+      await route.fetch();
+      await visit.page.route(FATE, fate => fate.abort());
+      return route.abort();
+    });
     await agree(visit.page);
     await press(visit.page);
-    await press(visit.page, "Pay in two steps instead");
-    await isIn(visit.page);
-    // A new visit starts from a node that has not seen that yet, and the wallet never sends the next one.
-    await visit.page.reload();
-    let late = true;
-    await visit.page.route(FATE, route => (late ? route.fulfill({ contentType: "application/json", body: old }) : route.continue()));
-    visit.wallet.failAlways("eth_sendTransaction", { code: -32603, message: "The connection was lost." });
-    await agree(visit.page);
-    await press(visit.page);
-    await press(visit.page, "Pay in two steps instead");
-    await sees(visit.page, "Your wallet's answer didn't arrive.");
-    late = false;
-    await press(visit.page, "Look again");
-    await visit.page.getByText("Confirming your entries").waitFor();
-    await visit.page.getByText("Your wallet's answer didn't arrive.").waitFor({ timeout: 40_000 });
-    expect(await visit.page.getByRole("heading", { name: "You're in." }).count()).toBe(0);
-    expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1 });
-    await visit.context.close();
-  }, 90_000);
-
-  it("does not let a wallet's error hide a payment that went out, and asks for it only once", async () => {
-    const [who, other] = [await seller(), await seller()];
-    await at.chain.mintUsdc(who.address, 100n * USDC);
-    await at.chain.approve(who, 5n * USDC);
-    const id = await listed(other);
-    const visit = await open(who, `/raffle/${id}`);
-    visit.wallet.failAlways("eth_signTypedData_v4", { code: -32601, message: "Method not supported" });
-    await agree(visit.page);
-    await press(visit.page);
-    visit.wallet.loseNextAnswer({ code: -32000, message: "Request reset" });
-    await press(visit.page, "Pay in two steps instead");
-    await sees(visit.page, "Your wallet's answer didn't arrive.");
-    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4", "eth_sendTransaction"]);
-    expect(await underWay(visit.page)).toBe(1);
-    await press(visit.page, "Look again");
-    await isIn(visit.page);
-    expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1 });
+    await sees(visit.page, "LABx can't be reached right now.");
     expect(await at.chain.balance(who.address)).toBe(95n * USDC);
-    await visit.context.close();
-  }, 60_000);
-
-  it("keeps asking about a payment nobody confirmed, until the buyer says so", async () => {
-    const [who, other] = [await seller(), await seller()];
-    await at.chain.mintUsdc(who.address, 100n * USDC);
-    await at.chain.approve(who, 5n * USDC);
-    const id = await listed(other);
-    const visit = await open(who, `/raffle/${id}`);
-    visit.wallet.failAlways("eth_signTypedData_v4", { code: -32601, message: "Method not supported" });
-    await agree(visit.page);
-    await press(visit.page);
-    visit.wallet.hold("eth_sendTransaction");
-    await press(visit.page, "Pay in two steps instead");
-    await sees(visit.page, "Step 2 of 2");
-    await visit.page.reload();
-    await visit.page.getByText("Look in your wallet before you buy again.").waitFor({ timeout: 40_000 });
+    await visit.page.clock.install();
+    await press(visit.page, "Try again");
+    await sees(visit.page, "Checking what became of it");
+    for (let seconds = 0; seconds < 100; seconds += 2) {
+      await visit.page.clock.runFor(2_000);
+      await visit.page.waitForTimeout(20);
+    }
+    await sees(visit.page, "It isn't certain yet what became of this purchase.");
+    expect(await visit.page.getByText("Nothing was charged").count()).toBe(0);
     expect(await underWay(visit.page)).toBe(1);
-    await press(visit.page, "I didn't confirm it, or cancelled it");
-    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).waitFor();
-    expect(await underWay(visit.page)).toBe(0);
+    await visit.page.unroute(FATE);
+    await press(visit.page, "Try again");
+    await isIn(visit.page);
+    expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1 });
     await visit.context.close();
   }, 90_000);
 });

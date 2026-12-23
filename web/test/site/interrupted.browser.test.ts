@@ -189,4 +189,21 @@ describe.runIf(runBrowser)("a purchase in a hurry, or halfway elsewhere", () => 
     await visit.page.getByRole("button", { name: "Buy for 20 USDC" }).waitFor();
     await visit.context.close();
   }, 60_000);
+
+  it("tells a buyer who confirms after the end what became of the purchase", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    await agree(visit.page);
+    const release = visit.wallet.hold("eth_signTypedData_v4");
+    await press(visit.page);
+    await sees(visit.page, "Confirm in your wallet");
+    await at.chain.warp(2 * 86_400);
+    await sees(visit.page, "Called off");
+    release();
+    await sees(visit.page, "This raffle has stopped selling. Nothing was charged.");
+    expect(await underWay(visit.page)).toBe(0);
+    expect(await at.chain.balance(who.address)).toBe(100n * USDC);
+    await visit.context.close();
+  }, 60_000);
 });

@@ -128,7 +128,14 @@ export function NftPicker({
           >
             {busy === "mint" ? "Making your test NFT" : "Get a free test NFT"}
           </button>
-          <span className="small soft">Only these can be raffled on the test site.</span>
+          <span className="small soft">
+            Only these can be raffled on the test site. Making and listing one takes a little test ETH.{" "}
+            {network.etherFaucet && (
+              <a className="link" href={network.etherFaucet} target="_blank" rel="noreferrer">
+                Get free test ETH
+              </a>
+            )}
+          </span>
         </div>
       )}
     </div>

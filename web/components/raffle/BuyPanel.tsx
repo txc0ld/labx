@@ -16,6 +16,8 @@ import { PackageCard } from "./PackageCard";
 export function BuyPanel({
   raffle,
   deployment,
+  selling,
+  paused,
   held,
   funds,
   now,
@@ -23,6 +25,10 @@ export function BuyPanel({
 }: {
   raffle: Raffle;
   deployment: Deployment;
+  /** Once sales have stopped, only a purchase that was still under way is shown. */
+  selling: boolean;
+  /** LABx takes no purchases for now. */
+  paused: boolean;
   /** The entries this visitor holds in the raffle. */
   held: bigint;
   funds: Funds | null;
@@ -46,18 +52,20 @@ export function BuyPanel({
           {entries(step.adds)} added. You now have {entries(held > step.adds ? held : step.adds)} in this raffle.
         </p>
         <p className="soft">If you win, the NFT is sent to your wallet by itself. There&apos;s nothing to claim.</p>
-        <div>
-          <button
-            type="button"
-            className="btn quiet"
-            onClick={() => {
-              purchase.more();
-              onDone();
-            }}
-          >
-            Buy more
-          </button>
-        </div>
+        {selling && (
+          <div>
+            <button
+              type="button"
+              className="btn quiet"
+              onClick={() => {
+                purchase.more();
+                onDone();
+              }}
+            >
+              Buy more
+            </button>
+          </div>
+        )}
       </section>
     );
   }
@@ -82,6 +90,34 @@ export function BuyPanel({
     "two-steps": { label: "Pay in two steps instead", act: () => pay("two-steps") },
     stop: { label: "I didn't confirm it, or cancelled it", act: purchase.stop }
   };
+  const offers = problem?.offers.filter(way => selling || way !== "two-steps") ?? [];
+  const trouble = problem && (
+    <div className="notice">
+      <p>{problem.says}</p>
+      {offers.length > 0 && (
+        <div className="row">
+          {offers.map((way, index) => (
+            <button key={way} type="button" className={`btn compact ${index > 0 ? "quiet" : ""}`} onClick={ways[way].act}>
+              {ways[way].label}
+            </button>
+          ))}
+        </div>
+      )}
+      {(offers.includes("own-wallet") || offers.includes("two-steps")) && (
+        <p className="small">Your own wallet needs a little ETH for this.</p>
+      )}
+    </div>
+  );
+
+  if (!selling) {
+    if (!busy && !trouble) return null;
+    return (
+      <section className="panel" aria-live="polite">
+        <h2>Your purchase</h2>
+        {busy ? <p className="waiting">{step.says}</p> : trouble}
+      </section>
+    );
+  }
 
   return (
     <form
@@ -162,14 +198,16 @@ export function BuyPanel({
         </span>
       </label>
 
-      <button type="submit" className="btn wide" aria-busy={busy} disabled={!busy && (!offer || short)}>
+      <button type="submit" className="btn wide" aria-busy={busy} disabled={!busy && (!offer || short || paused)}>
         {step.name === "wallet" || step.name === "working"
           ? step.says
-          : !offer
-            ? "Choose a package"
-            : status === "connected"
-              ? `Buy for ${usdc(cost)} USDC`
-              : "Connect wallet to enter"}
+          : paused
+            ? "Purchases are paused"
+            : !offer
+              ? "Choose a package"
+              : status === "connected"
+                ? `Buy for ${usdc(cost)} USDC`
+                : "Connect wallet to enter"}
       </button>
 
       <div aria-live="polite" className="stack">
@@ -185,23 +223,8 @@ export function BuyPanel({
             </span>
           </p>
         )}
-        {problem && (
-          <div className="notice">
-            <p>{problem.says}</p>
-            {problem.offers.length > 0 && (
-              <div className="row">
-                {problem.offers.map((way, index) => (
-                  <button key={way} type="button" className={`btn compact ${index > 0 ? "quiet" : ""}`} onClick={ways[way].act}>
-                    {ways[way].label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {(problem.offers.includes("own-wallet") || problem.offers.includes("two-steps")) && (
-              <p className="small">Your own wallet needs a little ETH for this.</p>
-            )}
-          </div>
-        )}
+        {paused && !busy && <p className="notice">LABx has paused purchases for now. Raffles that end are still drawn or refunded.</p>}
+        {trouble}
       </div>
 
       <ul className="points">

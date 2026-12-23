@@ -26,7 +26,8 @@ export type Answer<T> = { ok: true; data: T; now: number } | { ok: false; error:
 export type Api = {
   /** Every raffle, newest first. `now` in the answer is the chain's time in Unix seconds. */
   "GET /api/raffles": { data: { raffles: RaffleItem[]; feeBps: number; paused: boolean } };
-  "GET /api/raffles/[id]": { data: RaffleItem };
+  /** `paused`: LABx takes no purchases for now. */
+  "GET /api/raffles/[id]": { data: RaffleItem & { paused: boolean } };
   /** Every purchase, oldest first, so that anyone can check who holds which entries. */
   "GET /api/raffles/[id]/purchases": { data: { purchases: Purchase[] } };
   /**

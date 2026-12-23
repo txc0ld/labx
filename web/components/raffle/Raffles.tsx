@@ -18,12 +18,13 @@ export function Raffles({ initial }: { initial?: Snapshot<Api["GET /api/raffles"
       </div>
     );
   }
-  const { raffles } = snapshot.data;
+  const { raffles, paused } = snapshot.data;
   const selling = raffles.filter(({ raffle }) => onSale(raffle, now)).sort((a, b) => a.raffle.endsAt - b.raffle.endsAt);
   const past = raffles.filter(({ raffle }) => !onSale(raffle, now));
 
   return (
     <>
+      {paused && <p className="notice">LABx has paused buying and listing for now. Raffles that end are still drawn or refunded.</p>}
       <section className="stack" aria-labelledby="open-raffles">
         <div className="row apart">
           <h2 id="open-raffles">Open raffles</h2>

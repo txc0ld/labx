@@ -182,6 +182,14 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     // Each draw also takes most of a run's time.
     wrongBooks.slow = 30_000;
     expect(await tick()).toEqual({ [first.toString()]: "draw sent", [third.toString()]: "draw sent" });
+    // Nobody is told about one hiccup, but LABx is when it lasts.
+    const unread = () => mails.filter(({ key }) => key.includes(`unread/${second}`)).map(({ subject }) => subject);
+    expect(unread()).toEqual([]);
+    for (let minute = 0; minute < 12; minute++) {
+      await chain.warp(60);
+      await run();
+    }
+    expect(new Set(unread())).toEqual(new Set([`LABx: Raffle ${second} can't be read`]));
     vi.stubGlobal("fetch", real);
     await chain.rpc("evm_revert", [snapshot]);
     snapshot = (await chain.rpc("evm_snapshot")) as string;
@@ -285,8 +293,60 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     expect((await run()).result).toBe("low-funds");
     expect((await chain.read(id)).phase).toBe("open");
     expect(mails.find(({ subject }) => subject === "LABx: The draw runner is out of ETH")?.text).toContain(runner.address);
+    // With a little more it draws and refunds again, and says that it cannot do more than that.
     await chain.rpc("anvil_setBalance", [runner.address, toHex(10n ** 16n)]);
     expect(await tick()).toEqual({ [id.toString()]: "draw sent" });
+    expect(mails.find(({ subject }) => subject === "LABx: The draw runner is low on ETH")?.text).toContain("no longer pays for purchases");
+  });
+
+  describe("tells LABx about trouble that lasts", () => {
+    const real = globalThis.fetch;
+    afterEach(() => void vi.stubGlobal("fetch", stubbed));
+    let stubbed = real;
+    beforeEach(() => void (stubbed = globalThis.fetch));
+    /** Runs once a minute for a while. The chain's clock goes along. */
+    async function minutes(count: number) {
+      for (let minute = 0; minute < count; minute++) {
+        await chain.warp(60);
+        vi.setSystemTime(Date.now() + 60_000);
+        await run().catch(() => {});
+      }
+    }
+    const about = (id: bigint) =>
+      mails.filter(({ key }) => key.includes(`/${id}`) && !key.includes("listed")).map(({ subject }) => subject);
+
+    it("when a raffle was called off long before its end date and its refunds fail", async () => {
+      const { alice, seller } = chain.people;
+      const id = await list({ endsAt: (await chain.now()) + 60 * 86_400 });
+      await buy(id, alice);
+      await chain.call(seller, "cancel", [id]);
+      vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+        String(init?.body).includes("eth_sendRawTransaction") ? Promise.reject(new TypeError("fetch failed")) : stubbed(input, init)
+      );
+      await minutes(3);
+      expect(about(id)).toEqual([]);
+      await minutes(10);
+      expect(new Set(about(id))).toEqual(new Set([`LABx: Raffle ${id} is not moving`]));
+    }, 30_000);
+
+    it("when what it sends never reaches a block", async () => {
+      const { alice, bob } = chain.people;
+      const id = await list();
+      await buy(id, alice, bob);
+      await chain.warp(3600);
+      // The node takes every transaction and loses it.
+      vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        if (!String(init?.body).includes("eth_sendRawTransaction")) return stubbed(input, init);
+        const asked = JSON.parse(String(init?.body)) as { id: number }[] | { id: number };
+        const taken = [asked]
+          .flat()
+          .map(question => ({ jsonrpc: "2.0", id: question.id, result: keccak256(toHex(Math.random().toString())) }));
+        return Response.json(Array.isArray(asked) ? taken : taken[0]);
+      });
+      await minutes(13);
+      expect((await chain.read(id)).phase).toBe("open");
+      expect(mails.find(({ key }) => key.includes(`failed/${id}/draw`))?.text).toContain("does not take effect");
+    }, 30_000);
   });
 
   it("tells LABx about a new raffle, under one key however often it runs", async () => {

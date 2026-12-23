@@ -4,7 +4,7 @@ import { bookProblems } from "@/lib/raffle/books";
 import { raffleAbi, vrfAbi } from "@/lib/raffle/contract";
 import { nextStep, RECOVERY_DELAY, sales, type NextStep, type Raffle } from "@/lib/raffle/raffle";
 import { readIds, readPosition, readPurchases, readRaffle } from "@/lib/raffle/read";
-import { chain, chainTime, deployment, gasPrice, keeper, refusal, send } from "./chain";
+import { chain, chainTime, deployment, gasPrice, keeper, refusal, RESERVE, send } from "./chain";
 import { kindOf, log } from "./http";
 import { mailLabx } from "./mail";
 import { describeNft } from "./nft";
@@ -22,7 +22,7 @@ const REFUND_BATCHES = 10;
 const NEW_LISTING_SECONDS = 15 * 60;
 /** Chainlink usually answers within three minutes. */
 const SLOW_ANSWER_SECONDS = 60 * 60;
-/** One failed run is usually a node's hiccup. A step that is still not taken after this long needs a person. */
+/** One failed run is usually a node's hiccup. What is still wrong after this long needs a person. */
 const OVERDUE_SECONDS = 10 * 60;
 
 /** A run stops starting new steps after this, well before Vercel would cut it off. The next one carries on. */
@@ -31,11 +31,17 @@ const BUDGET_MS = 40_000;
 export type Outcome = { id: string; step: NextStep; result: "sent" | "waiting" | "failed" | "books-wrong"; reason?: string };
 export type Report = { result: "done" | "low-funds" | "out-of-time"; raffles: number; unread: number; outcomes: Outcome[] };
 
+/**
+ * Since when this server has seen each trouble that was still there in its last run. Only mails depend on it, never a raffle, so
+ * a new server that knows nothing yet does no harm.
+ */
+let troubles = new Map<string, number>();
+
 /** Raffles that are over for good. They never change again, so there is no need to read them every minute. */
 const over = new Set<string>();
 
 /** Every raffle that may need something. One that cannot be read is left for the next run and never holds up the others. */
-async function unfinished(): Promise<{ raffles: Raffle[]; now: number; unread: number }> {
+async function unfinished(): Promise<{ raffles: Raffle[]; now: number; unread: bigint[] }> {
   const { raffle: contract } = deployment();
   const ids = (await readIds(chain(), deployment())).filter(id => !over.has(`${contract}/${id}`));
   const [now, ...read] = await Promise.all([
@@ -46,22 +52,37 @@ async function unfinished(): Promise<{ raffles: Raffle[]; now: number; unread: n
   ]);
   const raffles = read.filter(raffle => raffle !== null && raffle !== undefined);
   for (const raffle of raffles) if (nextStep(raffle, now) === "done") over.add(`${contract}/${raffle.id}`);
-  const unread = ids.length - raffles.length;
-  if (unread > 0 && raffles.length === 0) throw new Error("No raffle could be read.");
+  const unread = ids.filter(id => !raffles.some(raffle => raffle.id === id));
+  if (unread.length > 0 && raffles.length === 0) throw new Error("No raffle could be read.");
   return { raffles, now, unread };
 }
 
 export async function runRaffles(): Promise<Report> {
   const started = Date.now();
   const [{ raffles, now, unread }, balance] = await Promise.all([unfinished(), chain().getBalance({ address: keeper().address })]);
-  const report: Report = { result: "done", raffles: raffles.length, unread, outcomes: [] };
+  const report: Report = { result: "done", raffles: raffles.length, unread: unread.length, outcomes: [] };
+  const still = new Map<string, number>();
+  const lasting = (trouble: string) => {
+    still.set(trouble, troubles.get(trouble) ?? now);
+    return now - still.get(trouble)! > OVERDUE_SECONDS;
+  };
+  for (const id of unread)
+    if (lasting(`unread/${id}`))
+      await warn(`unread/${id}`, `Raffle ${id} can't be read`, ["Nothing is done for it until it can.", link(id)]);
+
+  const refill = `Send ETH to ${keeper().address} on ${chain().chain?.name}. It then carries on by itself.`;
   if (balance < LOW_FUNDS) {
     report.result = "low-funds";
-    await warn("low-funds", "The draw runner is out of ETH", [
+    await warn("out-of-funds", "The draw runner is out of ETH", [
       `The draw runner has ${formatEther(balance)} ETH left and has stopped.`,
-      `Send ETH to ${keeper().address} on ${chain().chain?.name}. It then carries on by itself.`
+      refill
     ]);
   } else {
+    if (balance < RESERVE)
+      await warn("low-funds", "The draw runner is low on ETH", [
+        `The draw runner has ${formatEther(balance)} ETH left. It no longer pays for purchases, and it stops below ${formatEther(LOW_FUNDS)}.`,
+        refill
+      ]);
     // One at a time, because they all go out from one wallet, and whoever has waited longest first.
     for (const raffle of [...raffles].sort((a, b) => dueSince(a) - dueSince(b) || Number(a.id - b.id))) {
       if (Date.now() - started > BUDGET_MS) {
@@ -77,10 +98,17 @@ export async function runRaffles(): Promise<Report> {
       if (result === "books-wrong")
         await warn(`books-wrong/${id}`, `Raffle ${id} does not add up`, [`It will not be drawn. What is wrong: ${reason}.`, link(id)]);
       if (result === "waiting") await warn(`waiting/${id}/${step}`, `Raffle ${id} is stuck`, [`${reason}`, link(id)]);
-      if (result === "failed" && now - dueSince(raffle) > OVERDUE_SECONDS)
-        await warn(`failed/${id}/${step}`, `Raffle ${id} is not moving`, [`The step "${step}" keeps failing (${reason}).`, link(id)]);
+      // A step that is sent is gone the next time, unless what LABx sends never reaches a block.
+      const since = raffle.phase === "cancelled" || result !== "failed" ? null : dueSince(raffle);
+      const late = lasting(`${step}/${id}`) || (since !== null && now - since > OVERDUE_SECONDS);
+      if (late && (result === "failed" || result === "sent")) {
+        const why = result === "failed" ? `keeps failing (${reason})` : "is sent every time but does not take effect";
+        await warn(`failed/${id}/${step}`, `Raffle ${id} is not moving`, [`The step "${step}" ${why}.`, link(id)]);
+      }
     }
   }
+  // What this run did not get to is as it was.
+  troubles = report.result === "done" ? still : new Map([...troubles, ...still]);
   await Promise.all(raffles.filter(({ listedAt }) => now - listedAt < NEW_LISTING_SECONDS).map(announce));
   log("runner", report);
   return report;
@@ -88,8 +116,9 @@ export async function runRaffles(): Promise<Report> {
 
 type Result = Pick<Outcome, "result" | "reason">;
 
-/** When the step a raffle needs now first became possible. */
-function dueSince({ phase, endsAt, since }: Raffle): number {
+/** When the step a raffle needs now first became possible. The contract does not say when a raffle was called off. */
+function dueSince({ phase, endsAt, since, listedAt }: Raffle): number {
+  if (phase === "cancelled") return listedAt;
   if (phase === "drawn") return since;
   return phase === "drawing" ? since + RECOVERY_DELAY : endsAt;
 }

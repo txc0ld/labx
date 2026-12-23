@@ -43,6 +43,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
   const { snapshot } = useLive("GET /api/raffles", "/api/raffles", { seconds: 60 });
   const now = useChainTime(snapshot?.now ?? 0);
   const feeBps = snapshot?.data.feeBps ?? 500;
+  const paused = snapshot?.data.paused ?? false;
   const [nft, setNft] = useState<NftView | null>(null);
   const [least, setLeast] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -345,11 +346,17 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
               </button>
             </div>
           )}
+          {paused && <p className="notice">LABx has paused new raffles for now.</p>}
           {wrong && <p className="problem">{wrong}</p>}
           {problem && <p className="notice">{problem}</p>}
         </div>
-        <button type="submit" className="btn wide" aria-busy={busy !== null} disabled={busy !== null || !nft || !terms || wrong !== null}>
-          {busy ?? (nft ? "List raffle" : "Choose your NFT first")}
+        <button
+          type="submit"
+          className="btn wide"
+          aria-busy={busy !== null}
+          disabled={busy !== null || paused || !nft || !terms || wrong !== null}
+        >
+          {busy ?? (paused ? "Listing is paused" : nft ? "List raffle" : "Choose your NFT first")}
         </button>
         <p className="small soft">
           One confirmation. Your wallet shows your NFT being sent to the LABx raffle, where it stays until the raffle ends. Your terms

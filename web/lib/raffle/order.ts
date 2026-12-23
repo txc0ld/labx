@@ -15,6 +15,9 @@ export type Order = {
   salt: Hex;
 };
 
+/** How long a signed purchase can be collected: long enough to find the phone, too short to turn up when it is forgotten. */
+export const ORDER_SECONDS = 15 * 60;
+
 const orderParameter = getAbiItem({ abi: raffleAbi, name: "buyFor" }).inputs[0];
 
 export function orderHash(order: Order): Hex {

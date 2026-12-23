@@ -17,6 +17,8 @@ export type Network = {
   explorer: string | null;
   /** Where anyone can get free test USDC. */
   faucet: string | null;
+  /** Where anyone can get free test ETH. */
+  etherFaucet: string | null;
 };
 
 const MAINNET = 1;
@@ -44,7 +46,8 @@ const NETWORKS: Record<number, Network> = {
     collections: [],
     testArt: null,
     explorer: "https://etherscan.io",
-    faucet: null
+    faucet: null,
+    etherFaucet: null
   },
   [SEPOLIA]: {
     chain: chain(SEPOLIA, "Sepolia", "https://ethereum-sepolia-rpc.publicnode.com"),
@@ -61,7 +64,8 @@ const NETWORKS: Record<number, Network> = {
     collections: ["0x75b1db422aa7eeCbE122f35C58855D8f1bEfb43b", "0x7620a24f711b50B74A56e97235E089A8Bd5313A6"],
     testArt: "0x75b1db422aa7eeCbE122f35C58855D8f1bEfb43b",
     explorer: "https://sepolia.etherscan.io",
-    faucet: "https://faucet.circle.com"
+    faucet: "https://faucet.circle.com",
+    etherFaucet: "https://ethereum.org/developers/docs/networks/#sepolia"
   },
   // Development and tests only. These are the first five contracts Anvil's first account creates on a fresh chain.
   [LOCAL]: {
@@ -79,7 +83,8 @@ const NETWORKS: Record<number, Network> = {
     collections: ["0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512", "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9"],
     testArt: "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9",
     explorer: null,
-    faucet: null
+    faucet: null,
+    etherFaucet: null
   }
 };
 

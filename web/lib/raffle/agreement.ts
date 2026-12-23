@@ -19,7 +19,7 @@ export const RULES: readonly { heading: string; text: string }[] = [
   },
   {
     heading: "What you buy",
-    text: "A package gives you a number of entries in one raffle. Its price in USDC is all you pay. LABx's share comes out of that price and is shown on every raffle."
+    text: "A package gives you a number of entries in one raffle. Its price in USDC is all you pay, unless you send the purchase from your own wallet, which also costs the network's fee. LABx's share comes out of the price and is shown on every raffle."
   },
   {
     heading: "Purchases are final",
@@ -31,7 +31,7 @@ export const RULES: readonly { heading: string; text: string }[] = [
   },
   {
     heading: "When a raffle is called off",
-    text: "Everyone is refunded in full, and the NFT goes back to the seller. This happens when a raffle ends with too few entrants, when its seller cancels it before the minimum is met, when LABx cancels it before the draw, and when a draw gets no answer or the NFT cannot be delivered for 3 days."
+    text: "Everyone is refunded in full, and the NFT goes back to the seller. This happens when a raffle ends with too few entrants, when its seller cancels it before the minimum is met, when LABx cancels it before the draw, and when nothing has moved for 3 days: a raffle that nobody drew, a draw without an answer, or an NFT that cannot be delivered. After those 3 days anyone can call it off."
   },
   {
     heading: "The draw",
