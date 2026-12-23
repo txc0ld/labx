@@ -54,6 +54,8 @@ MUTANTS = [
     ("one package too many is kept for new entrants", "cheapest.sold < r.minEntrants) {", "cheapest.sold <= r.minEntrants) {"),
     ("only dear packages are kept for new entrants", "uint256(r.entrants) + cheapest.supply - cheapest.sold < r.minEntrants", "uint256(r.entrants) + r.packagesLeft < r.minEntrants"),
     ("the first package need not be the cheapest", "            if (input.price < inputs[0].price) revert BadListing();\n", ""),
+    ("a purchase is recorded with the wrong quantity", "uint8(packageId), quantity);\n        r.purchaseCount", "uint8(packageId), 1);\n        r.purchaseCount"),
+    ("a purchase is recorded for the wrong package", "uint56(entriesEnd), uint8(packageId), quantity)", "uint56(entriesEnd), 0, quantity)"),
     ("repeat buyers count twice", "if (entrant.paid == 0) r.entrants += 1;", "r.entrants += 1;"),
     ("selling out does not end the raffle", "        if (r.packagesLeft == 0) {\n            r.endsAt = uint40(block.timestamp);\n", "        if (r.packagesLeft == 0) {\n"),
     ("the terms a buyer accepted are lost", "quantity, entries, cost, terms);", "quantity, entries, cost, bytes32(0));"),

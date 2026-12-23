@@ -22,6 +22,7 @@ contract InvariantTest is RaffleFixture {
     address[ACTORS] internal actors;
     mapping(uint256 id => Book) internal book;
     mapping(uint256 id => mapping(address => uint256)) internal paidIn;
+    mapping(uint256 id => LabxRaffleV4.Purchase[]) internal bought;
     mapping(uint256 id => uint256) internal requestOf;
     uint256 internal feesPaid;
     uint256 internal proceedsPaid;
@@ -91,6 +92,9 @@ contract InvariantTest is RaffleFixture {
             if (paidIn[id][buyer] == 0) book[id].entrants++;
             paidIn[id][buyer] += cost;
             book[id].sales += cost;
+            uint256 before = bought[id].length == 0 ? 0 : bought[id][bought[id].length - 1].entriesEnd;
+            uint256 entriesEnd = before + quantity * (packageId == 0 ? 1 : 7);
+            bought[id].push(LabxRaffleV4.Purchase(buyer, uint56(entriesEnd), uint8(packageId), uint32(quantity)));
             done["buy"]++;
         } catch {}
         vm.stopPrank();
@@ -268,6 +272,9 @@ contract InvariantTest is RaffleFixture {
             (, uint256 entries) = raffle.entrantOf(id, actors[i]);
             held += entries;
         }
+        // Purchase by purchase, the contract's public record is what really happened.
+        LabxRaffleV4.Purchase[] memory record = raffle.getPurchases(id, 0, type(uint256).max);
+        assertEq(keccak256(abi.encode(record)), keccak256(abi.encode(bought[id])), "the record of purchases");
         assertEq(raffle.totalEntries(id), sold, "entries sold");
         assertEq(held, sold, "entries held");
         assertEq(r.packagesLeft, left, "packages left");

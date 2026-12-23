@@ -38,9 +38,10 @@ interface IVrfWrapper {
 /// @title LabxRaffleV4
 /// @notice NFT raffles paid in USDC.
 ///         A seller sends an NFT in with a listing: a minimum number of entrants, packages with a price and entries, and
-///         an end date if they want one. Buyers buy packages. When the raffle ends with the minimum met, Chainlink picks
-///         the winner, the winner is sent the NFT and the seller is sent the sales minus LABx's percentage. If the
-///         minimum is not met, every buyer gets back everything they paid and the seller gets the NFT back.
+///         an end date if they want one. Buyers buy packages. When the raffle ends with enough entrants, Chainlink picks
+///         the winner, the winner is sent the NFT and the seller is sent the sales minus LABx's percentage. With fewer
+///         entrants than the minimum, every buyer gets back everything they paid and the seller gets the NFT back, unless
+///         the seller chose to go ahead with fewer before sales stopped.
 /// @dev Sales run while the phase is Open and the time is before `endsAt`. Selling out, or the seller ending a raffle that
 ///      has no end date, moves `endsAt` to now, so "ended" needs no phase of its own.
 ///      A purchase is final. Nothing lets a buyer leave, or sell or move their entries. Money only goes back when the whole

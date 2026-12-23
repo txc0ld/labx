@@ -299,8 +299,12 @@ contract RaffleTest is RaffleFixture {
         raffle.goAhead(id);
         assertTrue(_raffle(id).minimumWaived);
         assertEq(_raffle(id).endsAt, block.timestamp);
-        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
-        raffle.cancel(id);
+        address[2] memory callers = [seller, stranger];
+        for (uint256 i; i < callers.length; ++i) {
+            vm.prank(callers[i]);
+            vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+            raffle.cancel(id);
+        }
         _draw(id);
     }
 
