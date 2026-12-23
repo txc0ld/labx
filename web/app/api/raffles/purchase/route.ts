@@ -5,4 +5,4 @@ import { sendPurchase } from "@/lib/server/purchase";
 export const maxDuration = 30;
 
 export const POST = (request: Request) =>
-  answer(request, "POST /api/raffles/purchase", { perMinute: 15 }, async () => sendPurchase(purchaseRequest(await readBody(request))));
+  answer(request, "POST /api/raffles/purchase", { perMinute: 60 }, async () => sendPurchase(purchaseRequest(await readBody(request))));

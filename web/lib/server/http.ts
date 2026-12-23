@@ -24,7 +24,7 @@ export function log(event: string, details: Record<string, unknown>): void {
 
 type Reply<R extends keyof Api> = { data: Api[R]["data"]; now: number };
 type Options = {
-  /** How often one visitor may ask in a minute. */
+  /** How often one address may ask in a minute. An office or a phone network can have many people behind one. */
   perMinute: number;
   /** How long Vercel's edge may answer for this server. */
   cacheSeconds?: number;
@@ -85,7 +85,7 @@ export async function readBody(request: Request): Promise<unknown> {
 const visits = new Map<string, { count: number; until: number }>();
 
 /**
- * At most `most` requests a minute for each visitor. Every server counts for itself, which is enough to keep one visitor
+ * At most `most` requests a minute from each address. Every server counts for itself, which is enough to keep one visitor
  * from using up LABx's node, its gas or its quota with a trusted source.
  */
 function limit(request: Request, what: string, most: number): void {

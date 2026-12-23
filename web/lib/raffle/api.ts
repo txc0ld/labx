@@ -51,7 +51,15 @@ export type Api = {
 type Route = keyof Api;
 type Body<R extends Route> = Api[R] extends { body: infer B } ? B : undefined;
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    /** Whether the same request can work later. Otherwise the answer was a clear no. */
+    readonly again: boolean
+  ) {
+    super(message);
+  }
+}
 
 /** Calls the site's own API. Throws an ApiError whose message can be shown as it is. */
 export async function callApi<R extends Route>(
@@ -61,6 +69,7 @@ export async function callApi<R extends Route>(
 ): Promise<{ data: Api[R]["data"]; now: number }> {
   const [method] = route.split(" ");
   let answer: Answer<Api[R]["data"]>;
+  let status: number;
   try {
     const response = await fetch(path, {
       method,
@@ -68,10 +77,11 @@ export async function callApi<R extends Route>(
       body: body === undefined ? undefined : stringify(body),
       cache: "no-store"
     });
+    status = response.status;
     answer = parse(await response.text());
   } catch {
-    throw new ApiError("LABx can't be reached right now. Check your connection and try again.");
+    throw new ApiError("LABx can't be reached right now. Check your connection and try again.", true);
   }
-  if (!answer.ok) throw new ApiError(answer.error);
+  if (!answer.ok) throw new ApiError(answer.error, status === 429 || status >= 500);
   return { data: answer.data, now: answer.now };
 }

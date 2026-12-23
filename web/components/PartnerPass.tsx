@@ -1,9 +1,8 @@
 import Link from "next/link";
 import Image from "next/image";
-import type { ReactNode } from "react";
 import type { PartnerOffer } from "@/lib/offers";
 
-export function PartnerPass({ offer, children }: { offer: PartnerOffer; children?: ReactNode }) {
+export function PartnerPass({ offer, linked = true }: { offer: PartnerOffer; linked?: boolean }) {
   const isFantom = offer.slug === "fantom-labs";
 
   return (
@@ -46,14 +45,12 @@ export function PartnerPass({ offer, children }: { offer: PartnerOffer; children
         <p className="partner-pass-scope">{isFantom ? "Fantom Labs" : "SeatMap Pro"}</p>
       </div>
       <div className="partner-pass-footer">
-        {children || (
-          <>
-            <p>Redemption details coming soon.</p>
-            <Link className="partner-pass-link" href={`/discounts/${offer.slug}`}>
-              Explore offer <span aria-hidden="true">↗</span>
-              <span className="sr"> from {offer.partner}</span>
-            </Link>
-          </>
+        <p>Redemption details coming soon.</p>
+        {linked && (
+          <Link className="partner-pass-link" href={`/discounts/${offer.slug}`}>
+            Explore offer <span aria-hidden="true">↗</span>
+            <span className="sr"> from {offer.partner}</span>
+          </Link>
         )}
       </div>
     </article>

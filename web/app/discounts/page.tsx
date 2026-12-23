@@ -1,33 +1,23 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { PartnerPass } from "@/components/PartnerPass";
+import { Title } from "@/components/Title";
 import { PARTNER_OFFERS } from "@/lib/offers";
+import "./partners.css";
 
-export const metadata: Metadata = {
-  title: "Partner discounts",
-  description: "View the current LABx partner discount offers."
-};
+export const metadata: Metadata = { title: "Partner discounts", description: "Offers from LABx's partners." };
 
 export default function DiscountsPage() {
   return (
-    <section className="section workflow-page stack">
-      <header className="workflow-header stack">
-        <h1 className="page-title">Discounts.</h1>
+    <div className="narrow stack" style={{ gap: "clamp(1.5rem, 3vw, 2.5rem)" }}>
+      <div className="stack">
+        <Title>Discounts</Title>
         <p className="lede">A little extra from our partners.</p>
-      </header>
+      </div>
       <div className="offer-grid">
         {PARTNER_OFFERS.map(offer => (
           <PartnerPass key={offer.slug} offer={offer} />
         ))}
       </div>
-      <div className="btn-row">
-        <Link className="btn btn-dark" href="/membership">
-          Membership overview
-        </Link>
-        <Link className="btn btn-lime" href="/profile">
-          Open profile
-        </Link>
-      </div>
-    </section>
+    </div>
   );
 }

@@ -16,9 +16,8 @@ import {
   type PublicClient
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { foundry } from "viem/chains";
 import type { Deployment } from "@/lib/raffle/contract";
-import { network } from "@/lib/raffle/deployments";
+import { network, publicNode } from "@/lib/raffle/deployments";
 import { Refusal } from "./http";
 
 /** The raffle contract this site serves. */
@@ -29,8 +28,10 @@ export function deployment(): Deployment {
 
 /** LABx's own node first, and the network's public one when that fails. */
 function transport() {
-  const own = process.env.LABX_RPC_URL || network.rpc;
-  const urls = network.chain.id === foundry.id ? [own] : [...new Set([own, network.rpc])];
+  // A local chain is only where LABX_RPC_URL says, and nothing else on this machine may answer for it.
+  const local = !network.chain.contracts;
+  const own = process.env.LABX_RPC_URL || publicNode;
+  const urls = local ? [own] : [...new Set([own, publicNode])];
   return fallback(
     urls.map(url => http(url, { batch: true, timeout: 4_000, retryCount: 0 })),
     { retryCount: 1 }

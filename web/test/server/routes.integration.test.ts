@@ -419,7 +419,7 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
     it("slows down one visitor and no one else", async () => {
       const body = { seller: chain.people.seller.address, nft: chain.nft, tokenId: 9_999n };
       const codes = new Set<number>();
-      for (let i = 0; i < 30; i++) codes.add((await post("check", body)).status);
+      for (let i = 0; i < 60; i++) codes.add((await post("check", body)).status);
       expect([...codes]).toEqual([400]);
       expect(await post("check", body)).toMatchObject({ status: 429, error: "That's a lot of requests. Wait a minute and try again." });
       expect((await post("check", body, { "x-real-ip": "10.9.9.9" })).status).toBe(400);

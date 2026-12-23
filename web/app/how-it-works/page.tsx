@@ -1,0 +1,105 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Title } from "@/components/Title";
+import { network } from "@/lib/raffle/deployments";
+
+export const metadata: Metadata = {
+  title: "How it works",
+  description: "How to win an NFT on LABx, how to raffle your own, and how the winner is picked."
+};
+
+const BUY = [
+  ["Pick a raffle", "Every NFT is from a verified collection, and the raffle contract holds it from the moment it's listed."],
+  ["Buy a package", "Each package gives you entries. One confirmation in your wallet, paid in USDC. You don't need any ETH."],
+  ["Wait for the draw", "If you win, the NFT is sent to your wallet by itself. If the raffle is called off, all of your money is."]
+];
+const SELL = [
+  ["Choose your NFT", "Pick it from your wallet or paste a link. LABx checks at once that its collection is verified."],
+  ["Say what you want for it", "Only you see that number. LABx suggests packages, prices and how many people you need to get it."],
+  ["List it", "One confirmation and it's live. When it's drawn, the sales minus LABx's 5% are sent to your wallet."]
+];
+
+const Steps = ({ steps }: { steps: string[][] }) => (
+  <ol className="steps">
+    {steps.map(([heading, text], index) => (
+      <li key={heading}>
+        <span className="part-number" style={{ background: ["var(--lime)", "var(--purple)", "var(--pink)"][index] }} aria-hidden="true">
+          {index + 1}
+        </span>
+        <h3>{heading}</h3>
+        <p className="soft">{text}</p>
+      </li>
+    ))}
+  </ol>
+);
+
+export default function HowItWorksPage() {
+  return (
+    <div className="narrow stack" style={{ gap: "clamp(2rem, 4.5vw, 3.75rem)" }}>
+      <Title>How it works</Title>
+      <section className="stack" aria-labelledby="win">
+        <h2 id="win">Win an NFT</h2>
+        <Steps steps={BUY} />
+        <div>
+          <Link className="btn" href="/">
+            See open raffles
+          </Link>
+        </div>
+      </section>
+      <section className="stack" aria-labelledby="sell">
+        <h2 id="sell">Raffle your own</h2>
+        <Steps steps={SELL} />
+        <div>
+          <Link className="btn lime" href="/sell">
+            Raffle your NFT
+          </Link>
+        </div>
+      </section>
+      <section className="panel text" aria-labelledby="fair">
+        <h2 id="fair">Good to know</h2>
+        <section>
+          <h3>How is the winner picked?</h3>
+          <p>
+            When a raffle ends, Chainlink supplies one random number. It decides which entry wins. Nobody can choose it, change it or ask
+            again, including LABx. Every raffle shows the number, every entry and who holds it, so you can check the result yourself.
+          </p>
+        </section>
+        <section>
+          <h3>What if too few people enter?</h3>
+          <p>
+            Every raffle needs a minimum number of entrants. If it ends with fewer, everyone gets a full refund and the seller gets the NFT
+            back. The seller can agree to fewer while it&apos;s still on sale. Fewer people only makes your chance better.
+          </p>
+        </section>
+        <section>
+          <h3>Can I change my mind?</h3>
+          <p>No. Purchases are final, for everyone. That way the entries in a raffle are always real, and the chances you see are too.</p>
+        </section>
+        <section>
+          <h3>What does it cost?</h3>
+          <p>
+            Buyers pay the price on the package and nothing else. Sellers pay 5% of what their raffle brings in. If a raffle is called off,
+            nobody pays anything.
+          </p>
+        </section>
+        <section>
+          <h3>New to this?</h3>
+          <p>
+            You need a wallet, such as MetaMask, and some USDC, a digital dollar.{" "}
+            {network.faucet ? (
+              <>
+                This is a test site, so both are free to try:{" "}
+                <a className="link" href={network.faucet} target="_blank" rel="noreferrer">
+                  get free test USDC
+                </a>{" "}
+                for the {network.name} network.
+              </>
+            ) : (
+              <>You can buy USDC on most exchanges and send it to your wallet on the {network.name} network.</>
+            )}
+          </p>
+        </section>
+      </section>
+    </div>
+  );
+}

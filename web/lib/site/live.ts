@@ -1,0 +1,91 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { callApi, type Api } from "@/lib/raffle/api";
+
+type Get = Extract<keyof Api, `GET ${string}`>;
+export type Snapshot<T> = { data: T; now: number };
+
+/**
+ * Keeps what a page shows up to date: asks the site's API again every few seconds while the page is in view, and at once
+ * when someone comes back to it. A failed read leaves the last good answer in place.
+ */
+export function useLive<R extends Get>(
+  route: R,
+  path: string | null,
+  { initial, seconds = 8 }: { initial?: Snapshot<Api[R]["data"]>; seconds?: number } = {}
+) {
+  const [snapshot, setSnapshot] = useState(initial ?? null);
+  const [failed, setFailed] = useState(false);
+  const wanted = useRef(path);
+
+  const refresh = useCallback(async (): Promise<Snapshot<Api[R]["data"]> | null> => {
+    if (!path) return null;
+    try {
+      // Every GET route has no body, which the type of callApi cannot see through R.
+      const next = await (callApi as (route: Get, path: string) => Promise<Snapshot<Api[R]["data"]>>)(route, path);
+      if (wanted.current === path) {
+        setSnapshot(next);
+        setFailed(false);
+      }
+      return next;
+    } catch {
+      if (wanted.current === path) setFailed(true);
+      return null;
+    }
+  }, [route, path]);
+
+  useEffect(() => {
+    // Another path is another question: the last answer does not belong to it.
+    if (wanted.current !== path) setSnapshot(null);
+    wanted.current = path;
+    if (!path) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const again = () => {
+      timer = setTimeout(async () => {
+        if (!document.hidden) await refresh();
+        again();
+      }, seconds * 1000);
+    };
+    const onShow = () => void (!document.hidden && refresh());
+    void refresh();
+    again();
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [path, refresh, seconds]);
+
+  return { snapshot, failed, refresh };
+}
+
+/** The chain's time, counted on from the last answer. Follows the chain, not the visitor's clock. */
+export function useChainTime(now: number): number {
+  const [time, setTime] = useState(now);
+  useEffect(() => {
+    const [start, from] = [performance.now(), now];
+    setTime(now);
+    const timer = setInterval(() => setTime(from + Math.floor((performance.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [now]);
+  return time;
+}
+
+/** Waits until `check` finds what it looks for, asking every two seconds. Null when it takes longer than `seconds`. */
+export async function until<T>(check: () => Promise<T | null | undefined | false>, seconds: number): Promise<T | null> {
+  const end = performance.now() + seconds * 1000;
+  for (;;) {
+    const found = await check();
+    if (found) return found;
+    if (performance.now() > end) return null;
+    await new Promise(done => setTimeout(done, 2000));
+  }
+}
+
+/** Whether a transaction has gone through. Throws words for the person when it failed. */
+export async function wentThrough(hash: string): Promise<boolean> {
+  const { data } = await callApi("GET /api/transactions/[hash]", `/api/transactions/${hash}`);
+  if (data.status === "failed") throw new Error("The network refused the transaction. Nothing changed.");
+  return data.status === "success";
+}

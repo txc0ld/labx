@@ -3,4 +3,4 @@ import { listRaffles } from "@/lib/server/raffles";
 
 export const dynamic = "force-dynamic";
 
-export const GET = (request: Request) => answer(request, "GET /api/raffles", { perMinute: 120, cacheSeconds: 3 }, () => listRaffles());
+export const GET = (request: Request) => answer(request, "GET /api/raffles", { perMinute: 1200, cacheSeconds: 3 }, () => listRaffles());

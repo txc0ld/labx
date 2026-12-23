@@ -30,7 +30,8 @@ const mocks = parseAbi([
   "function estimateRequestPriceNative(uint32 callbackGas, uint32 words, uint256 gasPrice) view returns (uint256)",
   "function lastId() view returns (uint256)",
   "function fulfill(uint256 id, uint256 word) returns (bool ok)",
-  "function mint() returns (uint256 tokenId)"
+  "function mint() returns (uint256 tokenId)",
+  "function totalSupply() view returns (uint256)"
 ]);
 
 type Artifact = { abi: Abi; bytecode: { object: Hex } };
@@ -139,7 +140,10 @@ export async function raffleChain() {
       );
     },
     balance: (account: Address) => client.readContract({ address: usdc, abi: usdcAbi, functionName: "balanceOf", args: [account] }),
-    ownerOf: (tokenId: bigint) => client.readContract({ address: nft, abi: nftAbi, functionName: "ownerOf", args: [tokenId] }),
+    ownerOf: (tokenId: bigint, collection: Address = nft) =>
+      client.readContract({ address: collection, abi: nftAbi, functionName: "ownerOf", args: [tokenId] }),
+    /** How many test NFTs there are, which is also the number of the newest. */
+    artCount: () => client.readContract({ address: art, abi: mocks, functionName: "totalSupply" }),
     async mintUsdc(to: Address, amount: bigint) {
       await mined(await wallet(deployer).writeContract({ address: usdc, abi: mocks, functionName: "mint", args: [to, amount] }));
     },
