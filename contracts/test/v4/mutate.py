@@ -4,7 +4,8 @@
     python3 contracts/test/v4/mutate.py [jobs]
 
 Each mutant gets its own copy of the project, so the checkout is never touched. The copies use the compiler's older
-pipeline, which builds ten times faster and behaves the same. Exits 1 if any mutant survives.
+pipeline, which builds ten times faster and behaves the same, and Sepolia's gas prices, which are the harsher ones. Exits 1
+if any mutant survives.
 """
 import concurrent.futures
 import os
@@ -17,6 +18,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = "src/LabxRaffleV4.sol"
+RULES = ["--hardfork", "amsterdam", "--no-match-contract", "ForkTest"]
 
 # (what breaks, the code, its replacement)
 MUTANTS = [
@@ -27,6 +29,7 @@ MUTANTS = [
     ("any signature works", "if (ECDSA.recover(digest, signature) != verifier) revert BadPermit();", "ECDSA.recover(digest, signature);"),
     ("a held NFT can be listed twice", "heldBy[nft][tokenId] != 0 || IERC721(nft)", "IERC721(nft)"),
     ("an NFT need not have arrived", " || IERC721(nft).ownerOf(tokenId) != address(this)) revert NftNotReceived", ") revert NftNotReceived"),
+    ("the seller is charged a share they were not shown", "        if (listing.feeBps != feeBps) revert FeeChanged();\n", ""),
     ("an unreachable minimum is accepted", " || listing.minEntrants > supply", ""),
     ("a zero minimum is accepted", "listing.minEntrants == 0 || ", ""),
     ("an end date in the past is accepted", "listing.endsAt <= block.timestamp || ", ""),
@@ -41,6 +44,8 @@ MUTANTS = [
     ("buying works at the exact end", "block.timestamp >= r.endsAt) revert NotOnSale();", "block.timestamp > r.endsAt) revert NotOnSale();"),
     ("the seller can enter", "if (buyer == r.seller) revert SellerCannotEnter();", ""),
     ("buying nothing is accepted", "quantity == 0 || ", ""),
+    ("anyone can buy a raffle out below its minimum", "        if (uint256(r.entrants) + r.packagesLeft < r.minEntrants) revert ReservedForNewEntrants();\n", ""),
+    ("one package too many is kept for new entrants", "r.packagesLeft < r.minEntrants) revert ReservedForNewEntrants", "r.packagesLeft <= r.minEntrants) revert ReservedForNewEntrants"),
     ("repeat buyers count twice", "if (entrant.paid == 0) r.entrants += 1;", "r.entrants += 1;"),
     ("selling out does not end the raffle", "        if (r.packagesLeft == 0) {\n            r.endsAt = uint40(block.timestamp);\n", "        if (r.packagesLeft == 0) {\n"),
     ("the terms a buyer accepted are lost", "quantity, entries, cost, terms);", "quantity, entries, cost, bytes32(0));"),
@@ -53,21 +58,25 @@ MUTANTS = [
     ("a draw can be underpaid", "        if (msg.value < fee) revert DrawFeeTooLow(fee);\n", ""),
     ("overpaid draw fees are kept", "        if (msg.value > fee) Address.sendValue(payable(msg.sender), msg.value - fee);\n", ""),
     ("Chainlink answers after too few blocks", "CONFIRMATIONS = 10;", "CONFIRMATIONS = 3;"),
-    ("Chainlink's answer has too little gas", "CALLBACK_GAS = 200_000;", "CALLBACK_GAS = 90_000;"),
+    ("Chainlink's answer has too little gas", "CALLBACK_GAS = 100_000;", "CALLBACK_GAS = 60_000;"),
     ("a draw can be repeated", "        r.phase = Phase.Drawing;\n", ""),
     ("anyone can supply the random number", "if (msg.sender != address(vrf)) revert NotChainlink();", ""),
-    ("a late result counts", " || block.timestamp >= r.requestedAt + RECOVERY_DELAY) return;", ") return;"),
-    ("a result can be replaced", "if (r.phase != Phase.Drawing || block.timestamp >= r.requestedAt", "if (block.timestamp >= r.requestedAt"),
-    ("the wrong entry wins", "if (list[middle].entriesEnd > entry) high", "if (list[middle].entriesEnd >= entry) high"),
-    ("the seller is paid without delivery", "if (!_sendNft(r, r.winner)) {", "_sendNft(r, r.winner);\n        if (false) {"),
-    ("a stuck prize is refunded too early", "if (block.timestamp < r.drawnAt + RECOVERY_DELAY || gasBefore", "if (gasBefore"),
-    ("a starved delivery becomes a refund", " || gasBefore < GAS_TO_DELIVER) revert", ") revert"),
+    ("a late result counts", " || block.timestamp >= r.since + RECOVERY_DELAY) return;", ") return;"),
+    ("a result can be replaced", "if (r.phase != Phase.Drawing || block.timestamp >= r.since", "if (block.timestamp >= r.since"),
+    ("Chainlink's answer has to create storage", "        r.randomWord = requestId;\n", ""),
+    ("the wrong entry wins", "if (_purchases[id][middle].entriesEnd > entry) high", "if (_purchases[id][middle].entriesEnd >= entry) high"),
+    ("a cancelled raffle still names a winner", "if (r.phase != Phase.Drawn && r.phase != Phase.Settled) return address(0);", "if (r.phase < Phase.Drawn) return address(0);"),
+    ("the seller is paid without delivery", "if (_sendNft(r, winnerOf(id))) {", "_sendNft(r, winnerOf(id));\n        if (true) {"),
+    ("a stuck prize is refunded too early", "} else if (block.timestamp >= r.since + RECOVERY_DELAY) {", "} else if (true) {"),
+    ("one failed delivery is enough for a refund", "if (!r.deliveryFailed) {", "if (!r.deliveryFailed && block.timestamp < r.since + RECOVERY_DELAY) {"),
+    ("the three days do not start at the failure", "            r.deliveryFailed = true;\n            r.since = uint40(block.timestamp);\n", "            r.deliveryFailed = true;\n"),
+    ("a starved delivery counts as a failure", "        if (gasBefore < GAS_TO_DELIVER) revert NftNotDelivered();\n", ""),
     ("a delivery is not checked", "if (IERC721(nft).ownerOf(tokenId) != to) revert NftNotDelivered();", ""),
     ("anyone can take a prize", "        if (msg.sender != address(this)) revert OnlySelf();\n        IERC721", "        IERC721"),
     ("anyone can take the money", "        if (msg.sender != address(this)) revert OnlySelf();\n        usdc", "        usdc"),
     ("the fee uses today's rate", "sales * r.feeBps / 10_000", "sales * feeBps / 10_000"),
     ("LABx is not paid", "        _pay(treasury, fee);\n", ""),
-    ("a raffle can be cancelled while a result is due", "if (r.phase == Phase.Drawing) return block.timestamp >= r.requestedAt + RECOVERY_DELAY;", "if (r.phase == Phase.Drawing) return true;"),
+    ("a raffle can be cancelled while a result is due", "if (r.phase == Phase.Drawing) return block.timestamp >= r.since + RECOVERY_DELAY;", "if (r.phase == Phase.Drawing) return true;"),
     ("a drawn raffle can be cancelled", "if (r.phase != Phase.Open) return false;", "if (r.phase == Phase.None || r.phase >= Phase.Settled) return false;"),
     ("anyone can cancel a running raffle", "msg.sender == owner() || block.timestamp >= r.endsAt + RECOVERY_DELAY", "true"),
     ("an undrawn raffle can be stuck", " || block.timestamp >= r.endsAt + RECOVERY_DELAY) return true;", ") return true;"),
@@ -77,7 +86,8 @@ MUTANTS = [
     ("a refund can be repeated", "            entrant.paid = 0;\n", ""),
     ("a running raffle can be refunded", "if (r.phase != Phase.Cancelled) revert NotCancelled();", ""),
     ("an NFT is forgotten after a failed return", "        } catch {\n            return false;", "        } catch {\n            delete heldBy[r.nft][r.tokenId];\n            return false;"),
-    ("a withdrawal can be repeated", "        owed[msg.sender] = 0;\n", ""),
+    ("a withdrawal can be repeated", "        owed[account] = 0;\n", ""),
+    ("a stranger can collect someone's money", "usdc.safeTransfer(account, amount);", "usdc.safeTransfer(msg.sender, amount);"),
     ("a refused payment is lost", "        owed[to] += amount;\n", ""),
     ("the owner can take a prize", "heldBy[nft][tokenId] != 0 || nft == address(usdc)", "nft == address(usdc)"),
     ("the owner can name USDC as an NFT", " || nft == address(usdc)) revert NotStray", ") revert NotStray"),
@@ -101,7 +111,7 @@ def prepare(base: pathlib.Path) -> None:
     shutil.copytree(ROOT / "test/v4", base / "test/v4")
     os.symlink(ROOT / "lib", base / "lib")
     shutil.copy(ROOT / "foundry.toml", base)
-    code, output = forge(base, "test")
+    code, output = forge(base, "test", *RULES)
     if code:
         sys.exit(f"The unchanged contract fails its own tests:\n{output[-2000:]}")
 
@@ -114,7 +124,7 @@ def check(index: int, base: pathlib.Path, work: pathlib.Path) -> tuple[bool, str
     copy = work / str(index)
     shutil.copytree(base, copy, symlinks=True)
     (copy / SOURCE).write_text(source.replace(old, new))
-    code, output = forge(copy, "test", "--threads", "2", "--fail-fast")
+    code, output = forge(copy, "test", *RULES, "--threads", "2", "--fail-fast")
     if "Suite result" not in output:
         return False, f"BROKEN    {name}: does not compile\n{output[-600:]}"
     if code == 0:

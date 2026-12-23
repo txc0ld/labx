@@ -173,7 +173,7 @@ abstract contract RaffleFixture is Test {
         list[1] = LabxRaffleV4.PackageInput({price: 45e6, entries: 5, supply: 20});
     }
 
-    function _onePackage(uint64 price, uint32 entries, uint32 supply)
+    function _onePackage(uint64 price, uint24 entries, uint32 supply)
         internal
         pure
         returns (LabxRaffleV4.PackageInput[] memory list)
@@ -184,10 +184,10 @@ abstract contract RaffleFixture is Test {
 
     function _listing(uint256 endsAt, uint32 minEntrants, LabxRaffleV4.PackageInput[] memory packages)
         internal
-        pure
+        view
         returns (bytes memory)
     {
-        return abi.encode(LabxRaffleV4.Listing({endsAt: uint40(endsAt), minEntrants: minEntrants, packages: packages}));
+        return abi.encode(LabxRaffleV4.Listing(uint40(endsAt), minEntrants, raffle.feeBps(), packages));
     }
 
     /// @dev What a seller sends with their NFT: the listing and LABx's permit for it, valid for an hour.
@@ -276,8 +276,7 @@ abstract contract RaffleFixture is Test {
     // --- the rest of a raffle's life ---
 
     function _buy(address buyer, uint256 id, uint256 packageId, uint32 quantity) internal {
-        (, LabxRaffleV4.Package[] memory packages) = raffle.getRaffle(id);
-        uint256 cost = uint256(packages[packageId].price) * quantity;
+        uint256 cost = uint256(raffle.getRaffle(id).packages[packageId].price) * quantity;
         usdc.mint(buyer, cost);
         vm.startPrank(buyer);
         usdc.approve(address(raffle), cost);
@@ -298,7 +297,7 @@ abstract contract RaffleFixture is Test {
     }
 
     function _draw(uint256 id) internal {
-        raffle.draw{value: vrf.calculateRequestPriceNative(200_000, 1)}(id);
+        raffle.draw{value: vrf.calculateRequestPriceNative(raffle.CALLBACK_GAS(), 1)}(id);
     }
 
     /// @dev A dated raffle with two entrants, drawn so that the holder of `entry` wins.
@@ -308,9 +307,12 @@ abstract contract RaffleFixture is Test {
         assertTrue(vrf.fulfill(_endAndDraw(id), entry), "callback failed");
     }
 
-    function _raffle(uint256 id) internal view returns (LabxRaffleV4.Raffle memory r) {
-        (r,) = raffle.getRaffle(id);
+    function _raffle(uint256 id) internal view returns (LabxRaffleV4.Raffle memory) {
+        return raffle.getRaffle(id).raffle;
     }
+
+    /// @dev Change from a draw comes back to whoever paid for it.
+    receive() external payable {}
 
     function _assertPhase(uint256 id, LabxRaffleV4.Phase phase) internal view {
         assertEq(uint256(_raffle(id).phase), uint256(phase), "phase");

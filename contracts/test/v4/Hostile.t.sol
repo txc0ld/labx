@@ -105,7 +105,7 @@ contract HostileTest is RaffleFixture {
 
     // --- an NFT that cannot be delivered ---
 
-    function test_noDeliveryNoPaymentAndRefundsAfterThreeDays() public {
+    function test_noDeliveryNoPaymentAndRefundsThreeDaysAfterThatIsShown() public {
         MoodyNft.Mood[5] memory moods = [
             MoodyNft.Mood.Refuse,
             MoodyNft.Mood.Pretend,
@@ -114,47 +114,72 @@ contract HostileTest is RaffleFixture {
             MoodyNft.Mood.Bomb
         ];
         uint256 id = _moodyDrawn();
-        uint256 drawnAt = block.timestamp;
+        // The three days count from when a failure was shown, not from the draw.
+        vm.warp(block.timestamp + 2 days);
         for (uint256 i; i < moods.length; ++i) {
             uint256 snapshot = vm.snapshotState();
             moody.set(moods[i]);
-            vm.expectRevert(LabxRaffleV4.NftNotDelivered.selector);
+            vm.expectEmit(address(raffle));
+            emit LabxRaffleV4.DeliveryFailed(id);
             raffle.settle(id);
-            vm.warp(drawnAt + 3 days - 1);
+            _assertPhase(id, LabxRaffleV4.Phase.Drawn);
+            assertEq(raffle.winnerOf(id), alice);
+            uint256 shownAt = block.timestamp;
+            vm.warp(shownAt + 3 days - 1);
             vm.expectRevert(LabxRaffleV4.NftNotDelivered.selector);
             raffle.settle(id);
             assertEq(usdc.balanceOf(seller), 0);
 
-            vm.warp(drawnAt + 3 days);
+            vm.warp(shownAt + 3 days);
             raffle.settle(id);
             _assertPhase(id, LabxRaffleV4.Phase.Cancelled);
-            raffle.refund(id, _addresses(alice, bob));
-            assertEq(usdc.balanceOf(alice), 30e6);
-            assertEq(usdc.balanceOf(bob), 45e6);
-            assertEq(usdc.balanceOf(seller), 0);
-            assertEq(usdc.balanceOf(treasury), 0);
-
-            // The NFT stays reserved for this raffle until it can go home.
-            assertEq(raffle.heldBy(address(moody), 7), id);
-            vm.expectRevert(LabxRaffleV4.NftNotDelivered.selector);
-            raffle.returnNft(id);
-            moody.set(MoodyNft.Mood.Normal);
-            vm.prank(safe);
-            vm.expectRevert(LabxRaffleV4.NotStray.selector);
-            raffle.returnStrayNft(address(moody), 7, safe);
-            vm.prank(stranger);
-            raffle.returnNft(id);
-            assertEq(moody.ownerOf(7), seller);
-            vm.expectRevert(LabxRaffleV4.NothingToReturn.selector);
-            raffle.returnNft(id);
+            assertEq(raffle.winnerOf(id), address(0));
+            _refundEverythingAndReturnTheNft(id);
             assertTrue(vm.revertToState(snapshot));
         }
+    }
+
+    function _refundEverythingAndReturnTheNft(uint256 id) internal {
+        raffle.refund(id, _addresses(alice, bob));
+        assertEq(usdc.balanceOf(alice), 30e6);
+        assertEq(usdc.balanceOf(bob), 45e6);
+        assertEq(usdc.balanceOf(seller), 0);
+        assertEq(usdc.balanceOf(treasury), 0);
+
+        // The NFT stays reserved for this raffle until it can go home.
+        assertTrue(raffle.getRaffle(id).nftHeld);
+        vm.expectRevert(LabxRaffleV4.NftNotDelivered.selector);
+        raffle.returnNft(id);
+        moody.set(MoodyNft.Mood.Normal);
+        vm.prank(safe);
+        vm.expectRevert(LabxRaffleV4.NotStray.selector);
+        raffle.returnStrayNft(address(moody), 7, safe);
+        vm.prank(stranger);
+        raffle.returnNft(id);
+        assertEq(moody.ownerOf(7), seller);
+        assertFalse(raffle.getRaffle(id).nftHeld);
+        vm.expectRevert(LabxRaffleV4.NothingToReturn.selector);
+        raffle.returnNft(id);
+    }
+
+    /// @dev However late it is, one failed delivery never costs the winner the prize. It only starts the three days.
+    function test_oneFailureLongAfterTheDrawDoesNotVoidAWin() public {
+        uint256 id = _moodyDrawn();
+        vm.warp(block.timestamp + 30 days);
+        moody.set(MoodyNft.Mood.Refuse);
+        vm.prank(bob);
+        raffle.settle(id);
+        _assertPhase(id, LabxRaffleV4.Phase.Drawn);
+        moody.set(MoodyNft.Mood.Normal);
+        vm.warp(block.timestamp + 30 days);
+        raffle.settle(id);
+        assertEq(moody.ownerOf(7), alice);
+        assertEq(usdc.balanceOf(seller), 71.25e6);
     }
 
     function test_aTemporaryRefusalDelaysThePayoutAndNothingElse() public {
         uint256 id = _moodyDrawn();
         moody.set(MoodyNft.Mood.Refuse);
-        vm.expectRevert(LabxRaffleV4.NftNotDelivered.selector);
         raffle.settle(id);
         moody.set(MoodyNft.Mood.Normal);
         // Even long after the limit, a prize that can be delivered is delivered.
@@ -176,41 +201,53 @@ contract HostileTest is RaffleFixture {
         assertEq(raffle.heldBy(address(moody), 7), id);
     }
 
-    /// @dev Someone who lost would like a refund instead. After the limit, sweep the gas they could send: a prize that
-    ///      can be delivered is delivered or the call fails, and it never becomes a refund.
+    /// @dev Someone who lost would like a refund instead. Sweep the gas they could send, right after the draw and long
+    ///      after a real failure: a prize that can be delivered is delivered or the call fails. Nothing else changes.
     function test_starvingADeliveryOfGasNeverTurnsAWinIntoARefund() public {
-        uint256 id = _drawn(0);
+        uint256 id = _moodyDrawn();
+        _sweepGas(id);
+        moody.set(MoodyNft.Mood.Refuse);
+        raffle.settle(id);
+        moody.set(MoodyNft.Mood.Normal);
         vm.warp(block.timestamp + 3 days);
+        _sweepGas(id);
+    }
+
+    function _sweepGas(uint256 id) internal {
         uint256 settled;
-        for (uint256 gasLimit = 20_000; gasLimit < 1_400_000; gasLimit += gasLimit < 400_000 ? 1_500 : 20_000) {
+        bytes32 before = keccak256(abi.encode(raffle.getRaffle(id)));
+        for (uint256 gasLimit = 20_000; gasLimit < 4_000_000; gasLimit += gasLimit < 900_000 ? 4_000 : 100_000) {
             uint256 snapshot = vm.snapshotState();
             vm.cool(address(raffle));
-            vm.cool(address(nft));
+            vm.cool(address(moody));
             vm.prank(bob);
             (bool ok,) = address(raffle).call{gas: gasLimit}(abi.encodeCall(raffle.settle, (id)));
             if (ok) {
                 _assertPhase(id, LabxRaffleV4.Phase.Settled);
-                assertEq(nft.ownerOf(1000), alice);
+                assertEq(moody.ownerOf(7), alice);
                 assertEq(usdc.balanceOf(seller), 71.25e6);
                 ++settled;
             } else {
-                _assertPhase(id, LabxRaffleV4.Phase.Drawn);
+                assertEq(keccak256(abi.encode(raffle.getRaffle(id))), before, "a failed call changed something");
             }
             assertTrue(vm.revertToState(snapshot));
         }
         assertGt(settled, 0);
     }
 
-    /// @dev The other direction: a prize that never fits the delivery gas is refunded, and only with enough gas supplied.
-    function test_aRefundNeedsProofThatTheDeliveryHadAllItsGas() public {
+    /// @dev The other direction: a failure is recorded, and later leads to refunds, only if the delivery had all its gas.
+    function test_aFailureCountsOnlyIfTheDeliveryHadAllItsGas() public {
         uint256 id = _moodyDrawn();
         moody.set(MoodyNft.Mood.BurnGas);
-        vm.warp(block.timestamp + 3 days);
-        (bool ok,) = address(raffle).call{gas: 1_050_000}(abi.encodeCall(raffle.settle, (id)));
-        assertFalse(ok);
-        _assertPhase(id, LabxRaffleV4.Phase.Drawn);
-        (ok,) = address(raffle).call{gas: 1_300_000}(abi.encodeCall(raffle.settle, (id)));
-        assertTrue(ok);
+        for (uint256 i; i < 2; ++i) {
+            (bool ok,) = address(raffle).call{gas: 3_150_000}(abi.encodeCall(raffle.settle, (id)));
+            assertFalse(ok);
+            _assertPhase(id, LabxRaffleV4.Phase.Drawn);
+            assertEq(_raffle(id).deliveryFailed, i == 1);
+            (ok,) = address(raffle).call{gas: 3_600_000}(abi.encodeCall(raffle.settle, (id)));
+            assertTrue(ok);
+            vm.warp(block.timestamp + 3 days);
+        }
         _assertPhase(id, LabxRaffleV4.Phase.Cancelled);
     }
 
@@ -231,7 +268,7 @@ contract HostileTest is RaffleFixture {
         calls[1] = abi.encodeCall(raffle.cancel, (other));
         calls[2] = abi.encodeCall(raffle.buy, (other, 0, 1, TERMS));
         calls[3] = abi.encodeCall(raffle.refund, (id, _addresses(alice)));
-        calls[4] = abi.encodeCall(raffle.withdraw, ());
+        calls[4] = abi.encodeCall(raffle.withdraw, (alice));
         calls[5] = abi.encodeCall(raffle.returnNft, (id));
         calls[6] = abi.encodeCall(raffle.draw, (other));
         calls[7] = abi.encodeCall(raffle.onERC721Received, (address(moody), address(moody), 7, ""));
@@ -277,15 +314,16 @@ contract HostileTest is RaffleFixture {
         assertEq(usdc.balanceOf(treasury), 3.75e6);
         assertEq(raffle.owed(seller), 71.25e6);
 
-        vm.startPrank(seller);
+        // Anyone can send it on for them, and it can only go to them.
+        vm.startPrank(stranger);
         vm.expectRevert();
-        raffle.withdraw();
+        raffle.withdraw(seller);
         assertEq(raffle.owed(seller), 71.25e6);
         usdc.setBlocked(seller, false);
-        raffle.withdraw();
+        raffle.withdraw(seller);
         assertEq(usdc.balanceOf(seller), 71.25e6);
         vm.expectRevert(LabxRaffleV4.NothingOwed.selector);
-        raffle.withdraw();
+        raffle.withdraw(seller);
         vm.stopPrank();
         assertEq(usdc.balanceOf(address(raffle)), 0);
     }
@@ -302,8 +340,7 @@ contract HostileTest is RaffleFixture {
         raffle.refund(id, _addresses(alice));
         assertEq(raffle.owed(alice), 30e6);
         usdc.setBlocked(alice, false);
-        vm.prank(alice);
-        raffle.withdraw();
+        raffle.withdraw(alice);
         assertEq(usdc.balanceOf(alice), 30e6);
     }
 
@@ -329,8 +366,7 @@ contract HostileTest is RaffleFixture {
             assertEq(raffle.owed(seller), 71.25e6);
             assertEq(usdc.balanceOf(address(raffle)), 75e6);
             usdc.setReply(TestUsdc.Reply.True);
-            vm.prank(seller);
-            raffle.withdraw();
+            raffle.withdraw(seller);
             assertEq(usdc.balanceOf(seller), 71.25e6);
             assertTrue(vm.revertToState(snapshot));
         }

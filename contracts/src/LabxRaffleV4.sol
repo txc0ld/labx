@@ -54,12 +54,12 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
     uint256 public constant RECOVERY_DELAY = 3 days;
     uint256 public constant MAX_PACKAGES = 5;
     uint256 public constant MAX_FEE_BPS = 1_000;
-    /// @dev Every delivery of an NFT gets exactly this much gas, so whether it works never depends on the caller.
-    uint256 private constant DELIVERY_GAS = 1_000_000;
-    /// @dev Enough gas left to be sure a delivery got all of DELIVERY_GAS. A call passes on at most 63/64 of what is left.
-    uint256 private constant GAS_TO_DELIVER = 1_100_000;
-    /// @notice Gas for Chainlink's answer. Picking a winner among 2^32 purchases takes about 170,000.
-    uint32 public constant CALLBACK_GAS = 200_000;
+    /// @dev Every delivery of an NFT gets at most this much gas. The dearest tested on Sepolia's prices takes 400,000.
+    uint256 private constant DELIVERY_GAS = 3_000_000;
+    /// @dev Enough gas left to be sure a delivery could use all of DELIVERY_GAS. A call passes on at most 63/64 of the rest.
+    uint256 private constant GAS_TO_DELIVER = 3_200_000;
+    /// @notice Gas for Chainlink's answer, which only overwrites three storage slots and takes about 25,000.
+    uint32 public constant CALLBACK_GAS = 100_000;
     /// @notice Blocks Chainlink waits before it answers, so that a reorganised block cannot change a result.
     uint16 public constant CONFIRMATIONS = 10;
     bytes32 private constant PERMIT_TYPEHASH =
@@ -76,15 +76,17 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
 
     struct PackageInput {
         uint64 price;
-        uint32 entries;
+        uint24 entries;
         uint32 supply;
     }
 
     /// @notice What the seller chooses.
     /// @param endsAt When sales stop. Zero means no end date.
+    /// @param feeBps LABx's share as the seller was shown it. The listing fails if it has changed.
     struct Listing {
         uint40 endsAt;
         uint32 minEntrants;
+        uint16 feeBps;
         PackageInput[] packages;
     }
 
@@ -104,12 +106,15 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
 
     struct Package {
         uint64 price;
-        uint32 entries;
+        uint24 entries;
         uint32 supply;
         uint32 sold;
     }
 
+    /// @param endsAt When sales stop, or stopped.
     /// @param balance USDC this raffle holds now. Zero once it is paid out, or once every buyer is refunded.
+    /// @param since When the current step began: Chainlink was asked, it answered, or the NFT first could not be sent.
+    /// @param randomWord Chainlink's number once drawn. While drawing, the id of the request.
     struct Raffle {
         address seller;
         uint40 endsAt;
@@ -123,17 +128,31 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         uint256 tokenId;
         uint96 balance;
         uint40 listedAt;
-        uint40 requestedAt;
-        uint40 drawnAt;
+        uint40 since;
+        uint32 purchaseCount;
         bool openEnded;
-        address winner;
+        bool deliveryFailed;
         uint256 randomWord;
     }
 
-    /// @dev `entriesEnd` is the running total of entries up to and including this purchase.
+    /// @notice Everything about a raffle in one read.
+    /// @param winner Zero until the draw.
+    /// @param nftHeld Whether the contract still holds the NFT for this raffle.
+    struct RaffleView {
+        Raffle raffle;
+        Package[] packages;
+        uint256 totalEntries;
+        address winner;
+        bool nftHeld;
+    }
+
+    /// @dev `entriesEnd` is the running total of entries up to and including this purchase. A package has fewer than 2^24
+    ///      entries and a raffle fewer than 2^32 packages, so it always fits.
     struct Purchase {
         address buyer;
-        uint96 entriesEnd;
+        uint56 entriesEnd;
+        uint8 packageId;
+        uint32 quantity;
     }
 
     /// @dev `paid` is what a refund returns. It goes back to zero once refunded.
@@ -154,6 +173,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
     error BadConfig();
     error IsPaused();
     error BadListing();
+    error FeeChanged();
     error BadPermit();
     error PermitExpired();
     error OnlySellerCanList();
@@ -161,6 +181,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
     error NotOnSale();
     error SellerCannotEnter();
     error NotEnoughLeft();
+    error ReservedForNewEntrants();
     error CannotEnd();
     error NotEnded();
     error MinimumNotMet();
@@ -196,7 +217,9 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
     /// @notice Sales stopped before `endsAt`: the raffle sold out, or its seller ended it.
     event Ended(uint256 indexed id);
     event DrawRequested(uint256 indexed id, uint256 indexed requestId);
-    event WinnerDrawn(uint256 indexed id, address indexed winner, uint256 randomWord);
+    event Drawn(uint256 indexed id, uint256 randomWord);
+    /// @notice The NFT could not be sent to the winner. If it still cannot RECOVERY_DELAY from now, buyers are refunded.
+    event DeliveryFailed(uint256 indexed id);
     event Settled(uint256 indexed id, address indexed winner, address indexed seller, uint256 proceeds, uint256 fee);
     event Cancelled(uint256 indexed id);
     event Refunded(uint256 indexed id, address indexed buyer, uint256 amount);
@@ -232,7 +255,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
 
     mapping(uint256 id => Raffle) private _raffles;
     mapping(uint256 id => mapping(uint256 packageId => Package)) private _packages;
-    mapping(uint256 id => Purchase[]) private _purchases;
+    mapping(uint256 id => mapping(uint256 index => Purchase)) private _purchases;
     mapping(uint256 requestId => uint256 id) private _raffleOfRequest;
 
     constructor(Config memory config) Ownable(config.owner) EIP712("LABx Raffle", "4") {
@@ -278,6 +301,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         bool openEnded = listing.endsAt == 0;
         uint256 latest = block.timestamp + MAX_DURATION;
         if (!openEnded && (listing.endsAt <= block.timestamp || listing.endsAt > latest)) revert BadListing();
+        if (listing.feeBps != feeBps) revert FeeChanged();
 
         Raffle storage r = _raffles[id];
         r.seller = seller;
@@ -331,48 +355,57 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         if (r.phase != Phase.Open || block.timestamp < r.endsAt) revert NotEnded();
         if (r.entrants < r.minEntrants) revert MinimumNotMet();
         r.phase = Phase.Drawing;
-        r.requestedAt = uint40(block.timestamp);
+        r.since = uint40(block.timestamp);
         uint256 fee = vrf.calculateRequestPriceNative(CALLBACK_GAS, 1);
         if (msg.value < fee) revert DrawFeeTooLow(fee);
         // Chainlink's marker for a request paid in ETH.
         bytes memory payInEth = abi.encodeWithSelector(bytes4(keccak256("VRF ExtraArgsV1")), true);
         uint256 requestId = vrf.requestRandomWordsInNative{value: fee}(CALLBACK_GAS, CONFIRMATIONS, 1, payInEth);
         _raffleOfRequest[requestId] = id;
+        // Also makes sure that Chainlink's answer overwrites a used storage slot, which costs far less than a new one.
+        r.randomWord = requestId;
         emit DrawRequested(id, requestId);
         if (msg.value > fee) Address.sendValue(payable(msg.sender), msg.value - fee);
     }
 
-    /// @notice Chainlink's answer. Sends nothing, because Chainlink does not retry a callback that fails.
+    /// @notice Chainlink's answer. Only stores the number, because Chainlink does not retry a callback that fails.
     /// @dev An answer from RECOVERY_DELAY on is ignored, so nobody can see a result and still choose a refund.
     function rawFulfillRandomWords(uint256 requestId, uint256[] calldata randomWords) external {
         if (msg.sender != address(vrf)) revert NotChainlink();
         uint256 id = _raffleOfRequest[requestId];
         Raffle storage r = _raffles[id];
-        if (r.phase != Phase.Drawing || block.timestamp >= r.requestedAt + RECOVERY_DELAY) return;
-        uint256 word = randomWords[0];
-        address winner = _buyerOfEntry(id, word % totalEntries(id));
+        if (r.phase != Phase.Drawing || block.timestamp >= r.since + RECOVERY_DELAY) return;
         r.phase = Phase.Drawn;
-        r.drawnAt = uint40(block.timestamp);
-        r.winner = winner;
-        r.randomWord = word;
-        emit WinnerDrawn(id, winner, word);
+        r.since = uint40(block.timestamp);
+        r.randomWord = randomWords[0];
+        emit Drawn(id, randomWords[0]);
     }
 
-    /// @notice Pays out a drawn raffle: the NFT to the winner, the sales minus LABx's share to the seller.
-    ///         The seller is paid only if the winner now owns the NFT. If the NFT still cannot be delivered
-    ///         RECOVERY_DELAY after the draw, the raffle is cancelled and buyers are refunded instead.
+    /// @notice Pays out a drawn raffle: the NFT to the winner, the sales minus LABx's share to the seller. The seller is
+    ///         paid only if the winner now owns the NFT. If the NFT cannot be sent, and still cannot RECOVERY_DELAY after
+    ///         that was first shown, the raffle is cancelled and buyers are refunded instead.
     function settle(uint256 id) external nonReentrant {
         Raffle storage r = _raffles[id];
         if (r.phase != Phase.Drawn) revert NotDrawn();
         r.phase = Phase.Settled;
         uint256 gasBefore = gasleft();
-        if (!_sendNft(r, r.winner)) {
-            if (block.timestamp < r.drawnAt + RECOVERY_DELAY || gasBefore < GAS_TO_DELIVER) revert NftNotDelivered();
-            r.phase = Phase.Cancelled;
-            emit Cancelled(id);
+        if (_sendNft(r, winnerOf(id))) {
+            _payOut(id, r);
             return;
         }
-        _payOut(id, r);
+        // A failure shows something about the NFT only if the delivery could use all its gas.
+        if (gasBefore < GAS_TO_DELIVER) revert NftNotDelivered();
+        if (!r.deliveryFailed) {
+            r.phase = Phase.Drawn;
+            r.deliveryFailed = true;
+            r.since = uint40(block.timestamp);
+            emit DeliveryFailed(id);
+        } else if (block.timestamp >= r.since + RECOVERY_DELAY) {
+            r.phase = Phase.Cancelled;
+            emit Cancelled(id);
+        } else {
+            revert NftNotDelivered();
+        }
     }
 
     /// @notice Calls a raffle off: buyers can be refunded in full and the NFT goes back to the seller.
@@ -409,13 +442,13 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         emit NftReturned(id, r.seller);
     }
 
-    /// @notice Collects USDC that could not be sent to the caller earlier.
-    function withdraw() external nonReentrant {
-        uint256 amount = owed[msg.sender];
+    /// @notice Sends an account the USDC that could not be sent to it earlier. Anyone can do this for anyone.
+    function withdraw(address account) external nonReentrant {
+        uint256 amount = owed[account];
         if (amount == 0) revert NothingOwed();
-        owed[msg.sender] = 0;
-        emit Withdrawn(msg.sender, amount);
-        usdc.safeTransfer(msg.sender, amount);
+        owed[account] = 0;
+        emit Withdrawn(account, amount);
+        usdc.safeTransfer(account, amount);
     }
 
     // --- owner ---
@@ -451,27 +484,47 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
 
     // --- views ---
 
-    function getRaffle(uint256 id) external view returns (Raffle memory raffle, Package[] memory packages) {
-        raffle = _raffles[id];
-        packages = new Package[](raffle.packageCount);
-        for (uint256 i; i < packages.length; ++i) {
-            packages[i] = _packages[id][i];
+    function getRaffle(uint256 id) external view returns (RaffleView memory v) {
+        v.raffle = _raffles[id];
+        v.packages = new Package[](v.raffle.packageCount);
+        for (uint256 i; i < v.packages.length; ++i) {
+            v.packages[i] = _packages[id][i];
         }
+        v.totalEntries = totalEntries(id);
+        v.winner = winnerOf(id);
+        v.nftHeld = id != 0 && heldBy[v.raffle.nft][v.raffle.tokenId] == id;
     }
 
     function totalEntries(uint256 id) public view returns (uint256) {
-        Purchase[] storage list = _purchases[id];
-        return list.length == 0 ? 0 : list[list.length - 1].entriesEnd;
+        uint256 count = _raffles[id].purchaseCount;
+        return count == 0 ? 0 : _purchases[id][count - 1].entriesEnd;
     }
 
-    /// @notice Up to `count` purchases from position `start`, oldest first. A shorter page is the last one.
+    /// @notice Who holds the drawn entry, or zero if there is no draw. Entries are numbered from zero in the order they were
+    ///         bought, and the drawn one is Chainlink's number modulo their total.
+    function winnerOf(uint256 id) public view returns (address) {
+        Raffle storage r = _raffles[id];
+        if (r.phase != Phase.Drawn && r.phase != Phase.Settled) return address(0);
+        uint256 entry = r.randomWord % totalEntries(id);
+        // Find the first purchase whose running total passes the entry.
+        uint256 low;
+        uint256 high = r.purchaseCount - 1;
+        while (low < high) {
+            uint256 middle = (low + high) / 2;
+            if (_purchases[id][middle].entriesEnd > entry) high = middle;
+            else low = middle + 1;
+        }
+        return _purchases[id][low].buyer;
+    }
+
+    /// @notice Up to `count` purchases from position `start`, oldest first.
     function getPurchases(uint256 id, uint256 start, uint256 count) external view returns (Purchase[] memory page) {
-        Purchase[] storage list = _purchases[id];
-        if (start >= list.length) return page;
-        uint256 left = list.length - start;
+        uint256 total = _raffles[id].purchaseCount;
+        if (start >= total) return page;
+        uint256 left = total - start;
         page = new Purchase[](count < left ? count : left);
         for (uint256 i; i < page.length; ++i) {
-            page[i] = list[start + i];
+            page[i] = _purchases[id][start + i];
         }
     }
 
@@ -490,17 +543,21 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         // An unknown package has no supply, so it fails here too.
         if (quantity == 0 || quantity > p.supply - p.sold) revert NotEnoughLeft();
 
-        // A raffle's packages number at most 2^32 - 1, so its sales fit 96 bits and its entries 64.
+        // A raffle has fewer than 2^32 packages, so its sales fit 96 bits.
         cost = uint256(p.price) * quantity;
         uint256 entries = uint256(p.entries) * quantity;
+        uint256 entriesEnd = totalEntries(id) + entries;
         p.sold += quantity;
+        _purchases[id][r.purchaseCount] = Purchase(buyer, uint56(entriesEnd), uint8(packageId), quantity);
+        r.purchaseCount += 1;
+        r.balance += uint96(cost);
+        r.packagesLeft -= quantity;
         Entrant storage entrant = entrantOf[id][buyer];
         if (entrant.paid == 0) r.entrants += 1;
         entrant.paid += uint128(cost);
         entrant.entries += uint128(entries);
-        _purchases[id].push(Purchase(buyer, uint96(totalEntries(id) + entries)));
-        r.balance += uint96(cost);
-        r.packagesLeft -= quantity;
+        // The last packages are kept for new entrants, so that no raffle can sell out below its minimum.
+        if (uint256(r.entrants) + r.packagesLeft < r.minEntrants) revert ReservedForNewEntrants();
         emit Purchased(id, buyer, packageId, quantity, entries, cost, terms);
         if (r.packagesLeft == 0) {
             r.endsAt = uint40(block.timestamp);
@@ -534,21 +591,8 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         }
     }
 
-    /// @dev The first purchase whose running total passes `entry`, counting entries from zero.
-    function _buyerOfEntry(uint256 id, uint256 entry) private view returns (address) {
-        Purchase[] storage list = _purchases[id];
-        uint256 low;
-        uint256 high = list.length - 1;
-        while (low < high) {
-            uint256 middle = (low + high) / 2;
-            if (list[middle].entriesEnd > entry) high = middle;
-            else low = middle + 1;
-        }
-        return list[low].buyer;
-    }
-
     function _canCancel(Raffle storage r) private view returns (bool) {
-        if (r.phase == Phase.Drawing) return block.timestamp >= r.requestedAt + RECOVERY_DELAY;
+        if (r.phase == Phase.Drawing) return block.timestamp >= r.since + RECOVERY_DELAY;
         if (r.phase != Phase.Open) return false;
         if (msg.sender == owner() || block.timestamp >= r.endsAt + RECOVERY_DELAY) return true;
         return r.entrants < r.minEntrants && (msg.sender == r.seller || block.timestamp >= r.endsAt);
@@ -558,7 +602,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         uint256 sales = r.balance;
         r.balance = 0;
         uint256 fee = sales * r.feeBps / 10_000;
-        emit Settled(id, r.winner, r.seller, sales - fee, fee);
+        emit Settled(id, winnerOf(id), r.seller, sales - fee, fee);
         _pay(r.seller, sales - fee);
         _pay(treasury, fee);
     }

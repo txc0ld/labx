@@ -19,7 +19,11 @@ contract ListingTest is RaffleFixture {
         assertEq(raffle.raffleCount(), id);
         assertEq(nft.ownerOf(1000), address(raffle));
         assertEq(raffle.heldBy(address(nft), 1000), id);
-        (LabxRaffleV4.Raffle memory r, LabxRaffleV4.Package[] memory packages) = raffle.getRaffle(id);
+        LabxRaffleV4.RaffleView memory v = raffle.getRaffle(id);
+        (LabxRaffleV4.Raffle memory r, LabxRaffleV4.Package[] memory packages) = (v.raffle, v.packages);
+        assertTrue(v.nftHeld);
+        assertEq(v.winner, address(0));
+        assertEq(v.totalEntries, 0);
         assertEq(uint256(r.phase), uint256(LabxRaffleV4.Phase.Open));
         assertEq(r.seller, seller);
         assertEq(r.nft, address(nft));
@@ -143,6 +147,17 @@ contract ListingTest is RaffleFixture {
         nft.safeTransferFrom(seller, address(raffle), 1, data);
     }
 
+    /// @dev The seller is never charged a share other than the one they were shown.
+    function test_aListingFailsIfLabxsShareChangedInTheMeantime() public {
+        bytes memory shownFivePercent = _listing(0, 1, _packages());
+        vm.prank(safe);
+        raffle.setFee(1000);
+        _refuse(shownFivePercent, LabxRaffleV4.FeeChanged.selector);
+        vm.prank(safe);
+        raffle.setFee(400);
+        _refuse(shownFivePercent, LabxRaffleV4.FeeChanged.selector);
+    }
+
     function test_noVerifierMeansNoListings() public {
         vm.prank(safe);
         raffle.setVerifier(address(0));
@@ -196,6 +211,8 @@ contract ListingTest is RaffleFixture {
 
     function test_anUnknownRaffleHasNoPhaseAndAcceptsNothing() public {
         assertEq(uint256(_raffle(9).phase), uint256(LabxRaffleV4.Phase.None));
+        assertFalse(raffle.getRaffle(9).nftHeld);
+        assertFalse(raffle.getRaffle(0).nftHeld);
         vm.expectRevert(LabxRaffleV4.NotOnSale.selector);
         raffle.buy(9, 0, 1, TERMS);
         vm.expectRevert(LabxRaffleV4.NotEnded.selector);
@@ -226,7 +243,7 @@ contract ListingTest is RaffleFixture {
     function _repeat(uint256 count) internal pure returns (LabxRaffleV4.PackageInput[] memory list) {
         list = new LabxRaffleV4.PackageInput[](count);
         for (uint256 i; i < count; ++i) {
-            list[i] = LabxRaffleV4.PackageInput({price: uint64((i + 1) * 1e6), entries: uint32(i + 1), supply: 10});
+            list[i] = LabxRaffleV4.PackageInput({price: uint64((i + 1) * 1e6), entries: uint24(i + 1), supply: 10});
         }
     }
 

@@ -70,6 +70,58 @@ contract RaffleTest is RaffleFixture {
         _buy(bob, id, 1, 1);
     }
 
+    /// @dev Once, anyone could buy every package of a raffle below its minimum, cancel it and take the money back, all with
+    ///      borrowed USDC. Now the last packages are kept for as many new entrants as the raffle still needs.
+    function test_nobodyCanBuyARaffleOutBelowItsMinimum() public {
+        uint256 id = _send(1, _listing(block.timestamp + 7 days, 4, _onePackage(10e6, 1, 10)));
+        usdc.mint(stranger, 1000e6);
+        vm.startPrank(stranger);
+        usdc.approve(address(raffle), 1000e6);
+        vm.expectRevert(LabxRaffleV4.ReservedForNewEntrants.selector);
+        raffle.buy(id, 0, 10, TERMS);
+        vm.expectRevert(LabxRaffleV4.ReservedForNewEntrants.selector);
+        raffle.buy(id, 0, 8, TERMS);
+        raffle.buy(id, 0, 7, TERMS);
+        vm.expectRevert(LabxRaffleV4.ReservedForNewEntrants.selector);
+        raffle.buy(id, 0, 1, TERMS);
+        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+        raffle.cancel(id);
+        vm.stopPrank();
+
+        // A new entrant can take one of the last three, but not two.
+        usdc.mint(alice, 20e6);
+        vm.startPrank(alice);
+        usdc.approve(address(raffle), 20e6);
+        vm.expectRevert(LabxRaffleV4.ReservedForNewEntrants.selector);
+        raffle.buy(id, 0, 2, TERMS);
+        vm.stopPrank();
+        _buy(alice, id, 0, 1);
+        _buy(bob, id, 0, 1);
+        _buy(carol, id, 0, 1);
+        assertEq(_raffle(id).entrants, 4);
+        assertEq(_raffle(id).endsAt, block.timestamp);
+        _draw(id);
+    }
+
+    /// @dev Whatever people buy, a raffle that sells out has met its minimum and can be drawn.
+    function testFuzz_aSoldOutRaffleCanAlwaysBeDrawn(uint256 seed, uint32 supply, uint32 minimum) public {
+        supply = uint32(bound(supply, 1, 30));
+        minimum = uint32(bound(minimum, 1, supply));
+        uint256 id = _send(1, _listing(block.timestamp + 7 days, minimum, _onePackage(1e6, 1, supply)));
+        for (uint256 i; _raffle(id).packagesLeft > 0; ++i) {
+            address buyer = address(uint160(0x1000 + uint256(keccak256(abi.encode(seed, i))) % 40));
+            uint32 quantity = uint32(1 + uint256(keccak256(abi.encode(seed, i, "n"))) % 4);
+            usdc.mint(buyer, 4e6);
+            vm.startPrank(buyer);
+            usdc.approve(address(raffle), 4e6);
+            try raffle.buy(id, 0, quantity, TERMS) {} catch {}
+            vm.stopPrank();
+            LabxRaffleV4.Raffle memory r = _raffle(id);
+            assertGe(uint256(r.entrants) + r.packagesLeft, r.minEntrants, "the minimum went out of reach");
+        }
+        _draw(id);
+    }
+
     function test_salesStopAtTheEndDate() public {
         uint256 id = _dated();
         vm.warp(_raffle(id).endsAt - 1);
@@ -95,12 +147,12 @@ contract RaffleTest is RaffleFixture {
     }
 
     function test_theLargestPossibleRaffleDoesNotOverflow() public {
-        uint256 id = _send(1, _listing(0, 1, _onePackage(type(uint64).max, type(uint32).max, type(uint32).max)));
+        uint256 id = _send(1, _listing(0, 1, _onePackage(type(uint64).max, type(uint24).max, type(uint32).max)));
         _buy(alice, id, 0, type(uint32).max);
         uint256 sales = uint256(type(uint64).max) * type(uint32).max;
         assertEq(_raffle(id).balance, sales);
         assertEq(_paid(id, alice), sales);
-        assertEq(raffle.totalEntries(id), uint256(type(uint32).max) * type(uint32).max);
+        assertEq(raffle.totalEntries(id), uint256(type(uint24).max) * type(uint32).max);
     }
 
     // --- ending ---
@@ -180,12 +232,15 @@ contract RaffleTest is RaffleFixture {
         assertEq(vrf.requestCount(), 1);
         (address consumer, uint32 gasLimit, uint16 confirmations, uint32 words, bytes memory extra,) = vrf.last();
         assertEq(consumer, address(raffle));
-        assertEq(gasLimit, 200_000);
+        assertEq(gasLimit, raffle.CALLBACK_GAS());
         assertEq(confirmations, 10);
         assertEq(words, 1);
         // Chainlink's own encoding of "paid in ETH": the tag from its client library, then true.
         assertEq(extra, abi.encodePacked(hex"92fd1338", uint256(1)));
-        assertEq(_raffle(id).requestedAt, block.timestamp);
+        assertEq(_raffle(id).since, block.timestamp);
+        // The slot the answer will use already holds something, so the answer never pays for new storage.
+        assertEq(_raffle(id).randomWord, vrf.lastId());
+        assertEq(raffle.winnerOf(id), address(0));
 
         vm.expectRevert(LabxRaffleV4.NotEnded.selector);
         raffle.draw(id);
@@ -196,7 +251,7 @@ contract RaffleTest is RaffleFixture {
         _twoEntrants(id);
         vm.warp(_raffle(id).endsAt);
         vm.txGasPrice(3 gwei);
-        uint256 fee = vrf.calculateRequestPriceNative(200_000, 1);
+        uint256 fee = vrf.calculateRequestPriceNative(raffle.CALLBACK_GAS(), 1);
         assertGt(fee, 1e12);
         uint256 before = stranger.balance;
         vm.startPrank(stranger);
@@ -234,7 +289,7 @@ contract RaffleTest is RaffleFixture {
             // Any word with this remainder must pick the same entry.
             uint256 word = entry + holders.length * (type(uint256).max / holders.length - 1);
             assertTrue(vrf.fulfill(requestId, word));
-            assertEq(_raffle(id).winner, holders[entry]);
+            assertEq(raffle.winnerOf(id), holders[entry]);
             assertEq(_raffle(id).randomWord, word);
             assertTrue(vm.revertToState(snapshot));
         }
@@ -262,49 +317,32 @@ contract RaffleTest is RaffleFixture {
         uint256 entry = word % total;
         uint256 i;
         while (entry >= entries[i]) entry -= entries[i++];
-        assertEq(_raffle(id).winner, buyers[i]);
+        assertEq(raffle.winnerOf(id), buyers[i]);
     }
 
-    /// @dev The largest raffle has 2^32 - 1 purchases, which takes 32 search steps. Measures the cost per step and
-    ///      checks that 32 of them still fit the callback gas.
-    function test_theCallbackHasEnoughGasForTheLargestRaffle() public {
-        (uint256 small, uint256 smallSteps) = _callbackGas(4);
-        (uint256 large, uint256 largeSteps) = _callbackGas(256);
-        uint256 perStep = (large - small) / (largeSteps - smallSteps);
-        uint256 worst = large + perStep * (32 - largeSteps);
-        emit log_named_uint("callback gas per search step", perStep);
-        emit log_named_uint("callback gas for the largest raffle", worst);
-        assertLt(worst, uint256(raffle.CALLBACK_GAS()) * 9 / 10);
+    /// @dev Chainlink's answer never needs more than half its gas, however many purchases the raffle has. It creates no
+    ///      storage, which is what networks charge most for: Sepolia asks five times what mainnet does.
+    function test_chainlinksAnswerNeedsLittleGasForAnyRaffle() public {
+        assertApproxEqAbs(_answerWithHalfTheGas(2), _answerWithHalfTheGas(110), 100);
     }
 
-    /// @dev Makes one real purchase and writes the others straight into storage, since the search only reads the list.
-    function _callbackGas(uint256 purchases) internal returns (uint256 used, uint256 steps) {
+    function _answerWithHalfTheGas(uint256 purchases) internal returns (uint256 used) {
         uint256 id = _list(block.timestamp + 1 days, 1);
-        _buy(alice, id, 0, 1);
-        bytes32 list = keccak256(abi.encode(id, _purchasesSlot(id)));
-        vm.store(address(raffle), list, bytes32(purchases));
-        for (uint256 i = 1; i < purchases; ++i) {
-            bytes32 item = bytes32(uint256(keccak256(abi.encode(list))) + i);
-            vm.store(address(raffle), item, bytes32((i + 1) << 160 | uint160(alice)));
+        for (uint256 i; i < purchases; ++i) {
+            _buy(alice, id, i < 100 ? 0 : 1, 1);
         }
-        assertEq(raffle.totalEntries(id), purchases);
-        vm.warp(_raffle(id).endsAt);
-        _draw(id);
         uint256[] memory words = new uint256[](1);
-        words[0] = purchases - 1;
-        uint256 requestId = vrf.lastId();
+        words[0] = uint256(keccak256("a real random number is not zero"));
+        bytes memory answer = abi.encodeCall(raffle.rawFulfillRandomWords, (_endAndDraw(id), words));
+        uint256 half = raffle.CALLBACK_GAS() / 2;
         vm.cool(address(raffle));
         vm.prank(address(vrf));
-        uint256 before = gasleft();
-        raffle.rawFulfillRandomWords(requestId, words);
-        used = before - gasleft();
+        (bool ok,) = address(raffle).call{gas: half}(answer);
+        used = vm.lastCallGas().gasTotalUsed;
+        emit log_named_uint("gas for Chainlink's answer", used);
+        assertTrue(ok);
         _assertPhase(id, LabxRaffleV4.Phase.Drawn);
-        while (2 ** steps < purchases) ++steps;
-    }
-
-    /// @dev The slot of the purchase lists, found by looking for the length of a list with one purchase.
-    function _purchasesSlot(uint256 id) internal view returns (uint256 slot) {
-        while (uint256(vm.load(address(raffle), keccak256(abi.encode(id, slot)))) != 1) ++slot;
+        assertEq(_raffle(id).randomWord, words[0]);
     }
 
     function test_onlyChainlinkCanAnswerAndOnlyOnce() public {
@@ -322,9 +360,9 @@ contract RaffleTest is RaffleFixture {
         _assertPhase(id, LabxRaffleV4.Phase.Drawing);
 
         assertTrue(vrf.fulfill(requestId, 0));
-        assertEq(_raffle(id).winner, alice);
+        assertEq(raffle.winnerOf(id), alice);
         assertTrue(vrf.fulfill(requestId, 3));
-        assertEq(_raffle(id).winner, alice);
+        assertEq(raffle.winnerOf(id), alice);
     }
 
     /// @dev Before the limit only the result counts, from the limit on only the refund does.
@@ -354,7 +392,7 @@ contract RaffleTest is RaffleFixture {
         _assertPhase(id, LabxRaffleV4.Phase.Cancelled);
         vrf.fulfill(requestId, 0);
         _assertPhase(id, LabxRaffleV4.Phase.Cancelled);
-        assertEq(_raffle(id).winner, address(0));
+        assertEq(raffle.winnerOf(id), address(0));
     }
 
     // --- paying out ---
@@ -541,6 +579,8 @@ contract RaffleTest is RaffleFixture {
         assertEq(page.length, 2);
         assertEq(page[0].buyer, bob);
         assertEq(page[0].entriesEnd, 8);
+        assertEq(page[0].packageId, 1);
+        assertEq(page[0].quantity, 1);
         assertEq(page[1].buyer, carol);
         assertEq(page[1].entriesEnd, 10);
         assertEq(raffle.getPurchases(id, 0, 1).length, 1);

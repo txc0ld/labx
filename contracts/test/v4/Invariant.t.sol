@@ -77,7 +77,7 @@ contract InvariantTest is RaffleFixture {
         (uint256 id, LabxRaffleV4.Raffle memory r) = _pick(which);
         if (id == 0) return;
         address buyer = actors[who % ACTORS];
-        (, LabxRaffleV4.Package[] memory packages) = raffle.getRaffle(id);
+        LabxRaffleV4.Package[] memory packages = raffle.getRaffle(id).packages;
         packageId %= 2;
         quantity = bound(quantity, 1, 3);
         uint256 cost = uint256(packages[packageId].price) * quantity;
@@ -108,7 +108,7 @@ contract InvariantTest is RaffleFixture {
     function doDraw(uint256 which) public {
         (uint256 id, LabxRaffleV4.Raffle memory r) = _pick(which);
         if (id == 0) return;
-        uint256 fee = vrf.calculateRequestPriceNative(200_000, 1);
+        uint256 fee = vrf.calculateRequestPriceNative(raffle.CALLBACK_GAS(), 1);
         vm.prank(stranger);
         try raffle.draw{value: fee}(id) {
             assertTrue(block.timestamp >= r.endsAt && r.entrants >= r.minEntrants, "draw");
@@ -123,9 +123,12 @@ contract InvariantTest is RaffleFixture {
         (uint256 id, LabxRaffleV4.Raffle memory r) = _pick(which);
         if (id == 0 || requestOf[id] == 0) return;
         assertTrue(vrf.fulfill(requestOf[id], word), "callback failed");
-        address winner = _raffle(id).winner;
-        if (r.winner != address(0)) assertEq(winner, r.winner, "winner changed");
-        else if (winner != address(0)) (book[id].winner = winner, done["answer"]++);
+        address winner = raffle.winnerOf(id);
+        if (book[id].winner != address(0)) {
+            assertTrue(winner == book[id].winner || winner == address(0), "winner changed");
+        } else if (winner != address(0)) {
+            (book[id].winner = winner, done["answer"]++);
+        }
     }
 
     function doSettle(uint256 which) public {
@@ -152,7 +155,7 @@ contract InvariantTest is RaffleFixture {
         if (caller == safe && who % 16 != 0) return;
         vm.prank(caller);
         try raffle.cancel(id) {
-            assertEq(r.winner, address(0), "a win was cancelled");
+            assertEq(uint256(r.phase) < uint256(LabxRaffleV4.Phase.Drawn), true, "a win was cancelled");
             assertEq(nft.ownerOf(r.tokenId), r.seller, "NFT went home");
             done["cancel"]++;
         } catch {}
@@ -178,8 +181,8 @@ contract InvariantTest is RaffleFixture {
             account = actors[(who % ACTORS + i) % ACTORS];
         }
         if (who % 2 == 0) usdc.setBlocked(account, false);
-        vm.prank(account);
-        try raffle.withdraw() {
+        vm.prank(stranger);
+        try raffle.withdraw(account) {
             done["withdraw"]++;
         } catch {}
     }
@@ -246,7 +249,7 @@ contract InvariantTest is RaffleFixture {
     }
 
     function _checkEntries(uint256 id, LabxRaffleV4.Raffle memory r) internal view {
-        (, LabxRaffleV4.Package[] memory packages) = raffle.getRaffle(id);
+        LabxRaffleV4.Package[] memory packages = raffle.getRaffle(id).packages;
         uint256 sold;
         uint256 left;
         for (uint256 i; i < packages.length; ++i) {
@@ -261,6 +264,7 @@ contract InvariantTest is RaffleFixture {
         assertEq(raffle.totalEntries(id), sold, "entries sold");
         assertEq(held, sold, "entries held");
         assertEq(r.packagesLeft, left, "packages left");
+        assertGe(uint256(r.entrants) + left, r.minEntrants, "the minimum can always be reached");
     }
 
     /// @dev The fuzzer picks actions blindly, so most of its runs never finish a raffle. These drive the same actions with
@@ -350,9 +354,7 @@ contract InvariantTest is RaffleFixture {
         }
         for (uint256 i; i <= ACTORS; ++i) {
             address account = i == ACTORS ? treasury : actors[i];
-            if (raffle.owed(account) == 0) continue;
-            vm.prank(account);
-            raffle.withdraw();
+            if (raffle.owed(account) > 0) raffle.withdraw(account);
         }
         assertEq(usdc.balanceOf(address(raffle)), 0, "stuck USDC");
     }

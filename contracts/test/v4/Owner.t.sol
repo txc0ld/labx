@@ -131,7 +131,7 @@ contract OwnerTest is RaffleFixture {
         vm.expectRevert(LabxRaffleV4.OnlySelf.selector);
         raffle.sendUsdc(safe, 75e6);
         vm.expectRevert(LabxRaffleV4.NothingOwed.selector);
-        raffle.withdraw();
+        raffle.withdraw(safe);
         vm.stopPrank();
         assertEq(nft.ownerOf(1000), address(raffle));
         assertEq(usdc.balanceOf(address(raffle)), 75e6);
