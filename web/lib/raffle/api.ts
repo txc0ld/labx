@@ -1,6 +1,7 @@
 import type { Address, Hex } from "viem";
 import type { ListingPermit, ListingTerms } from "./listing";
 import { parse, stringify } from "./json";
+import type { Purchase } from "./books";
 import type { Order } from "./order";
 import type { Raffle } from "./raffle";
 import type { Funds, Position } from "./read";
@@ -28,6 +29,8 @@ export type Api = {
   /** Every raffle, newest first. `now` in the answer is the chain's time in Unix seconds. */
   "GET /api/raffles": { data: { raffles: RaffleItem[]; feeBps: number; paused: boolean } };
   "GET /api/raffles/[id]": { data: RaffleItem };
+  /** Every purchase, oldest first, so that anyone can check who holds which entries. */
+  "GET /api/raffles/[id]/purchases": { data: { purchases: Purchase[] } };
   /** What an account holds, sells and has entered. */
   "GET /api/accounts/[address]": { data: { funds: Funds; positions: { id: bigint; position: Position }[] } };
   /** Checks the NFT against a trusted source and the terms against LABx's rules, and signs them. */

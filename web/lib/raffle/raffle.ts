@@ -25,8 +25,10 @@ export type Raffle = {
   purchaseCount: number;
   /** When sales stop, or stopped, in Unix seconds. */
   endsAt: number;
-  /** The seller set no end date, so they can end it once the minimum is met. */
+  /** The seller set no end date, so they decide when it ends. */
   openEnded: boolean;
+  /** The seller goes ahead with fewer entrants than the minimum. */
+  minimumWaived: boolean;
   /** USDC the contract still holds for this raffle: its sales, or the refunds left to pay. */
   balance: bigint;
   feeBps: number;
@@ -69,6 +71,7 @@ export function parseRaffle(id: bigint, view: RaffleView): Raffle | null {
     purchaseCount: r.purchaseCount,
     endsAt: r.endsAt,
     openEnded: r.openEnded,
+    minimumWaived: r.minimumWaived,
     balance: r.balance,
     feeBps: r.feeBps,
     listedAt: r.listedAt,
@@ -85,8 +88,21 @@ export const RECOVERY_DELAY = 3 * 24 * 60 * 60;
 /** What a raffle is waiting for. The contract lets anyone take every step but "sell" and "chainlink". */
 export type NextStep = "sell" | "draw" | "chainlink" | "settle" | "cancel" | "refund" | "return-nft" | "done";
 
-export function minimumMet(raffle: Pick<Raffle, "entrants" | "minEntrants">): boolean {
-  return raffle.entrants >= raffle.minEntrants;
+type Minimum = Pick<Raffle, "entrants" | "minEntrants" | "minimumWaived">;
+
+/** Whether the raffle will be drawn when it ends. If not, everyone is refunded. */
+export function goesAhead(raffle: Minimum): boolean {
+  return raffle.minimumWaived || raffle.entrants >= raffle.minEntrants;
+}
+
+/** Whether the seller can let it be drawn with the entrants it has. Without an end date, that also ends it. */
+export function sellerCanGoAhead(raffle: Raffle, now: number): boolean {
+  return nextStep(raffle, now) === "sell" && raffle.entrants > 0 && (raffle.openEnded || !goesAhead(raffle));
+}
+
+/** Whether the seller can still call it off, which refunds everyone. */
+export function sellerCanCancel(raffle: Raffle, now: number): boolean {
+  return nextStep(raffle, now) === "sell" && !goesAhead(raffle);
 }
 
 /** @param now Unix seconds, from the chain rather than the visitor's clock when it decides a transaction. */
@@ -94,7 +110,7 @@ export function nextStep(raffle: Raffle, now: number): NextStep {
   switch (raffle.phase) {
     case "open":
       if (now < raffle.endsAt) return "sell";
-      return minimumMet(raffle) ? "draw" : "cancel";
+      return goesAhead(raffle) ? "draw" : "cancel";
     case "drawing":
       return now < raffle.since + RECOVERY_DELAY ? "chainlink" : "cancel";
     case "drawn":
@@ -108,8 +124,8 @@ export function nextStep(raffle: Raffle, now: number): NextStep {
 }
 
 /** How many of the first, cheapest package are kept for new entrants, so that the raffle can still reach its minimum. */
-export function keptForNewEntrants(raffle: Pick<Raffle, "entrants" | "minEntrants">): number {
-  return Math.max(0, raffle.minEntrants - raffle.entrants);
+export function keptForNewEntrants(raffle: Minimum): number {
+  return raffle.minimumWaived ? 0 : Math.max(0, raffle.minEntrants - raffle.entrants);
 }
 
 /** The most of one package a wallet can buy now. */

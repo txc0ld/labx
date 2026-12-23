@@ -17,7 +17,7 @@ Judge every screen by that. If a word, a step or a choice does not help a seller
 
 ## Shared code (already written)
 
-`web/lib/raffle/`: `contract.ts` (ABI, `Deployment`), `raffle.ts` (the `Raffle` type, `nextStep`, `mostYouCanBuy`, `sales`, `sellerShare`), `listing.ts` (terms, problems, permit, the seller's transaction), `order.ts` (a signed purchase), `read.ts` (chain reads), `json.ts`, `api.ts` (every route's types and `callApi`). `web/test/raffle/chain.ts` starts a local chain with the real compiled contract and helpers. Use these. If one is wrong or missing something, change it and say so.
+`web/lib/raffle/`: `contract.ts` (ABI, `Deployment`), `raffle.ts` (the `Raffle` type, `nextStep`, `goesAhead`, `sellerCanGoAhead`, `sellerCanCancel`, `mostYouCanBuy`, `sales`, `sellerShare`), `listing.ts` (terms, permit, the seller's transaction), `rules.ts` (`termsProblem`, what may be listed), `suggest.ts` (terms from a private reserve), `books.ts` (who holds which entries, the winning entry, `bookProblems`), `order.ts` (a signed purchase), `read.ts` (chain reads), `json.ts`, `api.ts` (every route's types and `callApi`). `web/test/raffle/chain.ts` starts a local chain with the real compiled contract and helpers. Use these. If one is wrong or missing something, change it and say so.
 
 ## How data flows
 
@@ -38,7 +38,7 @@ One network per deployment, chosen by `NEXT_PUBLIC_CHAIN_ID` (11155111 today; 31
 
 Outcomes are verified, not verified (with a plain reason) and unavailable (a source failed; never permit). Also refuse, unless the collection is on LABx's list: a seller who is the collection's `owner()`, because they could block the transfer after seeing the winner; tokens that expire, such as ENS names; and collections that refuse transfers while something else is going on inside them, such as Uniswap v4 positions. Check OpenSea's current API documentation for paths and field names. Fixed hosts only, a timeout, a bounded response size, no secrets or upstream text in logs or answers.
 
-**LABx's rules for terms** (`web/lib/raffle/terms.ts`), on top of `listingProblem`: a package costs at least 1 USDC, no package gives more than 5 times the entries per USDC of another, and the fee is the contract's current one. The contract itself needs Entry to be the cheapest package, with at least as many Entry packages as the minimum number of entrants.
+**LABx's rules for terms** (`termsProblem` in `web/lib/raffle/rules.ts`, the same on the page and the server): what the contract itself needs, a price of at least 1 USDC in whole cents, no package that gives more than 5 times the entries for the money of another, and the contract's current fee.
 
 **Permit.** After both checks, encode the listing from the fields that were checked, never from bytes the browser sent, and sign `permitTypedData` with `LABX_VERIFIER_PRIVATE_KEY`, valid for 15 minutes of the chain's time. Refuse if the key's address is not the contract's `verifier()`, and log that once per request without the key.
 
@@ -53,6 +53,8 @@ Outcomes are verified, not verified (with a plain reason) and unavailable (a sou
 | cancel | `cancel` |
 | refund | `refund` for buyers who still have something paid in, up to 50 at a time |
 | return-nft | `returnNft` |
+
+Before it draws, it reads every purchase and runs `bookProblems`: the entries, entrants, packages and money worked out again from the purchases must match the contract's totals. If anything is off it does not draw, and logs `books-wrong` with the raffle.
 
 It keeps no state. The contract refuses a step taken twice, so a repeated send costs a little gas and nothing else. One raffle's failure never stops the others. A step that fails is logged with the raffle, the step and a short category, never a key or a raw provider message. If the wallet has under 0.01 ETH, log `low-funds` and send nothing. It logs one line per run.
 
@@ -74,7 +76,7 @@ Say raffle, package, entries, entrants, end date, refund. Never escrow, snapshot
 
 | State | Panel |
 | --- | --- |
-| On sale | Progress and end ("Ends 28 Dec, 5:00 pm, or when it sells out" / "No end date. Ends when it sells out or when the seller ends it"). The packages as cards: name, price, entries, how many are left. Quantity. The total and the buyer's chance. The 18+ and terms checkbox. "Buy for 10 USDC". Under it: "One confirmation in your wallet. You don't need ETH." Then one line: "If fewer than 50 people enter, everyone gets a full refund." |
+| On sale | Progress and end ("Ends 28 Dec, 5:00 pm, or when it sells out" / "No end date. Ends when it sells out or when the seller ends it"). The packages as cards: name, price, entries, how many are left. Quantity. The total and the buyer's chance. The 18+ and terms checkbox. "Buy for 10 USDC". Under it: "One confirmation in your wallet. You don't need ETH." Then the two things to know: "Purchases are final. You can't leave a raffle once you're in." and "It goes ahead with 50 entrants, or fewer if the seller agrees. If it doesn't, everyone gets a full refund." |
 | The last Entry packages are kept for new entrants | On the Entry card, for someone already in: "The last 3 are kept for new entrants, so the raffle can reach its minimum." Other packages stay on sale |
 | Ended, drawing | "Picking the winner. Chainlink usually answers within a few minutes." |
 | Won | The winner's short address. For the winner: "You won! The NFT is in your wallet." For the seller: "Sold. 95 USDC was sent to your wallet." |
@@ -82,21 +84,26 @@ Say raffle, package, entries, entrants, end date, refund. Never escrow, snapshot
 
 The buyer's chance is stated against every package on sale, because more may sell: "At least a 1 in 240 chance if every package sells. 1 in 12 right now." Never only the flattering number.
 
-A connected buyer always sees what they hold: "You have 3 entries." The seller sees sales so far, their share after LABx's 5%, and one action when it applies: "End and pick a winner" (no end date, minimum met) or "Cancel raffle" (until the minimum is met; it says that everyone is refunded and the NFT comes back). A "How the winner was picked" section shows Chainlink's number, the entries and the simple sum, with links to the contract and the transactions on Etherscan.
+A connected buyer always sees what they hold: "You have 3 entries." The seller sees sales so far, their share after LABx's 5%, and what they can do now. Without an end date: "End and pick a winner". Below the minimum: "Go ahead with 12 entrants" ("You'd receive 1,178 USDC. You can't cancel after this."), or, without an end date, "End now with 12 entrants". Until the minimum is met: "Cancel raffle", which says that everyone is refunded and the NFT comes back. If the raffle will be called off unless they act, say when: "Ends tomorrow at 5:00 pm with 12 of 50 entrants. If you do nothing, everyone is refunded and you get your NFT back."
+
+**"Check this raffle"**, on every raffle: the NFT is held by the LABx contract (link), who vouches for the collection, and every entrant with their wallet, package and entry numbers ("Entries 14 to 23"), from `GET /api/raffles/[id]/purchases` and `holdings`. One line on top says what `bookProblems` found: "Everything adds up: 14 purchases, 12 entrants, 52 entries, 640 USDC." After the draw it shows how the winner was picked: Chainlink's number, divided by the entries, what is left, plus one, is the winning entry, and who holds it, with links to the contract and the transactions on Etherscan.
 
 Buying, in order: connect if needed; check the USDC balance ("You have 2 USDC and need 10", with a link to Circle's test USDC faucet on the test network); one signature; "Sending your purchase"; "You're in. 3 entries." If LABx's server cannot send it, offer "Send it from my wallet", which submits the same signed order and needs a little ETH. A contract wallet that cannot sign for USDC, or a wallet that refuses typed data, falls back to approve and buy. A rejection brings the button straight back with "Cancelled in your wallet. Nothing was sent." Two clicks, a reload or a second tab must never buy twice: an order is kept until the chain shows it or it expires, and the button waits for it.
 
-**`/sell`.** One page, three short parts, then the button.
+**`/sell`.** One page, four short parts, then the button.
 
 1. **Your NFT.** Pick from the wallet's NFTs, or paste a link (OpenSea, Etherscan, Blur, Magic Eden, LooksRare, Rarible) or a contract address and token ID. The answer appears at once: "Verified collection" with its source, or a plain reason why it cannot be listed.
-2. **Packages.** One to five: price in USDC, entries, how many. Starts with three. "Add a package", "Remove". Entry is the cheapest, and there must be at least as many Entry packages as the minimum entrants: "Offer at least 50 Entry packages, one for each entrant you need." A line underneath: "If everything sells: 1,500 USDC. You receive 1,425 after LABx's 5%."
-3. **Rules.** Minimum entrants, with "If fewer people enter, everyone is refunded and you get your NFT back." End date: "No end date" or a date and time in the seller's own time zone.
+2. **Your price.** "What's the least you'd accept?" in USDC. "Only you see this. It stays in this browser." It is optional, never sent anywhere and never stored. As it is typed, `suggestTerms` fills in the packages and the minimum below, until the seller changes one of them by hand. After that, "Use our suggestion" does it again.
+3. **Packages.** One to five: price in USDC, entries, how many. Starts with three. "Add a package" (`suggestPackage` fills it in), "Remove". Entry is the cheapest, and there must be at least as many Entry packages as the minimum entrants.
+4. **Rules.** Minimum entrants, with "If fewer people enter, everyone is refunded and you get your NFT back, unless you choose to go ahead." End date: "No end date" or a date and time in the seller's own time zone.
+
+A summary stays in view: "If it goes ahead, you receive at least 1,045 USDC. If everything sells, 2,147 USDC. After LABx's 5%." When the first number is below the price in part 2: "That's less than the 1,000 USDC you want", with one button that repairs it, "Ask for 110 entrants" (`entrantsFor`, raising the number of Entry packages if needed).
 
 "List raffle". Under it: "One confirmation. Your wallet will show your NFT being sent to the LABx raffle, where it stays until the raffle ends." Then straight to the live raffle with "Your raffle is live" and a link to share. Problems show beside the field, in words.
 
 **`/my`.** Two lists: raffles entered (entries, what was paid, the outcome) and raffles selling. If USDC refused a payment, one line and one button: "12 USDC is waiting for you. Send it to my wallet."
 
-**`/how-it-works`.** Buying in three steps, selling in three steps, how the winner is picked, what happens when the minimum is not met, the 5% fee, and new to wallets. One screen each on a phone, no more.
+**`/how-it-works`.** Buying in three steps, selling in three steps, how the winner is picked, what happens when the minimum is not met, the 5% fee, how to check a raffle yourself, and new to wallets. One screen each on a phone, no more.
 
 **Kept as they are:** `/about`, `/privacy`, `/legal`, `/rules`, `/discounts` and its partner pages, the 404 page. Their wording is updated separately. Do not write legal text.
 

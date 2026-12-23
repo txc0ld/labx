@@ -43,6 +43,8 @@ interface IVrfWrapper {
 ///         minimum is not met, every buyer gets back everything they paid and the seller gets the NFT back.
 /// @dev Sales run while the phase is Open and the time is before `endsAt`. Selling out, or the seller ending a raffle that
 ///      has no end date, moves `endsAt` to now, so "ended" needs no phase of its own.
+///      A purchase is final. Nothing lets a buyer leave, or sell or move their entries. Money only goes back when the whole
+///      raffle is called off, and then to every buyer.
 ///      Anyone can move a raffle along or, after RECOVERY_DELAY without progress, to a refund. The owner cannot take a
 ///      prize or a buyer's money, and the randomness settings can never change.
 contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721Receiver {
@@ -82,7 +84,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
 
     /// @notice What the seller chooses.
     /// @param endsAt When sales stop. Zero means no end date.
-    /// @param minEntrants At most the supply of the first package.
+    /// @param minEntrants With fewer, buyers are refunded, unless the seller goes ahead. At most the first package's supply.
     /// @param feeBps LABx's share as the seller was shown it. The listing fails if it has changed.
     /// @param packages The cheapest one first.
     struct Listing {
@@ -115,6 +117,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
 
     /// @param endsAt When sales stop, or stopped.
     /// @param balance USDC this raffle holds now. Zero once it is paid out, or once every buyer is refunded.
+    /// @param minimumWaived The seller goes ahead with fewer entrants than the minimum. See `goAhead`.
     /// @param since When the current step began: Chainlink was asked, it answered, or the NFT first could not be sent.
     /// @param randomWord Chainlink's number once drawn. While drawing, the id of the request.
     struct Raffle {
@@ -133,6 +136,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         uint40 since;
         uint32 purchaseCount;
         bool openEnded;
+        bool minimumWaived;
         bool deliveryFailed;
         uint256 randomWord;
     }
@@ -184,7 +188,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
     error SellerCannotEnter();
     error NotEnoughLeft();
     error ReservedForNewEntrants();
-    error CannotEnd();
+    error CannotGoAhead();
     error NotEnded();
     error MinimumNotMet();
     error DrawFeeTooLow(uint256 needed);
@@ -216,6 +220,8 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         uint256 cost,
         bytes32 terms
     );
+    /// @notice The seller goes ahead with fewer entrants than the minimum.
+    event MinimumWaived(uint256 indexed id, uint256 entrants);
     /// @notice Sales stopped before `endsAt`: the raffle sold out, or its seller ended it.
     event Ended(uint256 indexed id);
     event DrawRequested(uint256 indexed id, uint256 indexed requestId);
@@ -320,15 +326,25 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         emit Listed(id, seller, nft, tokenId, listing.minEntrants, r.endsAt, openEnded);
     }
 
-    /// @notice The seller stops sales of a raffle that has no end date, once its minimum is met.
-    function end(uint256 id) external {
+    /// @notice The seller lets the raffle be drawn with the entrants it has, even below its minimum. Fewer entrants only
+    ///         improve each buyer's chance. A raffle without an end date stops selling now. One with an end date sells until
+    ///         then, as its buyers were told. The seller cannot cancel after this.
+    function goAhead(uint256 id) external {
         Raffle storage r = _raffles[id];
-        if (msg.sender != r.seller || !r.openEnded || r.phase != Phase.Open || block.timestamp >= r.endsAt) {
-            revert CannotEnd();
+        if (msg.sender != r.seller || r.phase != Phase.Open || block.timestamp >= r.endsAt || r.entrants == 0) {
+            revert CannotGoAhead();
         }
-        if (r.entrants < r.minEntrants) revert MinimumNotMet();
-        r.endsAt = uint40(block.timestamp);
-        emit Ended(id);
+        if (!_minimumMet(r)) {
+            r.minimumWaived = true;
+            emit MinimumWaived(id, r.entrants);
+        } else if (!r.openEnded) {
+            // It goes ahead by itself on its end date.
+            revert CannotGoAhead();
+        }
+        if (r.openEnded) {
+            r.endsAt = uint40(block.timestamp);
+            emit Ended(id);
+        }
     }
 
     // --- buyer ---
@@ -351,12 +367,12 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
     // --- anyone ---
 
     /// @notice Asks Chainlink for the winner of a raffle that ended with its minimum met. Happens once per raffle.
-    /// @dev The caller pays Chainlink's fee and gets the change back. The fee follows the transaction's own gas price, so
-    ///      work it out with `vrf.estimateRequestPriceNative(CALLBACK_GAS, 1, maxFeePerGas)`.
+    /// @dev The caller pays Chainlink's fee and gets the change back. The fee follows the transaction's own gas price.
+    ///      Chainlink's contract works it out: `estimateRequestPriceNative(CALLBACK_GAS, 1, maxFeePerGas)`.
     function draw(uint256 id) external payable nonReentrant {
         Raffle storage r = _raffles[id];
         if (r.phase != Phase.Open || block.timestamp < r.endsAt) revert NotEnded();
-        if (r.entrants < r.minEntrants) revert MinimumNotMet();
+        if (!_minimumMet(r)) revert MinimumNotMet();
         r.phase = Phase.Drawing;
         r.since = uint40(block.timestamp);
         uint256 fee = vrf.calculateRequestPriceNative(CALLBACK_GAS, 1);
@@ -553,7 +569,9 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         entrant.entries += uint128(entries);
         // The last of the cheapest package are kept for new entrants, so that nobody can put the minimum out of reach.
         Package storage cheapest = _packages[id][0];
-        if (uint256(r.entrants) + cheapest.supply - cheapest.sold < r.minEntrants) revert ReservedForNewEntrants();
+        if (!_minimumMet(r) && uint256(r.entrants) + cheapest.supply - cheapest.sold < r.minEntrants) {
+            revert ReservedForNewEntrants();
+        }
         emit Purchased(id, buyer, packageId, quantity, entries, cost, terms);
         if (r.packagesLeft == 0) {
             r.endsAt = uint40(block.timestamp);
@@ -588,11 +606,15 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721
         }
     }
 
+    function _minimumMet(Raffle storage r) private view returns (bool) {
+        return r.minimumWaived || r.entrants >= r.minEntrants;
+    }
+
     function _canCancel(Raffle storage r) private view returns (bool) {
         if (r.phase == Phase.Drawing) return block.timestamp >= r.since + RECOVERY_DELAY;
         if (r.phase != Phase.Open) return false;
         if (msg.sender == owner() || block.timestamp >= r.endsAt + RECOVERY_DELAY) return true;
-        return r.entrants < r.minEntrants && (msg.sender == r.seller || block.timestamp >= r.endsAt);
+        return !_minimumMet(r) && (msg.sender == r.seller || block.timestamp >= r.endsAt);
     }
 
     /// @dev Opens refunds, whether or not the NFT can go back to the seller now.

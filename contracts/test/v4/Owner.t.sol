@@ -107,7 +107,7 @@ contract OwnerTest is RaffleFixture {
         raffle.buy(drawing, 0, 1, TERMS);
 
         vm.prank(seller);
-        raffle.end(ending);
+        raffle.goAhead(ending);
         assertTrue(vrf.fulfill(_endAndDraw(drawing), 0));
         raffle.settle(drawing);
         raffle.cancel(failing);

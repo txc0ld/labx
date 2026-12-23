@@ -38,7 +38,7 @@ contract InvariantTest is RaffleFixture {
         selectors[1] = this.doBuy.selector;
         selectors[2] = this.doBuy.selector;
         selectors[3] = this.doBuy.selector;
-        selectors[4] = this.doEnd.selector;
+        selectors[4] = this.doGoAhead.selector;
         selectors[5] = this.doDraw.selector;
         selectors[6] = this.doAnswer.selector;
         selectors[7] = this.doSettle.selector;
@@ -96,13 +96,17 @@ contract InvariantTest is RaffleFixture {
         vm.stopPrank();
     }
 
-    function doEnd(uint256 which) public {
+    function doGoAhead(uint256 which, uint256 mood) public {
         (uint256 id, LabxRaffleV4.Raffle memory r) = _pick(which);
-        if (id == 0) return;
+        // Most sellers wait for their minimum.
+        if (id == 0 || (r.entrants < r.minEntrants && mood % 4 != 0)) return;
         vm.prank(r.seller);
-        try raffle.end(id) {
-            assertTrue(r.openEnded && r.entrants >= r.minEntrants, "end");
-            done["end"]++;
+        try raffle.goAhead(id) {
+            assertTrue(r.phase == LabxRaffleV4.Phase.Open && block.timestamp < r.endsAt && r.entrants > 0, "go ahead");
+            LabxRaffleV4.Raffle memory next = _raffle(id);
+            assertEq(next.endsAt, r.openEnded ? block.timestamp : r.endsAt, "an end date stands");
+            assertEq(next.minimumWaived, r.entrants < r.minEntrants, "waived only below the minimum");
+            done[next.minimumWaived ? "waive" : "end"]++;
         } catch {}
     }
 
@@ -112,7 +116,7 @@ contract InvariantTest is RaffleFixture {
         uint256 fee = vrf.calculateRequestPriceNative(raffle.CALLBACK_GAS(), 1);
         vm.prank(stranger);
         try raffle.draw{value: fee}(id) {
-            assertTrue(block.timestamp >= r.endsAt && r.entrants >= r.minEntrants, "draw");
+            assertTrue(block.timestamp >= r.endsAt && (r.minimumWaived || r.entrants >= r.minEntrants), "draw");
             assertFalse(book[id].drawnOnce, "second draw");
             book[id].drawnOnce = true;
             requestOf[id] = vrf.lastId();
@@ -157,6 +161,8 @@ contract InvariantTest is RaffleFixture {
         vm.prank(caller);
         try raffle.cancel(id) {
             assertEq(uint256(r.phase) < uint256(LabxRaffleV4.Phase.Drawn), true, "a win was cancelled");
+            bool goingAhead = r.minimumWaived || r.entrants >= r.minEntrants;
+            assertFalse(goingAhead && caller == r.seller && block.timestamp < r.endsAt, "the seller backed out");
             assertEq(nft.ownerOf(r.tokenId), r.seller, "NFT went home");
             done["cancel"]++;
         } catch {}
@@ -266,7 +272,7 @@ contract InvariantTest is RaffleFixture {
         assertEq(held, sold, "entries held");
         assertEq(r.packagesLeft, left, "packages left");
         uint256 cheapLeft = packages[0].supply - packages[0].sold;
-        assertGe(uint256(r.entrants) + cheapLeft, r.minEntrants, "the minimum can always be reached");
+        assertTrue(r.minimumWaived || r.entrants + cheapLeft >= r.minEntrants, "the minimum can always be reached");
     }
 
     /// @dev The fuzzer picks actions blindly, so most of its runs never finish a raffle. These drive the same actions with
@@ -279,12 +285,20 @@ contract InvariantTest is RaffleFixture {
         _campaign(100);
     }
 
+    function test_everyOutcomeIsReachedAndTheBooksBalance_3() public {
+        _campaign(200);
+    }
+
+    function test_everyOutcomeIsReachedAndTheBooksBalance_4() public {
+        _campaign(300);
+    }
+
     function _campaign(uint256 firstSeed) internal {
-        uint256[9] memory total;
-        for (uint256 seed = firstSeed; seed < firstSeed + 40; ++seed) {
+        uint256[10] memory total;
+        for (uint256 seed = firstSeed; seed < firstSeed + 20; ++seed) {
             uint256 snapshot = vm.snapshotState();
             // Its own call, so its memory is freed afterwards.
-            uint256[9] memory counts = this.play(seed);
+            uint256[10] memory counts = this.play(seed);
             assertTrue(vm.revertToState(snapshot));
             for (uint256 i; i < total.length; ++i) {
                 total[i] += counts[i];
@@ -292,24 +306,29 @@ contract InvariantTest is RaffleFixture {
         }
         for (uint256 i; i < total.length; ++i) {
             emit log_named_uint(_outcomes()[i], total[i]);
-            assertGe(total[i], 5, _outcomes()[i]);
+            assertGe(total[i], 2, _outcomes()[i]);
         }
     }
 
-    function _outcomes() internal pure returns (string[9] memory) {
-        return ["list", "buy", "end", "draw", "answer", "settle", "cancel", "refund", "withdraw"];
+    function _outcomes() internal pure returns (string[10] memory) {
+        return ["list", "buy", "end", "waive", "draw", "answer", "settle", "cancel", "refund", "withdraw"];
     }
 
-    function play(uint256 seed) external returns (uint256[9] memory counts) {
-        for (uint256 step; step < 240; ++step) {
-            _randomAction(uint256(keccak256(abi.encode(seed, step))));
-            if (step % 8 == 0) invariant_booksBalanceAndEveryPrizeIsWhereItShouldBe();
+    function play(uint256 seed) external returns (uint256[10] memory counts) {
+        for (uint256 i; i < 240; ++i) {
+            this.step(uint256(keccak256(abi.encode(seed, i))), i % 8 == 0);
         }
         invariant_booksBalanceAndEveryPrizeIsWhereItShouldBe();
         for (uint256 i; i < counts.length; ++i) {
             counts[i] = done[_outcomes()[i]];
         }
         afterInvariant();
+    }
+
+    /// @dev Its own call too, for the same reason.
+    function step(uint256 r, bool check) external {
+        _randomAction(r);
+        if (check) invariant_booksBalanceAndEveryPrizeIsWhereItShouldBe();
     }
 
     function _randomAction(uint256 r) internal {
@@ -319,7 +338,7 @@ contract InvariantTest is RaffleFixture {
         uint256 c = uint256(keccak256(abi.encode(r, 3)));
         if (kind < 2) doList(a, b, c, a >> 64, b >> 64);
         else if (kind < 13) doBuy(a, b, c, a >> 64);
-        else if (kind < 14) doEnd(a);
+        else if (kind < 14) doGoAhead(a, b);
         else if (kind < 18) doDraw(a);
         else if (kind < 23) doAnswer(a, b);
         else if (kind < 28) doSettle(a);

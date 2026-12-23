@@ -1,5 +1,6 @@
 import { type Address, type PublicClient } from "viem";
 import { raffleAbi, usdcAbi, type Deployment } from "./contract";
+import type { Purchase } from "./books";
 import { parseRaffle, type Raffle } from "./raffle";
 
 type Client = Pick<PublicClient, "readContract" | "getBlock">;
@@ -46,8 +47,12 @@ export async function readFunds(client: Client, deployment: Deployment, account:
 
 const PAGE = 500;
 
-/** Everyone who bought into a raffle, each once, in the order they first bought. */
-export async function readBuyers(client: Client, deployment: Deployment, raffle: Pick<Raffle, "id" | "purchaseCount">): Promise<Address[]> {
+/** Every purchase of a raffle, oldest first. */
+export async function readPurchases(
+  client: Client,
+  deployment: Deployment,
+  raffle: Pick<Raffle, "id" | "purchaseCount">
+): Promise<Purchase[]> {
   const starts = Array.from({ length: Math.ceil(raffle.purchaseCount / PAGE) }, (_, page) => BigInt(page * PAGE));
   const pages = await Promise.all(
     starts.map(start =>
@@ -59,5 +64,5 @@ export async function readBuyers(client: Client, deployment: Deployment, raffle:
       })
     )
   );
-  return [...new Set(pages.flat().map(purchase => purchase.buyer))];
+  return pages.flat();
 }

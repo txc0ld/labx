@@ -127,8 +127,8 @@ contract RaffleTest is RaffleFixture {
         _draw(id);
     }
 
-    /// @dev Whatever people buy, new entrants can always reach the minimum with the cheapest package, and a raffle that
-    ///      sells out can be drawn.
+    /// @dev Whatever people buy, new entrants can always reach the minimum with the cheapest package, nobody is refused
+    ///      without that reason or empty stock, and a raffle that sells out can be drawn.
     function testFuzz_theMinimumStaysInReach(uint256 seed, uint32 supply, uint32 minimum) public {
         supply = uint32(bound(supply, 1, 20));
         minimum = uint32(bound(minimum, 1, supply));
@@ -136,17 +136,36 @@ contract RaffleTest is RaffleFixture {
         packages[0] = LabxRaffleV4.PackageInput({price: 1e6, entries: 1, supply: supply});
         packages[1] = LabxRaffleV4.PackageInput({price: 2e6, entries: 3, supply: 1 + supply / 2});
         uint256 id = _send(1, _listing(block.timestamp + 7 days, minimum, packages));
-        for (uint256 i; _raffle(id).packagesLeft > 0; ++i) {
+        uint256[2] memory left = [uint256(supply), 1 + supply / 2];
+        uint256 entrants;
+        for (uint256 i; left[0] + left[1] > 0; ++i) {
             uint256 r = uint256(keccak256(abi.encode(seed, i)));
             address buyer = address(uint160(0x1000 + r % 40));
+            uint256 packageId = r >> 8 & 1;
+            uint256 quantity = 1 + (r >> 16) % 4;
+            (uint256 paid,) = raffle.entrantOf(id, buyer);
+            uint256 entrantsAfter = entrants + (paid == 0 ? 1 : 0);
+            uint256 cheapAfter = packageId == 0 && quantity <= left[0] ? left[0] - quantity : left[0];
+            bool allowed = quantity <= left[packageId] && entrantsAfter + cheapAfter >= minimum;
+
             usdc.mint(buyer, 8e6);
             vm.startPrank(buyer);
             usdc.approve(address(raffle), 8e6);
-            try raffle.buy(id, r >> 8 & 1, uint32(1 + (r >> 16) % 4), TERMS) {} catch {}
+            if (allowed) {
+                left[packageId] -= quantity;
+                entrants = entrantsAfter;
+            } else {
+                vm.expectRevert(
+                    quantity > left[packageId]
+                        ? LabxRaffleV4.NotEnoughLeft.selector
+                        : LabxRaffleV4.ReservedForNewEntrants.selector
+                );
+            }
+            raffle.buy(id, packageId, uint32(quantity), TERMS);
             vm.stopPrank();
-            LabxRaffleV4.RaffleView memory v = raffle.getRaffle(id);
-            uint256 cheapLeft = v.packages[0].supply - v.packages[0].sold;
-            assertGe(uint256(v.raffle.entrants) + cheapLeft, v.raffle.minEntrants, "the minimum went out of reach");
+            assertEq(_raffle(id).entrants, entrants);
+            assertEq(_raffle(id).packagesLeft, left[0] + left[1]);
+            assertGe(entrants + left[0], minimum, "the minimum went out of reach");
         }
         _draw(id);
     }
@@ -202,29 +221,26 @@ contract RaffleTest is RaffleFixture {
         _assertPhase(id, LabxRaffleV4.Phase.Drawing);
     }
 
-    function test_theSellerEndsAnOpenEndedRaffleOnceTheMinimumIsMet() public {
+    function test_theSellerEndsARaffleThatHasNoEndDate() public {
         uint256 id = _openEnded();
-        _buy(alice, id, 0, 1);
-        vm.startPrank(seller);
-        vm.expectRevert(LabxRaffleV4.MinimumNotMet.selector);
-        raffle.end(id);
-        vm.stopPrank();
-        _buy(bob, id, 0, 1);
-
+        _twoEntrants(id);
         vm.prank(stranger);
-        vm.expectRevert(LabxRaffleV4.CannotEnd.selector);
-        raffle.end(id);
+        vm.expectRevert(LabxRaffleV4.CannotGoAhead.selector);
+        raffle.goAhead(id);
         vm.expectRevert(LabxRaffleV4.NotEnded.selector);
         raffle.draw(id);
 
         vm.prank(seller);
-        raffle.end(id);
+        vm.expectEmit(address(raffle));
+        emit LabxRaffleV4.Ended(id);
+        raffle.goAhead(id);
+        assertFalse(_raffle(id).minimumWaived);
         vm.prank(carol);
         vm.expectRevert(LabxRaffleV4.NotOnSale.selector);
         raffle.buy(id, 0, 1, TERMS);
         vm.prank(seller);
-        vm.expectRevert(LabxRaffleV4.CannotEnd.selector);
-        raffle.end(id);
+        vm.expectRevert(LabxRaffleV4.CannotGoAhead.selector);
+        raffle.goAhead(id);
         _draw(id);
     }
 
@@ -232,8 +248,111 @@ contract RaffleTest is RaffleFixture {
         uint256 id = _dated();
         _twoEntrants(id);
         vm.prank(seller);
-        vm.expectRevert(LabxRaffleV4.CannotEnd.selector);
-        raffle.end(id);
+        vm.expectRevert(LabxRaffleV4.CannotGoAhead.selector);
+        raffle.goAhead(id);
+    }
+
+    /// @dev Sales can pass what the seller wants for the NFT with fewer people than planned.
+    function test_theSellerCanGoAheadWithFewerEntrantsThanPlanned() public {
+        uint256 id = _list(block.timestamp + 7 days, 100);
+        uint256 endsAt = _raffle(id).endsAt;
+        _buy(alice, id, 0, 1);
+        address[3] memory others = [stranger, alice, safe];
+        for (uint256 i; i < others.length; ++i) {
+            vm.prank(others[i]);
+            vm.expectRevert(LabxRaffleV4.CannotGoAhead.selector);
+            raffle.goAhead(id);
+        }
+        vm.prank(seller);
+        vm.expectEmit(address(raffle));
+        emit LabxRaffleV4.MinimumWaived(id, 1);
+        raffle.goAhead(id);
+        assertTrue(_raffle(id).minimumWaived);
+        assertEq(_raffle(id).minEntrants, 100);
+
+        // The end date stands, the seller is bound, and nothing is kept for new entrants any more.
+        assertEq(_raffle(id).endsAt, endsAt);
+        vm.startPrank(seller);
+        vm.expectRevert(LabxRaffleV4.CannotGoAhead.selector);
+        raffle.goAhead(id);
+        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+        raffle.cancel(id);
+        vm.stopPrank();
+        _buy(bob, id, 0, 99);
+        vm.expectRevert(LabxRaffleV4.NotEnded.selector);
+        raffle.draw(id);
+
+        uint256 requestId = _endAndDraw(id);
+        assertTrue(vrf.fulfill(requestId, 0));
+        raffle.settle(id);
+        assertEq(nft.ownerOf(_raffle(id).tokenId), alice);
+        assertEq(usdc.balanceOf(seller), 950e6);
+    }
+
+    function test_withoutAnEndDateGoingAheadWithFewerEndsItAtOnce() public {
+        uint256 id = _openEnded();
+        vm.prank(seller);
+        vm.expectRevert(LabxRaffleV4.CannotGoAhead.selector);
+        raffle.goAhead(id);
+        _buy(alice, id, 0, 1);
+        vm.prank(seller);
+        raffle.goAhead(id);
+        assertTrue(_raffle(id).minimumWaived);
+        assertEq(_raffle(id).endsAt, block.timestamp);
+        vm.expectRevert(LabxRaffleV4.CannotCancel.selector);
+        raffle.cancel(id);
+        _draw(id);
+    }
+
+    /// @dev The end date decides. A seller cannot wait for it, look at the result and then still take the money.
+    function test_goingAheadIsTooLateOnceSalesHaveStopped() public {
+        uint256 id = _dated();
+        _buy(alice, id, 0, 1);
+        vm.warp(_raffle(id).endsAt);
+        vm.prank(seller);
+        vm.expectRevert(LabxRaffleV4.CannotGoAhead.selector);
+        raffle.goAhead(id);
+        raffle.cancel(id);
+        raffle.refund(id, _addresses(alice));
+        assertEq(usdc.balanceOf(alice), 10e6);
+    }
+
+    /// @dev Once in, always in: at no point can a buyer take money out, call the raffle off or give up their entries.
+    function test_aPurchaseIsFinal() public {
+        uint256 id = _dated();
+        _buy(alice, id, 0, 3);
+        _triesToLeave(id, "on sale below the minimum");
+        _buy(bob, id, 1, 1);
+        _triesToLeave(id, "on sale");
+        vm.warp(_raffle(id).endsAt);
+        _triesToLeave(id, "ended");
+        _draw(id);
+        _triesToLeave(id, "drawing");
+        assertTrue(vrf.fulfill(vrf.lastId(), 3));
+        assertEq(raffle.winnerOf(id), bob);
+        _triesToLeave(id, "drawn, and lost");
+        raffle.settle(id);
+        _triesToLeave(id, "paid out");
+        assertEq(usdc.balanceOf(alice), 0);
+    }
+
+    function _triesToLeave(uint256 id, string memory when) internal {
+        bytes[6] memory calls = [
+            abi.encodeCall(raffle.refund, (id, _addresses(alice))),
+            abi.encodeCall(raffle.cancel, (id)),
+            abi.encodeCall(raffle.withdraw, (alice)),
+            abi.encodeCall(raffle.returnNft, (id)),
+            abi.encodeCall(raffle.goAhead, (id)),
+            abi.encodeCall(raffle.sendUsdc, (alice, 30e6))
+        ];
+        for (uint256 i; i < calls.length; ++i) {
+            vm.prank(alice);
+            (bool ok,) = address(raffle).call(calls[i]);
+            assertFalse(ok, when);
+        }
+        (uint256 paid, uint256 entries) = raffle.entrantOf(id, alice);
+        assertEq(paid, 30e6, when);
+        assertEq(entries, 3, when);
     }
 
     function test_anOpenEndedRaffleCanBeDrawnByAnyoneAfter180Days() public {

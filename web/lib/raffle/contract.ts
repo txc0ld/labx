@@ -3,7 +3,7 @@ import { parseAbi, type Address } from "viem";
 /** The LabxRaffleV4 functions, events and errors the site and the draw runner use. A test compares them with the compiled contract. */
 export const raffleAbi = parseAbi([
   "struct Package { uint64 price; uint24 entries; uint32 supply; uint32 sold; }",
-  "struct Raffle { address seller; uint40 endsAt; uint8 phase; uint8 packageCount; uint16 feeBps; address nft; uint32 minEntrants; uint32 entrants; uint32 packagesLeft; uint256 tokenId; uint96 balance; uint40 listedAt; uint40 since; uint32 purchaseCount; bool openEnded; bool deliveryFailed; uint256 randomWord; }",
+  "struct Raffle { address seller; uint40 endsAt; uint8 phase; uint8 packageCount; uint16 feeBps; address nft; uint32 minEntrants; uint32 entrants; uint32 packagesLeft; uint256 tokenId; uint96 balance; uint40 listedAt; uint40 since; uint32 purchaseCount; bool openEnded; bool minimumWaived; bool deliveryFailed; uint256 randomWord; }",
   "struct RaffleView { Raffle raffle; Package[] packages; uint256 totalEntries; address winner; bool nftHeld; }",
   "struct Purchase { address buyer; uint56 entriesEnd; uint8 packageId; uint32 quantity; }",
   "struct Order { address buyer; uint256 id; uint256 packageId; uint32 quantity; bytes32 terms; uint256 validBefore; bytes32 salt; }",
@@ -16,7 +16,7 @@ export const raffleAbi = parseAbi([
   "function paused() view returns (bool)",
   "function verifier() view returns (address)",
   "function CALLBACK_GAS() view returns (uint32)",
-  "function end(uint256 id)",
+  "function goAhead(uint256 id)",
   "function buy(uint256 id, uint256 packageId, uint32 quantity, bytes32 terms)",
   "function buyFor(Order order, bytes signature)",
   "function draw(uint256 id) payable",
@@ -41,7 +41,7 @@ export const raffleAbi = parseAbi([
   "error SellerCannotEnter()",
   "error NotEnoughLeft()",
   "error ReservedForNewEntrants()",
-  "error CannotEnd()",
+  "error CannotGoAhead()",
   "error NotEnded()",
   "error MinimumNotMet()",
   "error DrawFeeTooLow(uint256 needed)",

@@ -3,7 +3,18 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { raffleAbi } from "@/lib/raffle/contract";
 import { listingProblem, type ListingTerms } from "@/lib/raffle/listing";
 import { paymentTypedData, type Order } from "@/lib/raffle/order";
-import { mostYouCanBuy, nextStep, RECOVERY_DELAY, sales, sellerShare } from "@/lib/raffle/raffle";
+import { bookProblems, holdings, winningEntry } from "@/lib/raffle/books";
+import {
+  mostYouCanBuy,
+  nextStep,
+  RECOVERY_DELAY,
+  sales,
+  sellerCanCancel,
+  sellerCanGoAhead,
+  sellerShare,
+  type Raffle
+} from "@/lib/raffle/raffle";
+import { readPurchases } from "@/lib/raffle/read";
 import { raffleChain, type RaffleChain } from "./chain";
 
 const run = process.env.RUN_CHAIN_INTEGRATION === "1" ? describe : describe.skip;
@@ -122,12 +133,7 @@ run("the site's raffle code against the real contract", () => {
     expect(nextStep(cancelled, await chain.now())).toBe("refund");
     expect(await chain.ownerOf(2n)).toBe(seller.address);
 
-    const purchases = await chain.client.readContract({
-      address: chain.deployment.raffle,
-      abi: raffleAbi,
-      functionName: "getPurchases",
-      args: [id, 0n, 100n]
-    });
+    const purchases = await readPurchases(chain.client, chain.deployment, cancelled);
     await chain.call(runner, "refund", [id, [...new Set(purchases.map(purchase => purchase.buyer))]]);
     expect(nextStep(await chain.read(id), await chain.now())).toBe("done");
     expect(await chain.balance(alice.address)).toBe(before[0] + 10n * USDC);
@@ -196,6 +202,100 @@ run("the site's raffle code against the real contract", () => {
     await chain.call(alice, "buy", [id, 1n, 4, TERMS]);
     await check(alice, true);
     await check(bob, false);
+  });
+
+  it("lets a seller go ahead with fewer entrants, exactly when the contract does", async () => {
+    const { seller, alice, bob, runner } = chain.people;
+    const allowed = async (id: bigint, functionName: "goAhead" | "cancel") =>
+      chain.client.simulateContract({ account: seller, address: chain.deployment.raffle, abi: raffleAbi, functionName, args: [id] }).then(
+        () => true,
+        () => false
+      );
+    const agree = async (id: bigint, expected: { goAhead: boolean; cancel: boolean }) => {
+      const [raffle, now] = [await chain.read(id), await chain.now()];
+      expect({ goAhead: sellerCanGoAhead(raffle, now), cancel: sellerCanCancel(raffle, now) }).toEqual(expected);
+      expect({ goAhead: await allowed(id, "goAhead"), cancel: await allowed(id, "cancel") }).toEqual(expected);
+    };
+    for (const buyer of [alice, bob]) {
+      await chain.mintUsdc(buyer.address, 100n * USDC);
+      await chain.approve(buyer, 100n * USDC);
+    }
+
+    const dated = await chain.list(5n, await terms({ minEntrants: 50 }));
+    await agree(dated, { goAhead: false, cancel: true });
+    await chain.call(alice, "buy", [dated, 0n, 1, TERMS]);
+    await agree(dated, { goAhead: true, cancel: true });
+    await chain.call(seller, "goAhead", [dated]);
+    await agree(dated, { goAhead: false, cancel: false });
+    expect(await chain.read(dated)).toMatchObject({ minimumWaived: true, minEntrants: 50, entrants: 1 });
+    expect(mostYouCanBuy(await chain.read(dated), 0, true)).toBe(99);
+    expect(nextStep(await chain.read(dated), await chain.now())).toBe("sell");
+    await chain.warp(3600);
+    expect(nextStep(await chain.read(dated), await chain.now())).toBe("draw");
+    await chain.call(runner, "draw", [dated], await chain.drawFee(10n ** 11n));
+
+    const openEnded = await chain.list(6n, await terms({ endsAt: null, minEntrants: 1 }));
+    await chain.call(alice, "buy", [openEnded, 0n, 1, TERMS]);
+    await agree(openEnded, { goAhead: true, cancel: false });
+    await chain.call(seller, "goAhead", [openEnded]);
+    expect(await chain.read(openEnded)).toMatchObject({ minimumWaived: false });
+    await agree(openEnded, { goAhead: false, cancel: false });
+    expect(nextStep(await chain.read(openEnded), await chain.now())).toBe("draw");
+  });
+
+  it("proves every entry, entrant and the winner from the purchases alone", async () => {
+    const { alice, bob, runner } = chain.people;
+    const id = await chain.list(7n, await terms({ endsAt: null }));
+    for (const [buyer, packageId, quantity] of [
+      [alice, 0n, 3],
+      [bob, 1n, 1],
+      [alice, 0n, 2]
+    ] as const) {
+      await chain.mintUsdc(buyer.address, 100n * USDC);
+      await chain.approve(buyer, 100n * USDC);
+      await chain.call(buyer, "buy", [id, packageId, quantity, TERMS]);
+    }
+    const check = async () => {
+      const raffle = await chain.read(id);
+      const purchases = await readPurchases(chain.client, chain.deployment, raffle);
+      expect(bookProblems(raffle, purchases)).toEqual([]);
+      return { raffle, purchases };
+    };
+    const open = await check();
+    expect(holdings(open.purchases).map(({ buyer, first, last }) => [buyer, first, last])).toEqual([
+      [alice.address, 1n, 3n],
+      [bob.address, 4n, 8n],
+      [alice.address, 9n, 10n]
+    ]);
+    expect(winningEntry(open.raffle)).toBeNull();
+
+    await chain.call(chain.people.seller, "goAhead", [id]);
+    await chain.call(runner, "draw", [id], await chain.drawFee(10n ** 11n));
+    await chain.answer(10n ** 30n + 7n);
+    const drawn = await check();
+    expect(winningEntry(drawn.raffle)).toBe(8n);
+    expect(drawn.raffle.winner).toBe(bob.address);
+    await chain.call(runner, "settle", [id]);
+    await check();
+
+    // Every way the books could be wrong is noticed.
+    const { raffle, purchases } = drawn;
+    const [first, second, third] = purchases;
+    const wrong: [string, Raffle, typeof purchases][] = [
+      ["a purchase nobody recorded", raffle, purchases.slice(0, 2)],
+      ["entries from nowhere", { ...raffle, totalEntries: 11n }, purchases],
+      ["more entries than were paid for", raffle, [first, { ...second, entriesEnd: 9n }, third]],
+      ["an entrant too many", { ...raffle, entrants: 3 }, purchases],
+      ["the seller among the entrants", { ...raffle, seller: bob.address }, purchases],
+      ["a package sold twice", { ...raffle, packages: raffle.packages.map(p => ({ ...p, sold: p.sold + 1 })) }, purchases],
+      ["money missing", { ...raffle, balance: raffle.balance - 1n }, purchases],
+      ["the NFT gone", { ...raffle, nftHeld: false }, purchases],
+      ["someone else named the winner", { ...raffle, winner: alice.address }, purchases],
+      ["a package that does not exist", raffle, [first, { ...second, packageId: 4 }, third]]
+    ];
+    for (const [what, badRaffle, badPurchases] of wrong) {
+      expect({ what, noticed: bookProblems(badRaffle, badPurchases).length > 0 }).toEqual({ what, noticed: true });
+    }
   });
 
   it("refuses the same listings as the contract", async () => {

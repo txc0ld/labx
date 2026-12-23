@@ -233,8 +233,8 @@ contract ListingTest is RaffleFixture {
         vm.expectRevert(LabxRaffleV4.NotDrawn.selector);
         raffle.settle(9);
         vm.prank(address(0));
-        vm.expectRevert(LabxRaffleV4.CannotEnd.selector);
-        raffle.end(9);
+        vm.expectRevert(LabxRaffleV4.CannotGoAhead.selector);
+        raffle.goAhead(9);
     }
 
     function _refuse(bytes memory listing, bytes4 reason) internal {
