@@ -246,8 +246,18 @@ export function saidNo(error: unknown): boolean {
 /** A request that never reached the wallet. */
 class NotSent extends Error {}
 
-/** Whether it is certain that a failed request sent nothing. A wallet that never answered may still do what it was asked. */
-export const nothingSent = (error: unknown) => error instanceof NotSent || codeOf(error) !== undefined || saidNo(error);
+/** Not allowed, not supported, not understood: the wallet never got as far as sending. */
+const REFUSED = [4100, 4200, -32601, -32602];
+
+/**
+ * Whether it is certain that a failed request sent nothing. Anything else may have been sent all the same: a wallet can lose
+ * its connection after it has passed a transaction on.
+ */
+export function nothingSent(error: unknown): boolean {
+  const code = codeOf(error);
+  const broke = error instanceof Error && /insufficient funds/i.test(error.message);
+  return error instanceof NotSent || saidNo(error) || broke || (code !== undefined && REFUSED.includes(code));
+}
 
 /** Has the wallet use LABx's network, and adds it to a wallet that does not know it. */
 async function ensureNetwork(provider: EIP1193Provider): Promise<void> {

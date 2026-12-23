@@ -30,8 +30,8 @@ const chain = (id: number, name: string, rpc: string): Chain =>
     name,
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
     rpcUrls: { default: { http: [rpc] } },
-    // The same address on every public network. A local chain does not have it.
-    contracts: id === LOCAL ? undefined : { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } }
+    // Joins many reads into one. It has the same address on every network, and the test chain gets it as well.
+    contracts: { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } }
   });
 
 /** The contract's address is part of the reviewed source. No setting can point the site at another one. */
@@ -94,6 +94,8 @@ function configured(): Network {
 /** The one network this build serves. */
 export const network = configured();
 export const publicNode = network.chain.rpcUrls.default.http[0];
+/** A chain on this machine, for development and tests. */
+export const isLocal = network.chain.id === LOCAL;
 
 export function explorerLink(kind: "address" | "tx", value: string): string | null {
   return network.explorer && `${network.explorer}/${kind}/${value}`;

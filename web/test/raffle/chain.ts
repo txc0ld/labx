@@ -20,6 +20,7 @@ import { foundry } from "viem/chains";
 import { nftAbi, raffleAbi, usdcAbi, type Deployment } from "@/lib/raffle/contract";
 import { listingTransaction, permitTypedData, type ListingTerms } from "@/lib/raffle/listing";
 import { parseRaffle, type Raffle } from "@/lib/raffle/raffle";
+import { MULTICALL3, MULTICALL3_CODE } from "./multicall3";
 
 const mocks = parseAbi([
   "function mint(address to, uint256 amount)",
@@ -74,6 +75,7 @@ export async function raffleChain() {
     }
   }
   const rpc = (method: string, params: unknown[] = []) => client.request({ method, params } as never);
+  await rpc("anvil_setCode", [MULTICALL3, MULTICALL3_CODE]);
 
   const people = { seller: key("seller"), alice: key("alice"), bob: key("bob"), carol: key("carol"), runner: key("runner") };
   const owner = key("owner"),

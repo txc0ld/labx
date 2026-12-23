@@ -63,7 +63,13 @@ describe.runIf(runBrowser)("a raffle, as its people see it", () => {
     await sees(winners[1].page, "You won!");
     await sees(winners[1].page, "The NFT is in your wallet.");
     await sees(winners[0].page, "Not this time.");
-    await sees(shop.page, "was sent to your wallet.");
+    await sees(shop.page, "It was sent to your wallet.");
+    // Without the seller's account the page cannot know that, so it does not say so.
+    await shop.page.route("**/api/accounts/**", route => route.abort());
+    await shop.page.reload();
+    await sees(shop.page, "It has been paid out.");
+    expect(await shop.page.getByText("sent to your wallet").count()).toBe(0);
+    shop.troubles.length = 0;
     const { tokenId } = await at.chain.read(id);
     expect(await at.chain.ownerOf(tokenId, at.chain.art)).toBe(second.address);
     expect(await at.chain.balance(selling.address)).toBe(sellerShare(2n * raffle.packages[0].price, 500));
@@ -111,7 +117,7 @@ describe.runIf(runBrowser)("a raffle, as its people see it", () => {
     await at.site.runDraws();
     await at.site.runDraws();
     await sees(entrant.page, "5 USDC is waiting for you");
-    await sees(entrant.page, "It's waiting for you above.");
+    await sees(entrant.page, "USDC that couldn't be sent to your wallet is waiting for you above.");
     expect(await entrant.page.getByText("Your money is back").count()).toBe(0);
 
     await at.chain.block(who.address, false);

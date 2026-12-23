@@ -176,9 +176,10 @@ describe.runIf(runBrowser)("a purchase in a hurry, or halfway elsewhere", () => 
     await sees(visit.page, "LABx can't be reached right now.");
     expect(await visit.page.getByText("Nothing was charged").count()).toBe(0);
     expect(await underWay(visit.page)).toBe(1);
-    for (const path of down) await visit.page.unroute(path);
+    // The buyer's entries can be read again, and that is enough: the purchase has expired without being collected.
+    await visit.page.unroute(down[1]);
     await press(visit.page, "Try again");
-    await sees(visit.page, "That took too long to confirm. Nothing was charged.");
+    await sees(visit.page, "Your last purchase ran out of time. Nothing was charged.");
     expect(await underWay(visit.page)).toBe(0);
     expect(await at.chain.balance(who.address)).toBe(100n * USDC);
     await visit.context.close();
@@ -212,4 +213,45 @@ describe.runIf(runBrowser)("a purchase in a hurry, or halfway elsewhere", () => 
     await visit.page.getByRole("button", { name: "Buy for 20 USDC" }).waitFor();
     await visit.context.close();
   }, 60_000);
+
+  it("does not let a wallet's error hide a payment that went out", async () => {
+    const [who, other] = [await seller(), await seller()];
+    await at.chain.mintUsdc(who.address, 100n * USDC);
+    await at.chain.approve(who, 5n * USDC);
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    visit.wallet.failAlways("eth_signTypedData_v4", { code: -32601, message: "Method not supported" });
+    await agree(visit.page);
+    await press(visit.page);
+    visit.wallet.loseNextAnswer();
+    await press(visit.page, "Pay in two steps instead");
+    await sees(visit.page, "Your wallet's answer didn't arrive.");
+    expect(await underWay(visit.page)).toBe(1);
+    await press(visit.page, "Look again");
+    await isIn(visit.page);
+    expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1 });
+    expect(await at.chain.balance(who.address)).toBe(95n * USDC);
+    await visit.context.close();
+  }, 60_000);
+
+  it("keeps asking about a payment nobody confirmed, until the buyer says so", async () => {
+    const [who, other] = [await seller(), await seller()];
+    await at.chain.mintUsdc(who.address, 100n * USDC);
+    await at.chain.approve(who, 5n * USDC);
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    visit.wallet.failAlways("eth_signTypedData_v4", { code: -32601, message: "Method not supported" });
+    await agree(visit.page);
+    await press(visit.page);
+    visit.wallet.hold("eth_sendTransaction");
+    await press(visit.page, "Pay in two steps instead");
+    await sees(visit.page, "Step 2 of 2");
+    await visit.page.reload();
+    await visit.page.getByText("Look in your wallet before you buy again.").waitFor({ timeout: 40_000 });
+    expect(await underWay(visit.page)).toBe(1);
+    await press(visit.page, "I didn't confirm it, or cancelled it");
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).waitFor();
+    expect(await underWay(visit.page)).toBe(0);
+    await visit.context.close();
+  }, 90_000);
 });

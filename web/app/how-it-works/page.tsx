@@ -16,7 +16,7 @@ const BUY = [
 const SELL = [
   ["Choose your NFT", "Pick it from your wallet or paste a link. LABx checks at once that its collection is verified."],
   ["Say what you want for it", "Only you see that number. LABx suggests packages, prices and how many people you need to get it."],
-  ["List it", "One confirmation and it's live. When it's drawn, the sales minus LABx's 5% are sent to your wallet."]
+  ["List it", "One confirmation and it's live. When it's drawn, the sales minus LABx's share are sent to your wallet."]
 ];
 
 const Steps = ({ steps }: { steps: string[][] }) => (
@@ -79,8 +79,9 @@ export default function HowItWorksPage() {
         <section>
           <h3>What does it cost?</h3>
           <p>
-            Buyers pay the price on the package, and LABx pays the network&apos;s fee for them. Sellers pay LABx 5% of what their raffle
-            brings in, and a small network fee to list. If a raffle is called off, LABx takes nothing.
+            Buyers pay the price on the package, and LABx normally pays the network&apos;s fee for them. Sellers pay LABx a share of what
+            their raffle brings in, 5% today, and a small network fee to list. Every raffle shows its own share, and that never changes. If
+            a raffle is called off, LABx takes nothing.
           </p>
         </section>
         <section>

@@ -77,10 +77,10 @@ export function BuyPanel({
     void done.then(onDone);
   }
   const ways: Record<Offer, { label: string; act: () => void }> = {
-    again: { label: "Try again", act: purchase.again },
+    again: { label: problem?.offers.includes("stop") ? "Look again" : "Try again", act: purchase.again },
     "own-wallet": { label: "Send it from my wallet", act: () => void purchase.sendItMyself().then(onDone) },
     "two-steps": { label: "Pay in two steps instead", act: () => pay("two-steps") },
-    stop: { label: "I cancelled it in my wallet", act: purchase.stop }
+    stop: { label: "I didn't confirm it, or cancelled it", act: purchase.stop }
   };
 
   return (

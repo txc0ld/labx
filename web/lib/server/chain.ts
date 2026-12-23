@@ -11,13 +11,14 @@ import {
   keccak256,
   parseAbi,
   size,
+  type Address,
   type Hex,
   type PrivateKeyAccount,
   type PublicClient
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import type { Deployment } from "@/lib/raffle/contract";
-import { network, publicNode } from "@/lib/raffle/deployments";
+import { isLocal, network, publicNode } from "@/lib/raffle/deployments";
 import { Refusal } from "./http";
 
 /** The raffle contract this site serves. */
@@ -29,9 +30,8 @@ export function deployment(): Deployment {
 /** LABx's own node first, and the network's public one when that fails. */
 function transport() {
   // A local chain is only where LABX_RPC_URL says, and nothing else on this machine may answer for it.
-  const local = !network.chain.contracts;
   const own = process.env.LABX_RPC_URL || publicNode;
-  const urls = local ? [own] : [...new Set([own, publicNode])];
+  const urls = isLocal ? [own] : [...new Set([own, publicNode])];
   return fallback(
     urls.map(url => http(url, { batch: true, timeout: 4_000, retryCount: 0 })),
     { retryCount: 1 }
@@ -40,16 +40,15 @@ function transport() {
 
 let reader: PublicClient | undefined;
 
-/** Reads made together go out as one call, up to a few hundred, so that they all describe the same block. */
+/** Reads made together go out as one call, up to about 200, so that they all describe the same block. */
 export function chain(): PublicClient {
-  const batch = { multicall: { batchSize: 16_384 } };
+  const batch = { multicall: { batchSize: 8_192 } };
   return (reader ??= createPublicClient({ chain: network.chain, transport: transport(), batch }));
 }
 
 /** The chain's own time in Unix seconds, of the same block as the reads made with it. */
 export async function chainTime(): Promise<number> {
-  const address = network.chain.contracts?.multicall3?.address;
-  if (!address) return Number((await chain().getBlock()).timestamp);
+  const address = network.chain.contracts!.multicall3!.address as Address;
   const abi = parseAbi(["function getCurrentBlockTimestamp() view returns (uint256)"]);
   return Number(await chain().readContract({ address, abi, functionName: "getCurrentBlockTimestamp" }));
 }
@@ -82,8 +81,9 @@ export function refusal(error: unknown): { name?: string; reason?: string } | nu
       cause instanceof ContractFunctionZeroDataError
   );
   if (!(found instanceof ContractFunctionRevertedError)) return found ? {} : null;
-  // The library also puts a node's "internal error" in this class. A real refusal carries data or says "reverted".
-  if (!found.data && !found.signature && !/revert/i.test(found.reason ?? "")) return null;
+  // The library also puts a node's "internal error" in this class. Only a call that ran and failed counts as a refusal.
+  const ran = error.walk(cause => cause instanceof ExecutionRevertedError);
+  if (!found.data && !found.signature && !ran && !/revert/i.test(found.reason ?? "")) return null;
   return { name: found.data?.errorName, reason: found.reason };
 }
 

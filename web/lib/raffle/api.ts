@@ -75,7 +75,9 @@ export async function callApi<R extends Route>(
       method,
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : stringify(body),
-      cache: "no-store"
+      cache: "no-store",
+      // A little longer than the server gives itself.
+      signal: AbortSignal.timeout(35_000)
     });
     status = response.status;
     answer = parse(await response.text());

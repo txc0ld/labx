@@ -1,5 +1,16 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { encodeFunctionData, keccak256, parseAbi, toHex, type PrivateKeyAccount } from "viem";
+import {
+  decodeFunctionData,
+  decodeFunctionResult,
+  encodeFunctionData,
+  encodeFunctionResult,
+  keccak256,
+  multicall3Abi,
+  parseAbi,
+  toHex,
+  type Hex,
+  type PrivateKeyAccount
+} from "viem";
 import { raffleAbi } from "@/lib/raffle/contract";
 import type { ListingTerms } from "@/lib/raffle/listing";
 import { RECOVERY_DELAY, sellerShare } from "@/lib/raffle/raffle";
@@ -146,15 +157,26 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     for (const id of [first, second, third]) await buy(id, alice, bob);
     await chain.warp(3600);
     const real = globalThis.fetch;
-    const getRaffle = encodeFunctionData({ abi: raffleAbi, functionName: "getRaffle", args: [second] });
+    const unreadable = encodeFunctionData({ abi: raffleAbi, functionName: "getRaffle", args: [second] });
+    // The node answers every question but the one about the second raffle.
     vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const response = await real(input, init);
-      if (!String(init?.body).includes(getRaffle)) return response;
-      const asked = [JSON.parse(String(init?.body))].flat() as { id: number; params: [{ data: string }] }[];
-      const bad = asked.find(({ params }) => params[0]?.data === getRaffle)?.id;
-      const answers = [await response.json()].flat() as { id: number }[];
+      if (!String(init?.body).includes(unreadable.slice(2))) return response;
+      const asked = [JSON.parse(String(init?.body))].flat() as { id: number; method: string; params: [{ data: Hex }] }[];
+      const answers = [await response.json()].flat() as { id: number; result: Hex }[];
       return Response.json(
-        answers.map(one => (one.id === bad ? { jsonrpc: "2.0", id: bad, error: { code: -32005, message: "busy" } } : one))
+        answers.map(answer => {
+          const question = asked.find(({ id }) => id === answer.id)!;
+          if (question.method !== "eth_call" || !question.params[0].data.includes(unreadable.slice(2))) return answer;
+          const [calls] = decodeFunctionData({ abi: multicall3Abi, data: question.params[0].data }).args as unknown as [
+            { callData: Hex }[]
+          ];
+          const results = decodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", data: answer.result });
+          const result = results.map((one, index) =>
+            calls[index].callData === unreadable ? { success: false, returnData: "0x" as Hex } : one
+          );
+          return { ...answer, result: encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result }) };
+        })
       );
     });
     // Each draw also takes most of a run's time.

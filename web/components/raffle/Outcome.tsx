@@ -17,8 +17,8 @@ export function Outcome({
 }: {
   raffle: Raffle;
   position: Position | null;
-  /** What USDC refused to deliver to this visitor, from any raffle. While there is some, nothing here says that money arrived. */
-  owed: bigint;
+  /** What USDC refused to deliver to this visitor, from any raffle. Null while that is not known. Only "nothing" means it arrived. */
+  owed: bigint | null;
   now: number;
 }) {
   const { address } = useWallet();
@@ -43,12 +43,14 @@ export function Outcome({
           Everyone gets a full refund, and the NFT goes back to the seller.
         </p>
         {mine > 0n && (
-          <p className={waiting || owed > 0n ? "notice" : "notice good"}>
+          <p className={waiting || owed !== 0n ? "notice" : "notice good"}>
             {waiting
               ? `Your ${usdc(position?.paid ?? 0n)} USDC is on its way back to your wallet.`
-              : owed > 0n
-                ? "USDC couldn't be sent back to your wallet. It's waiting for you above."
-                : "Your money is back in your wallet."}
+              : owed === 0n
+                ? "Your money is back in your wallet."
+                : owed === null
+                  ? "Your refund has been paid out."
+                  : "Your refund has been paid out. USDC that couldn't be sent to your wallet is waiting for you above."}
           </p>
         )}
         {isSeller && (
@@ -79,9 +81,11 @@ export function Outcome({
             {short(raffle.winner)} won your NFT. Your share is {usdc(sellerShare(sales(raffle), raffle.feeBps))} USDC.{" "}
             {!delivered
               ? "It's on its way to your wallet."
-              : owed > 0n
-                ? "USDC couldn't be sent to your wallet. It's waiting for you above."
-                : "It was sent to your wallet."}
+              : owed === 0n
+                ? "It was sent to your wallet."
+                : owed === null
+                  ? "It has been paid out."
+                  : "It has been paid out. USDC that couldn't be sent to your wallet is waiting for you above."}
           </p>
         ) : (
           mine > 0n && <p>Not this time. Your {entries(mine)} were in the draw.</p>

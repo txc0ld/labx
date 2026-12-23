@@ -88,7 +88,7 @@ export function RafflePage({
           </p>
         )}
         {!selling ? (
-          <Outcome raffle={raffle} position={position} owed={funds?.owed ?? 0n} now={now} />
+          <Outcome raffle={raffle} position={position} owed={funds?.owed ?? null} now={now} />
         ) : isSeller ? (
           <SellerPanel raffle={raffle} deployment={deployment} now={now} readRaffle={readRaffle} />
         ) : (

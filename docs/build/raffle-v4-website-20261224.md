@@ -101,7 +101,7 @@ A package that sells out is never replaced by another one without the buyer choo
 - `npm run test:chain`: the server's routes and the runner against the compiled contract on a local chain, with nodes that fail, two servers at once, raffles that get stuck, and every unclear answer from OpenSea.
 - `npm run test:browser`: whole raffles in Chromium with a test wallet. Every request to the wallet is counted. Reloads, lost answers, two tabs, two accounts and two wallets are in there, and every page at 320, 390, 768 and 1440.
 
-51 deliberate faults in the server and the pages, one at a time, are each noticed by a test.
+52 deliberate faults in the server and the pages, one at a time, are each noticed by a test. The test chain bundles its reads through Multicall3, as the public networks do.
 
 Not covered: a real phone through WalletConnect, and OpenSea's real service, which needs a key.
 
@@ -109,3 +109,8 @@ Not covered: a real phone through WalletConnect, and OpenSea's real service, whi
 
 - **Server, 24 Dec, Codex (gpt-6.2-astra, high), at `c073401`: NOT READY.** All accepted and fixed: a repeated purchase that said nothing was charged when it had been, one unreadable raffle that stopped the runner, unclear answers from OpenSea, labels from a second lookup, reads from two blocks, late limits. Repeated sends are avoided within one server; between servers they can still waste the gas of a refused call.
 - **Pages, 24 Dec, Codex (gpt-6.2-astra, high), at `a139970`: NOT READY.** All accepted and fixed: two tabs or a reload could lead to a second purchase, checks that followed the wallet to another account, a late wallet that replaced a newer one, a package swapped for the buyer, numbers that could change while listing, and sentences that promised more than the page knew.
+- **Pages again, 24 Dec, Codex (gpt-6.2-astra, high), at `d5742b0`: NOT READY.** Accepted and fixed: an error from the wallet after a payment had gone out, a payment nobody confirmed that was forgotten after 45 seconds, "it was sent" when the page could not know, wording about the fee, requests without a time limit, and an expired purchase that kept being retried. Declined: refusing to sell in browsers without tab locks (from before 2022) or without storage, because the wallet still shows every payment before it goes out, and moving records of a format that was never released.
+
+## Live on Sepolia
+
+On 24 December the finished site, built for Sepolia and running on a local machine, took a real raffle from listing to payout on the final contract, in a real browser with test wallets. It first failed to list: refusals inside bundled reads were taken for an outage, which the local chain had not shown. That was fixed, and the test chain now bundles its reads too. The evidence is in the checkpoint of [the contract's document](raffle-v4-20261224.md).

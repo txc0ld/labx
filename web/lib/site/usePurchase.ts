@@ -23,6 +23,8 @@ const ORDER_SECONDS = 15 * 60;
 /** How long to look for a purchase whose answer got lost, before saying that something went wrong. */
 const LOOK_SECONDS = 8;
 const SLOW = "This is taking longer than usual. Your purchase is safe, and you won't be charged twice.";
+const UNKNOWN =
+  "Your wallet's answer didn't arrive. If you confirmed the purchase there, your entries can still show up. Look in your wallet before you buy again.";
 const UNREACHABLE = "LABx can't be reached right now. Try again in a moment.";
 
 const words = (error: unknown) => (error instanceof Error && error.message.length < 200 ? error.message : "That didn't work. Try again.");
@@ -45,12 +47,12 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     setStep({ name: "ready" });
   }, []);
 
-  /** The entries a buyer holds in this raffle now, or null when that cannot be read. */
-  const entriesOf = useCallback(
-    async (who: Address): Promise<bigint | null> => {
+  /** What a buyer holds in this raffle, and the chain's time of that. Null when it cannot be read. */
+  const look = useCallback(
+    async (who: Address) => {
       try {
-        const { data } = await callApi("GET /api/accounts/[address]", `/api/accounts/${who}`);
-        return data.positions.find(entry => entry.id === id)?.position.entries ?? 0n;
+        const { data, now: time } = await callApi("GET /api/accounts/[address]", `/api/accounts/${who}`);
+        return { entries: data.positions.find(entry => entry.id === id)?.position.entries ?? 0n, time };
       } catch {
         return null;
       }
@@ -58,8 +60,8 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     [id]
   );
   const arrived = useCallback(
-    async (who: Address, { before, adds }: Attempt) => ((await entriesOf(who)) ?? -1n) >= before + adds,
-    [entriesOf]
+    async (who: Address, { before, adds }: Attempt) => ((await look(who))?.entries ?? -1n) >= before + adds,
+    [look]
   );
 
   const finish = useCallback(
@@ -87,10 +89,8 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       setProblem(null);
       if (attempt.kind === "own") {
         try {
-          if (await confirm(who, attempt, attempt.hash, attempt.hash ? 180 : 45)) return finish(who, attempt);
-          if (attempt.hash) return fail(SLOW, "again", "stop");
-          dropAttempt(id, who);
-          return fail("If you confirmed your last purchase in your wallet, it can still arrive. Check your wallet before you buy again.");
+          if (await confirm(who, attempt, attempt.hash, attempt.hash ? 180 : 20)) return finish(who, attempt);
+          return fail(attempt.hash ? SLOW : UNKNOWN, "again", "stop");
         } catch (error) {
           dropAttempt(id, who);
           return fail(words(error));
@@ -105,16 +105,29 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       } catch (error) {
         // The answer can get lost after the purchase went through, so look for it for a while before saying anything.
         const unsure = !(error instanceof ApiError) || error.again;
-        const readable = (await entriesOf(who)) !== null;
-        if (unsure && readable) setStep({ name: "working", says: "Checking what became of it" });
-        if (await until(() => arrived(who, attempt), unsure && readable ? LOOK_SECONDS : 0)) return finish(who, attempt);
+        let last = await look(who);
+        if (unsure && last) setStep({ name: "working", says: "Checking what became of it" });
+        const goal = attempt.before + attempt.adds;
+        const found = await until(
+          async () => {
+            last = (await look(who)) ?? last;
+            return last !== null && last.entries >= goal;
+          },
+          unsure && last ? LOOK_SECONDS : 0
+        );
+        if (found) return finish(who, attempt);
+        if (unsure && last && last.time >= Number(attempt.order.validBefore)) {
+          // From that time on nobody could collect it, and nobody had.
+          dropAttempt(id, who);
+          return fail("Your last purchase ran out of time. Nothing was charged.");
+        }
         if (unsure) return fail(words(error), "again", "own-wallet");
         // LABx has asked USDC, and this purchase was not paid.
         dropAttempt(id, who);
         fail(error.message, ...(/signature/.test(error.message) ? (["two-steps"] as const) : []));
       }
     },
-    [arrived, confirm, entriesOf, fail, finish, id]
+    [confirm, fail, finish, id, look]
   );
 
   /** Takes up the purchase that is under way, after whoever is busy with it now. */
@@ -156,9 +169,9 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     setStep({ name: "wallet", says: "Confirm in your wallet" });
     const started = await exclusively(id, buyer, false, async () => {
       if (keptAttempt(id, buyer)) return proceed(buyer, keptAttempt(id, buyer)!);
-      const before = await entriesOf(buyer);
-      if (before === null) return fail(UNREACHABLE);
-      await run(buyer, before);
+      const held = await look(buyer);
+      if (!held) return fail(UNREACHABLE);
+      await run(buyer, held.entries);
     });
     if (!started) fail("You're already buying from this raffle in another tab. Finish there first.");
   }
@@ -210,8 +223,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
         keepAttempt(id, who, sent);
         await proceed(who, sent);
       } catch (error) {
-        if (!nothingSent(error))
-          return fail("Your wallet didn't answer. If you confirmed the purchase there, it can still arrive.", "again", "stop");
+        if (!nothingSent(error)) return fail(UNKNOWN, "again", "stop");
         dropAttempt(id, who);
         fail(saidNo(error) ? "Cancelled in your wallet. Nothing was charged." : words(error), "two-steps");
       }
@@ -243,7 +255,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     buyInTwoSteps,
     sendItMyself,
     again: () => void (buyer && carryOn(buyer, keptAttempt(id, buyer))),
-    /** The buyer cancelled a transaction in their wallet, which the chain never shows. */
+    /** The buyer did not confirm a transaction or cancelled it in their wallet, which the chain never shows. */
     stop() {
       if (buyer) dropAttempt(id, buyer);
       setProblem(null);

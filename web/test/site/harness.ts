@@ -84,6 +84,7 @@ export function testWallet(chain: RaffleChain, first: PrivateKeyAccount, name = 
   let chainId = 31337;
   const refuse = new Set<string>();
   const fail = new Map<string, { code: number; message: string }>();
+  const lose = new Set<string>();
   const waiting = new Map<string, Promise<void>>();
   const id = name.toLowerCase().replace(/\s/g, ".");
   let home: BrowserContext | undefined;
@@ -112,7 +113,9 @@ export function testWallet(chain: RaffleChain, first: PrivateKeyAccount, name = 
         const { from, to, data, value } = params[0] as { from: Hex; to: Hex; data?: Hex; value?: Hex };
         if (from.toLowerCase() !== account.address.toLowerCase()) throw { code: 4100, message: "That account is not the active one." };
         // Like a wallet: the gas and the fee are its own business.
-        return chain.wallet(account).sendTransaction({ to, data, value: value ? BigInt(value) : undefined });
+        const hash = await chain.wallet(account).sendTransaction({ to, data, value: value ? BigInt(value) : undefined });
+        if (lose.delete(method)) throw { code: -32603, message: "The connection was lost." };
+        return hash;
       }
       case "eth_signTypedData_v4": {
         const { domain, types, primaryType, message } = JSON.parse(params[1] as string);
@@ -135,6 +138,8 @@ export function testWallet(chain: RaffleChain, first: PrivateKeyAccount, name = 
     /** Says no to the next request of this kind. */
     refuseNext: (method: string) => void refuse.add(method),
     failAlways: (method: string, error: { code: number; message: string }) => void fail.set(method, error),
+    /** Does what the next transaction asks, and then reports an error all the same. */
+    loseNextAnswer: () => void lose.add("eth_sendTransaction"),
     /** Leaves requests of this kind open until the returned function is called. */
     hold(method: string) {
       let release = () => {};

@@ -9,6 +9,7 @@ import { runChain, serveFrom } from "./setup";
 
 const USDC = 1_000_000n;
 const url = "http://localhost/api";
+type RpcQuestion = { id: number; method: string; params: unknown[] };
 
 describe.runIf(runChain)("the site's API, against the real contract", () => {
   let chain: RaffleChain;
@@ -459,11 +460,13 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
   it("does not take a node's own trouble for the contract's answer", async () => {
     const { seller } = chain.people;
     const real = globalThis.fetch;
-    // The node is up, but fails every question about a contract.
+    // The node is up, but fails every question about this collection.
     vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-      const asked = JSON.parse(String(init?.body)) as { id: number; method: string }[] | { id: number; method: string };
+      const asked = JSON.parse(String(init?.body)) as RpcQuestion[] | RpcQuestion;
       const calls = [asked].flat();
-      if (!calls.some(({ method }) => method === "eth_call")) return real(input, init);
+      const about = ({ method, params }: RpcQuestion) =>
+        method === "eth_call" && JSON.stringify(params).toLowerCase().includes(chain.nft.slice(2).toLowerCase());
+      if (!calls.some(about)) return real(input, init);
       const failed = calls.map(({ id }) => ({ jsonrpc: "2.0", id, error: { code: -32603, message: "Internal error" } }));
       return Response.json(Array.isArray(asked) ? failed : failed[0]);
     });
