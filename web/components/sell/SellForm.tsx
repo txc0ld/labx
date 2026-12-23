@@ -2,16 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ApiError, callApi, type NftView } from "@/lib/raffle/api";
+import { callApi, type NftView } from "@/lib/raffle/api";
 import type { Deployment } from "@/lib/raffle/contract";
 import { listingTransaction, MAX_DURATION, type ListingTerms } from "@/lib/raffle/listing";
 import { termsProblem } from "@/lib/raffle/rules";
 import { TIERS } from "@/lib/raffle/raffle";
 import { entrantsFor, leastYouReceive, mostYouReceive, suggestPackage, suggestTerms } from "@/lib/raffle/suggest";
 import { parseUsdc, usdc } from "@/lib/site/format";
-import { until, useChainTime, useLive, wentThrough } from "@/lib/site/live";
+import { until, useChainTime, useLive, wentThrough, whatHappened } from "@/lib/site/live";
 import { useWallet } from "@/lib/wallet/useWallet";
-import { chooseWallet, saidNo, sendTransaction } from "@/lib/wallet/wallet";
+import { chooseWallet, sendTransaction } from "@/lib/wallet/wallet";
 import { NftPicker } from "./NftPicker";
 
 /** The fields as the seller typed them. */
@@ -107,8 +107,8 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
       const hash = await sendTransaction(address, listingTransaction({ raffle: deployment.raffle, ...what, permit: data.permit }));
       setBusy("Listing your raffle");
       const listed = await until(async () => {
-        const { data: all } = await callApi("GET /api/raffles", "/api/raffles");
-        const live = all.raffles.find(
+        const all = await callApi("GET /api/raffles", "/api/raffles").catch(() => null);
+        const live = all?.data.raffles.find(
           ({ raffle }) => raffle.nftHeld && raffle.seller === address && raffle.nft === nft.contract && raffle.tokenId === nft.tokenId
         );
         if (live) return live;
@@ -118,9 +118,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
       if (listed) return router.push(`/raffle/${listed.raffle.id}?new=1`);
       setProblem("This is taking longer than usual. Your raffle will show up under My raffles.");
     } catch (error) {
-      if (saidNo(error)) setProblem("Cancelled in your wallet. Your NFT didn't move.");
-      else if (error instanceof ApiError) setProblem(error.message);
-      else setProblem("Your wallet couldn't send that. Your NFT didn't move. The wallet needs a little ETH for the network's fee.");
+      setProblem(whatHappened(error, "Your NFT didn't move.", "If you confirmed it there, your raffle shows up under My raffles."));
     }
     setBusy(null);
   }

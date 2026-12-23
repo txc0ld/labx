@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { callApi, type Api } from "@/lib/raffle/api";
+import { WalletProblem } from "@/lib/wallet/wallet";
 
 type Get = Extract<keyof Api, `GET ${string}`>;
 export type Snapshot<T> = { data: T; now: number };
@@ -90,4 +91,14 @@ export async function wentThrough(hash: string): Promise<boolean> {
   const answer = await callApi("GET /api/transactions/[hash]", `/api/transactions/${hash}`).catch(() => null);
   if (answer?.data.status === "failed") throw new Error("The network refused the transaction. Nothing changed.");
   return answer?.data.status === "success";
+}
+
+/** The message of an error that was written for the person. Anything else is too technical to show. */
+export const words = (error: unknown) =>
+  error instanceof Error && error.message.length < 200 ? error.message : "That didn't work. Try again.";
+
+/** What became of a step that a wallet was asked for: `nothing` when it is certain that nothing was sent, `maybe` when it is not. */
+export function whatHappened(error: unknown, nothing: string, maybe: string): string {
+  if (!(error instanceof WalletProblem)) return words(error);
+  return `${error.message} ${error.kind === "unclear" ? maybe : nothing}`;
 }

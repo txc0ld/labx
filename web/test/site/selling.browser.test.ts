@@ -61,6 +61,22 @@ describe.runIf(runBrowser)("the seller's page", () => {
     expect(await at.chain.ownerOf(mine, at.chain.art)).toBe(who.address);
     await context.close();
   }, 60_000);
+
+  it("does not say that the NFT stayed when the wallet lost its answer", async () => {
+    const who = await seller();
+    await at.chain.mintArt(who);
+    const mine = await at.chain.artCount();
+    const { page, wallet, context } = await open(who, "/sell");
+    await chooseNft(page);
+    await page.getByLabel("What's the least you'd accept?").fill("100");
+    wallet.loseNextAnswer({ code: -32000, message: "Request reset" });
+    await page.getByRole("button", { name: "List raffle" }).click();
+    await sees(page, "Your wallet's answer didn't arrive. If you confirmed it there, your raffle shows up under My raffles.");
+    expect(wallet.asks()).toEqual(["eth_sendTransaction"]);
+    expect(await at.chain.ownerOf(mine, at.chain.art)).toBe(at.chain.deployment.raffle);
+    await context.close();
+  }, 60_000);
+
   it("never tells a wallet how much gas or which fee to use", async () => {
     const who = await seller();
     const id = await listed(who, { minEntrants: 1, endsAt: null });

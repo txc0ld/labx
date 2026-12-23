@@ -15,7 +15,7 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
   let chain: RaffleChain;
   let rules: Hex;
   let routes: Record<
-    "list" | "raffle" | "purchases" | "account" | "nfts" | "check" | "permit" | "purchase" | "transaction",
+    "list" | "raffle" | "purchases" | "entrant" | "account" | "nfts" | "check" | "permit" | "purchase" | "transaction",
     (...args: never[]) => Promise<Response>
   >;
   let visitor = 0;
@@ -29,6 +29,7 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       list: (await import("@/app/api/raffles/route")).GET,
       raffle: (await import("@/app/api/raffles/[id]/route")).GET,
       purchases: (await import("@/app/api/raffles/[id]/purchases/route")).GET,
+      entrant: (await import("@/app/api/raffles/[id]/entrants/[address]/route")).GET,
       account: (await import("@/app/api/accounts/[address]/route")).GET,
       nfts: (await import("@/app/api/accounts/[address]/nfts/route")).GET,
       check: (await import("@/app/api/raffles/check/route")).POST,
@@ -52,9 +53,9 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
     ...parse<Answer<Api[R]["data"]>>(await response.text()),
     status: response.status
   });
-  const get = <R extends keyof Api>(route: keyof typeof routes, params: Record<string, string> = {}) =>
+  const get = <R extends keyof Api>(route: keyof typeof routes, params: Record<string, string> = {}, query = "") =>
     routes[route](
-      ...([new Request(url, { headers: { "x-real-ip": `10.0.0.${visitor}` } }), { params: Promise.resolve(params) }] as never[])
+      ...([new Request(url + query, { headers: { "x-real-ip": `10.0.0.${visitor}` } }), { params: Promise.resolve(params) }] as never[])
     ).then(read<R>);
   const post = <R extends keyof Api>(route: keyof typeof routes, body: unknown, headers: Record<string, string> = {}) =>
     routes[route](
@@ -321,16 +322,34 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       expect(await again()).toMatchObject({ ok: true, data: { hash: null } });
     });
 
-    it("tells a cancelled payment from a collected one", async () => {
+    it("claims nothing about a payment that was used, because it may have been cancelled", async () => {
       const { alice } = chain.people;
       const id = await chain.list(74n, await terms());
       await chain.mintUsdc(alice.address, 10n * USDC);
       const request = await signed(alice, id);
       await chain.cancelPayment(alice, orderHash(request.order));
-      expect(await post("purchase", request)).toMatchObject({
-        ok: false,
-        error: "This purchase was cancelled from your wallet. Nothing was charged."
-      });
+      expect(await post("purchase", request)).toMatchObject({ ok: true, data: { hash: null } });
+    });
+
+    it("says what became of one payment, whatever else its buyer has bought", async () => {
+      const { alice } = chain.people;
+      const id = await chain.list(79n, await terms());
+      await chain.mintUsdc(alice.address, 30n * USDC);
+      const [paid, waiting, cancelled] = [await signed(alice, id), await signed(alice, id), await signed(alice, id)];
+      const fate = async ({ order }: { order: Order }) => {
+        const params = { id: id.toString(), address: alice.address };
+        const found = await get<"GET /api/raffles/[id]/entrants/[address]">("entrant", params, `?payment=${orderHash(order)}`);
+        return found.ok && found.data;
+      };
+      expect(await fate(paid)).toEqual({ entries: 0n, used: false });
+      await chain.call(alice, "buyFor", [paid.order, paid.signature]);
+      await chain.cancelPayment(alice, orderHash(cancelled.order));
+      expect(await fate(paid)).toEqual({ entries: 1n, used: true });
+      expect(await fate(waiting)).toEqual({ entries: 1n, used: false });
+      expect(await fate(cancelled)).toEqual({ entries: 1n, used: true });
+      expect(await get("entrant", { id: id.toString(), address: alice.address })).toMatchObject({ data: { entries: 1n, used: false } });
+      for (const wrong of ["?payment=", "?payment=0x12", "?payment=nothing"])
+        expect(await get("entrant", { id: id.toString(), address: alice.address }, wrong)).toMatchObject({ ok: false, status: 400 });
     });
 
     it("says in words why a purchase was refused, before anything is charged", async () => {

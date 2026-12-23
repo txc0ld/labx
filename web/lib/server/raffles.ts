@@ -1,12 +1,12 @@
 import type { Address, Hex } from "viem";
 import type { Api, RaffleItem } from "@/lib/raffle/api";
-import { raffleAbi } from "@/lib/raffle/contract";
+import { raffleAbi, usdcAbi } from "@/lib/raffle/contract";
 import type { Raffle } from "@/lib/raffle/raffle";
 import { readFunds, readIds, readPosition, readPurchases, readRaffle } from "@/lib/raffle/read";
-import { chain, chainTime, deployment } from "./chain";
+import { chain, chainTime, deployment, oneBlock } from "./chain";
 import { Refusal } from "./http";
 import { describeNft } from "./nft";
-import { address, decimal } from "./parse";
+import { address, decimal, hash } from "./parse";
 import { remember } from "./remember";
 
 /** What the pages and the site's API show. Everything is read from the chain and kept for a few seconds. */
@@ -56,19 +56,33 @@ export const getPurchases = remember(SECONDS, async (id): Reply<"GET /api/raffle
 export const getAccount = remember(SECONDS, async (account): Reply<"GET /api/accounts/[address]"> => {
   const who: Address = address(account);
   const ids = await readIds(chain(), deployment());
-  // Together, so that money just spent never shows up both in the wallet and in a raffle.
+  // Money that was just spent never shows up both in the wallet and in a raffle.
+  const block = oneBlock();
   const [funds, now, ...positions] = await Promise.all([
-    readFunds(chain(), deployment(), who),
-    chainTime(),
-    ...ids.map(async id => ({ id, position: await readPosition(chain(), deployment(), id, who) }))
+    readFunds(block, deployment(), who),
+    chainTime(block),
+    ...ids.map(async id => ({ id, position: await readPosition(block, deployment(), id, who) }))
   ]);
   return { data: { funds, positions: positions.filter(({ position }) => position.entries > 0n) }, now };
 });
 
-export async function getTransaction(hash: Hex): Reply<"GET /api/transactions/[hash]"> {
+/** What became of one purchase. Never remembered, because it decides what a buyer is told about their money. */
+export async function getEntrant(id: string, account: string, payment: string | null): Reply<"GET /api/raffles/[id]/entrants/[address]"> {
+  const who = address(account);
+  const block = oneBlock();
+  const [now, { entries }, used] = await Promise.all([
+    chainTime(block),
+    readPosition(block, deployment(), decimal(id), who),
+    payment !== null &&
+      block.readContract({ address: deployment().usdc, abi: usdcAbi, functionName: "authorizationState", args: [who, hash(payment)] })
+  ]);
+  return { data: { entries, used }, now };
+}
+
+export async function getTransaction(transaction: Hex): Reply<"GET /api/transactions/[hash]"> {
   const [receipt, now] = await Promise.all([
     chain()
-      .getTransactionReceipt({ hash })
+      .getTransactionReceipt({ hash: transaction })
       .catch(error => {
         if (error instanceof Error && error.name === "TransactionReceiptNotFoundError") return null;
         throw error;

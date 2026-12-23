@@ -29,6 +29,11 @@ export type Api = {
   "GET /api/raffles/[id]": { data: RaffleItem };
   /** Every purchase, oldest first, so that anyone can check who holds which entries. */
   "GET /api/raffles/[id]/purchases": { data: { purchases: Purchase[] } };
+  /**
+   * What one buyer holds in one raffle, and whether the payment with the nonce `?payment=` has been used. It is used when it is
+   * collected, and the entries come in that same moment, or when its buyer cancels it with USDC. All of it is from one block.
+   */
+  "GET /api/raffles/[id]/entrants/[address]": { data: { entries: bigint; used: boolean } };
   /** What an account holds, sells and has entered. */
   "GET /api/accounts/[address]": { data: { funds: Funds; positions: { id: bigint; position: Position }[] } };
   /** The NFTs in a wallet that can be raffled here. Pasting a link works even when this finds nothing. */
@@ -42,7 +47,7 @@ export type Api = {
   "POST /api/raffles/check": { body: { seller: Address; nft: Address; tokenId: bigint }; data: { nft: NftView } };
   /**
    * Sends a purchase the buyer signed. Sending the same order again is safe: it can only ever be collected once. The hash is
-   * null when it already has been.
+   * null when its payment has been used already.
    */
   "POST /api/raffles/purchase": { body: { order: Order; signature: Hex }; data: { hash: Hex | null } };
   "GET /api/transactions/[hash]": { data: { status: "pending" | "success" | "failed" } };

@@ -46,6 +46,14 @@ export function chain(): PublicClient {
   return (reader ??= createPublicClient({ chain: network.chain, transport: transport(), batch }));
 }
 
+/**
+ * For one group of reads that must all describe the same block, however many they are. They go out as one call of their own.
+ * Nodes can be a block or two apart, so anything a visitor is told about their money is worked out from one of these.
+ */
+export function oneBlock(): PublicClient {
+  return createPublicClient({ chain: network.chain, transport: transport(), batch: { multicall: { batchSize: 1_000_000 } } });
+}
+
 let asker: PublicClient | undefined;
 
 /**
@@ -57,10 +65,10 @@ export function strangers(): PublicClient {
 }
 
 /** The chain's own time in Unix seconds, of the same block as the reads made with it. */
-export async function chainTime(): Promise<number> {
+export async function chainTime(client = chain()): Promise<number> {
   const address = network.chain.contracts!.multicall3!.address as Address;
   const abi = parseAbi(["function getCurrentBlockTimestamp() view returns (uint256)"]);
-  return Number(await chain().readContract({ address, abi, functionName: "getCurrentBlockTimestamp" }));
+  return Number(await client.readContract({ address, abi, functionName: "getCurrentBlockTimestamp" }));
 }
 
 function key(name: "LABX_KEEPER_PRIVATE_KEY" | "LABX_VERIFIER_PRIVATE_KEY"): PrivateKeyAccount {
@@ -81,7 +89,7 @@ export async function gasPrice(): Promise<{ maxFeePerGas: bigint; maxPriorityFee
   return { maxFeePerGas: maxFeePerGas * 2n, maxPriorityFeePerGas };
 }
 
-/** The contract's own refusal of a question that went out on its own, or null when the node or the connection failed. */
+/** The contract's own refusal, or null when the node or the connection failed. Not for questions that `chain()` has bundled. */
 export function refusal(error: unknown): { name?: string; reason?: string } | null {
   if (!(error instanceof BaseError)) return null;
   const found = error.walk(

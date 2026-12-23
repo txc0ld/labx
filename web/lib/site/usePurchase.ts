@@ -5,11 +5,11 @@ import { encodeFunctionData, toHex, type Address, type Hex } from "viem";
 import { RULES_HASH } from "@/lib/raffle/agreement";
 import { ApiError, callApi } from "@/lib/raffle/api";
 import { raffleAbi, usdcAbi, type Deployment } from "@/lib/raffle/contract";
-import { paymentTypedData, type Order } from "@/lib/raffle/order";
+import { orderHash, paymentTypedData, type Order } from "@/lib/raffle/order";
 import type { RafflePackage } from "@/lib/raffle/raffle";
-import { nothingSent, saidNo, sendTransaction, signTypedData } from "@/lib/wallet/wallet";
+import { problemOf, sendTransaction, signTypedData } from "@/lib/wallet/wallet";
 import { dropAttempt, exclusively, keepAttempt, keptAttempt, type Attempt } from "./attempts";
-import { until, wentThrough } from "./live";
+import { until, wentThrough, whatHappened, words } from "./live";
 
 /** Where a purchase is. Every step says what the buyer should know or do. */
 export type PurchaseStep = { name: "ready" } | { name: "wallet" | "working"; says: string } | { name: "done"; adds: bigint };
@@ -26,8 +26,6 @@ const SLOW = "This is taking longer than usual. Your purchase is safe, and you w
 const UNKNOWN =
   "Your wallet's answer didn't arrive. If you confirmed the purchase there, your entries can still show up. Look in your wallet before you buy again.";
 const UNREACHABLE = "LABx can't be reached right now. Try again in a moment.";
-
-const words = (error: unknown) => (error instanceof Error && error.message.length < 200 ? error.message : "That didn't work. Try again.");
 
 /**
  * Buys packages for one buyer in one raffle. The usual way is one signature, which LABx sends for them.
@@ -47,16 +45,16 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     setStep({ name: "ready" });
   }, []);
 
-  // The most entries seen so far. A buyer never has fewer, so an answer that shows fewer is an older one.
+  // The most entries seen so far. A buyer never has fewer, so an answer that shows fewer is from an older block.
   const most = useRef(0n);
-  /** What a buyer holds in this raffle, and the chain's time of that. Null when it cannot be read. */
+  /** What a buyer holds in this raffle and whether a payment of theirs has been used, all at one time. Null when it cannot be read. */
   const look = useCallback(
-    async (who: Address) => {
+    async (who: Address, payment?: Hex) => {
       try {
-        const { data, now: time } = await callApi("GET /api/accounts/[address]", `/api/accounts/${who}`);
-        const entries = data.positions.find(entry => entry.id === id)?.position.entries ?? 0n;
-        if (entries > most.current) most.current = entries;
-        return { entries: most.current, time };
+        const path = `/api/raffles/${id}/entrants/${who}${payment ? `?payment=${payment}` : ""}`;
+        const { data, now: time } = await callApi("GET /api/raffles/[id]/entrants/[address]", path);
+        if (data.entries > most.current) most.current = data.entries;
+        return { entries: most.current, used: data.used, time };
       } catch {
         return null;
       }
@@ -73,19 +71,26 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     [id]
   );
 
-  /** Asks the chain about a purchase. True when it is over, and said so: its entries are in, or it has run out of time. */
+  /** Asks the chain what became of a purchase. True when it is over, and said so. */
   const isOver = useCallback(
     async (who: Address, attempt: Attempt): Promise<boolean> => {
-      const seen = await look(who);
+      const order = attempt.kind === "signed" ? attempt.order : null;
+      const seen = await look(who, order ? orderHash(order) : undefined);
       if (!seen) return false;
-      if (seen.entries >= attempt.before + attempt.adds) {
+      const arrived = seen.entries >= attempt.before + attempt.adds;
+      // Entries can be from another purchase. A signed one is known by its own payment.
+      if (arrived && (!order || seen.used)) {
         finish(who, attempt);
         return true;
       }
-      if (attempt.kind === "own" || seen.time < Number(attempt.order.validBefore)) return false;
-      // From that time on nobody could collect it, and nobody had.
+      if (!order || (!seen.used && seen.time < Number(order.validBefore))) return false;
       dropAttempt(id, who);
-      fail("Your last purchase ran out of time. Nothing was charged.");
+      // Entries come in the same moment as the payment, so a used payment without them was cancelled with USDC.
+      fail(
+        seen.used
+          ? "You cancelled this payment from your wallet. Nothing was charged."
+          : "Your last purchase ran out of time. Nothing was charged."
+      );
       return true;
     },
     [fail, finish, id, look]
@@ -118,7 +123,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       try {
         const { order, signature } = attempt;
         const { data } = await callApi("POST /api/raffles/purchase", "/api/raffles/purchase", { order, signature });
-        // Without a transaction it was collected earlier, so its entries can only be moments away.
+        // Without a transaction the payment was used earlier, so its entries can only be moments away.
         if (!(await confirm(who, attempt, data.hash, data.hash ? 180 : 20))) fail(SLOW, "again");
       } catch (error) {
         // The answer can get lost after the purchase went through, so look for it for a while before saying anything.
@@ -203,7 +208,8 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       try {
         signature = await signTypedData(who, paymentTypedData(deployment, order, offer.price * BigInt(quantity)));
       } catch (error) {
-        if (saidNo(error)) return fail("Cancelled in your wallet. Nothing was sent.");
+        const { kind, message } = problemOf(error);
+        if (kind === "no" || kind === "not-ready") return fail(`${message} Nothing was sent.`);
         return fail("Your wallet couldn't sign the payment. Nothing was sent.", "two-steps");
       }
       const attempt: Attempt = { kind: "signed", order, signature, before, adds: BigInt(offer.entries) * BigInt(quantity) };
@@ -215,6 +221,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
   const buyInTwoSteps = (offer: RafflePackage, quantity: number, allowance: bigint) =>
     begin(async (who, before) => {
       const cost = offer.price * BigInt(quantity);
+      let paying = false;
       try {
         if (allowance < cost) {
           setStep({ name: "wallet", says: "Step 1 of 2: allow the exact price in your wallet" });
@@ -229,14 +236,16 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
         const attempt: Attempt = { kind: "own", hash: null, before, adds: BigInt(offer.entries) * BigInt(quantity) };
         // Remembered before the wallet is asked, because this page may be gone when it answers.
         keepAttempt(id, who, attempt);
+        paying = true;
         const data = encodeFunctionData({ abi: raffleAbi, functionName: "buy", args });
         const sent: Attempt = { ...attempt, hash: await sendTransaction(who, { to: deployment.raffle, data }) };
         keepAttempt(id, who, sent);
         await proceed(who, sent);
       } catch (error) {
-        if (!nothingSent(error)) return fail(UNKNOWN, "again", "stop");
+        // Only the second step costs anything.
+        if (paying && problemOf(error).kind === "unclear") return fail(UNKNOWN, "again", "stop");
         dropAttempt(id, who);
-        fail(saidNo(error) ? "Cancelled in your wallet. Nothing was charged." : words(error), "two-steps");
+        fail(whatHappened(error, "Nothing was charged.", "Nothing was charged."), "two-steps");
       }
     });
 
@@ -254,7 +263,8 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
         const hash = await sendTransaction(buyer, { to: deployment.raffle, data });
         if (!(await confirm(buyer, attempt, hash, 180))) fail(SLOW, "again");
       } catch (error) {
-        fail(saidNo(error) ? "Cancelled in your wallet. Nothing was sent." : words(error), "again", "own-wallet");
+        const maybe = "If you confirmed it there, your entries will show up.";
+        fail(whatHappened(error, "Nothing was sent.", maybe), "again", "own-wallet");
       }
     });
   }

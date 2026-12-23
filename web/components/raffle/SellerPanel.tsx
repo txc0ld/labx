@@ -5,8 +5,8 @@ import { encodeFunctionData } from "viem";
 import { raffleAbi, type Deployment } from "@/lib/raffle/contract";
 import { goesAhead, sales, sellerCanCancel, sellerCanGoAhead, sellerShare, type Raffle } from "@/lib/raffle/raffle";
 import { count, usdc } from "@/lib/site/format";
-import { until, wentThrough } from "@/lib/site/live";
-import { saidNo, sendTransaction } from "@/lib/wallet/wallet";
+import { until, wentThrough, whatHappened } from "@/lib/site/live";
+import { sendTransaction } from "@/lib/wallet/wallet";
 import { LocalTime } from "./Progress";
 
 /** What a seller sees of their own raffle while it sells: where it stands and what they can do. */
@@ -45,13 +45,7 @@ export function SellerPanel({
       }, 180);
       if (!changed) setProblem("This is taking longer than usual. Reload the page in a minute.");
     } catch (error) {
-      setProblem(
-        saidNo(error)
-          ? "Cancelled in your wallet. Nothing changed."
-          : error instanceof Error
-            ? error.message
-            : "That didn't work. Try again."
-      );
+      setProblem(whatHappened(error, "Nothing changed.", "If you confirmed it there, this page shows it in a minute."));
     } finally {
       setBusy(null);
     }

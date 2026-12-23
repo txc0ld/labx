@@ -71,6 +71,7 @@ export type WalletRequest = { method: string; params: unknown[] };
 const ASKS = [
   "eth_requestAccounts",
   "eth_sendTransaction",
+  "wallet_sendTransaction",
   "eth_signTypedData_v4",
   "wallet_switchEthereumChain",
   "wallet_addEthereumChain"
@@ -84,7 +85,7 @@ export function testWallet(chain: RaffleChain, first: PrivateKeyAccount, name = 
   let chainId = 31337;
   const refuse = new Set<string>();
   const fail = new Map<string, { code: number; message: string }>();
-  const lose = new Set<string>();
+  let lost: { code: number; message: string } | undefined;
   const waiting = new Map<string, Promise<void>>();
   const id = name.toLowerCase().replace(/\s/g, ".");
   let home: BrowserContext | undefined;
@@ -114,9 +115,14 @@ export function testWallet(chain: RaffleChain, first: PrivateKeyAccount, name = 
         if (from.toLowerCase() !== account.address.toLowerCase()) throw { code: 4100, message: "That account is not the active one." };
         // Like a wallet: the gas and the fee are its own business.
         const hash = await chain.wallet(account).sendTransaction({ to, data, value: value ? BigInt(value) : undefined });
-        if (lose.delete(method)) throw { code: -32603, message: "The connection was lost." };
+        const error = lost;
+        lost = undefined;
+        if (error) throw error;
         return hash;
       }
+      // Another way to ask for the same. Someone who has just confirmed a payment says no to a second window.
+      case "wallet_sendTransaction":
+        throw { code: 4001, message: "User rejected the request." };
       case "eth_signTypedData_v4": {
         const { domain, types, primaryType, message } = JSON.parse(params[1] as string);
         const rest = Object.fromEntries(Object.entries(types).filter(([type]) => type !== "EIP712Domain"));
@@ -139,7 +145,7 @@ export function testWallet(chain: RaffleChain, first: PrivateKeyAccount, name = 
     refuseNext: (method: string) => void refuse.add(method),
     failAlways: (method: string, error: { code: number; message: string }) => void fail.set(method, error),
     /** Does what the next transaction asks, and then reports an error all the same. */
-    loseNextAnswer: () => void lose.add("eth_sendTransaction"),
+    loseNextAnswer: (error = { code: -32603, message: "The connection was lost." }) => void (lost = error),
     /** Leaves requests of this kind open until the returned function is called. */
     hold(method: string) {
       let release = () => {};

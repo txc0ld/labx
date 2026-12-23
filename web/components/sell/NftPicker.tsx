@@ -4,9 +4,9 @@ import { useState } from "react";
 import { encodeFunctionData, parseAbi, type Address } from "viem";
 import { ApiError, callApi, type NftView } from "@/lib/raffle/api";
 import { network } from "@/lib/raffle/deployments";
-import { until, useLive, wentThrough } from "@/lib/site/live";
+import { until, useLive, wentThrough, whatHappened } from "@/lib/site/live";
 import { readNftLink } from "@/lib/site/nft-link";
-import { saidNo, sendTransaction } from "@/lib/wallet/wallet";
+import { sendTransaction } from "@/lib/wallet/wallet";
 import { Artwork, Verified } from "../raffle/Artwork";
 
 const keyOf = (nft: NftView) => `${nft.contract}/${nft.tokenId}`;
@@ -62,7 +62,7 @@ export function NftPicker({
       }, 120);
       if (nft) onChoose(nft);
     } catch (error) {
-      setProblem(saidNo(error) ? "Cancelled in your wallet." : "Your wallet couldn't send that. It needs a little test ETH.");
+      setProblem(whatHappened(error, "", "If you confirmed it there, the NFT shows up here in a minute."));
     } finally {
       setBusy(null);
     }

@@ -224,12 +224,12 @@ export async function disconnect(): Promise<void> {
 
 // --- asking the wallet ---
 
-type WalletError = { code?: unknown; message?: unknown; data?: { originalError?: { code?: unknown } }; cause?: unknown };
+type RawError = { code?: unknown; message?: unknown; data?: { originalError?: { code?: unknown } }; cause?: unknown };
 
 /** What a wallet said, and everything it was wrapped in on the way. */
-function layers(error: unknown): WalletError[] {
-  const found: WalletError[] = [];
-  for (let next = error; next && typeof next === "object"; next = (next as WalletError).cause) found.push(next as WalletError);
+function layers(error: unknown): RawError[] {
+  const found: RawError[] = [];
+  for (let next = error; next && typeof next === "object"; next = (next as RawError).cause) found.push(next as RawError);
   return found;
 }
 
@@ -242,7 +242,7 @@ const codeOf = (error: unknown) =>
 const says = (error: unknown, words: RegExp) => layers(error).some(({ message }) => typeof message === "string" && words.test(message));
 
 /** Whether the person said no. Nothing vaguer counts, because that can also come after a payment has gone out. */
-export function saidNo(error: unknown): boolean {
+function saidNo(error: unknown): boolean {
   const code = codeOf(error);
   if (code === 4001 || code === 5000) return true;
   return says(error, /user (rejected|denied|declined|cancell?ed)|(rejected|denied|declined|cancell?ed) by (the )?user/i);
@@ -251,20 +251,30 @@ export function saidNo(error: unknown): boolean {
 /** Whether connecting ended because the person said no, or closed the phone wallet's window. That is not a problem to report. */
 export const closedWindow = (error: unknown) => saidNo(error) || says(error, /connection request reset/i);
 
-/** A request that never reached the wallet. */
-class NotSent extends Error {}
+/** A request that did not end with a yes, in words for the person. Only "unclear" leaves open whether something was sent. */
+export class WalletProblem extends Error {
+  constructor(
+    readonly kind: "no" | "not-ready" | "not-sent" | "unclear",
+    message: string,
+    cause?: unknown
+  ) {
+    super(message, { cause });
+  }
+}
 
 /** Not allowed, not supported, not understood: the wallet never got as far as sending. */
 const REFUSED = [4100, 4200, -32601, -32602];
 
-/**
- * Whether it is certain that a failed request sent nothing. Anything else may have been sent all the same: a wallet can lose
- * its connection after it has passed a transaction on.
- */
-export function nothingSent(error: unknown): boolean {
+/** What a wallet's error means. */
+export function problemOf(error: unknown): WalletProblem {
+  if (error instanceof WalletProblem) return error;
+  if (saidNo(error)) return new WalletProblem("no", "Cancelled in your wallet.", error);
+  if (says(error, /insufficient funds/i))
+    return new WalletProblem("not-sent", "Your wallet needs a little ETH for the network's fee.", error);
   const code = codeOf(error);
-  const refused = code !== undefined && REFUSED.includes(code);
-  return error instanceof NotSent || saidNo(error) || refused || says(error, /insufficient funds/i);
+  if (code !== undefined && REFUSED.includes(code)) return new WalletProblem("not-sent", "Your wallet couldn't send that.", error);
+  // It may have gone out all the same: a wallet can lose its connection after it has passed a transaction on.
+  return new WalletProblem("unclear", "Your wallet's answer didn't arrive.", error);
 }
 
 /** Has the wallet use LABx's network, and adds it to a wallet that does not know it. */
@@ -283,27 +293,40 @@ async function ensureNetwork(provider: EIP1193Provider): Promise<void> {
       params: [{ chainId, chainName: name, nativeCurrency, rpcUrls: [publicNode], blockExplorerUrls }]
     });
   }
-  if ((await chainOf(provider)) !== chain.id) throw new NotSent(`Switch your wallet to ${name} and try again.`);
+  if ((await chainOf(provider)) !== chain.id) throw new WalletProblem("not-ready", `Switch your wallet to ${name} and try again.`);
   set({ chainId: chain.id });
 }
 
 /** The wallet, ready to act for exactly this account on LABx's network. */
-async function actingFor(from: Address) {
+async function actingFor(from: Address): Promise<EIP1193Provider> {
   const asked = connection;
   const still = () => asked !== null && connection === asked && state.address === from;
-  const changed = new NotSent("Your wallet has turned to another account. Nothing was sent.");
+  const changed = new WalletProblem("not-ready", "Your wallet has turned to another account.");
   if (!asked || !still()) throw changed;
   await ensureNetwork(asked.provider);
   if (!still()) throw changed;
-  return createWalletClient({ account: from, chain: network.chain, transport: custom(asked.provider, { retryCount: 0 }) });
+  return asked.provider;
 }
 
-/** Asks for one transaction. The wallet works out the gas and the fee. */
+/**
+ * Asks for one transaction, and throws a WalletProblem when there is no yes. The wallet works out the gas and the fee. It is
+ * asked directly and once: after some errors viem would ask again in another way, although the first may have gone out.
+ */
 export async function sendTransaction(from: Address, call: { to: Address; data: Hex }): Promise<Hex> {
-  return (await actingFor(from)).sendTransaction(call);
+  try {
+    const provider = await actingFor(from);
+    return await provider.request({ method: "eth_sendTransaction", params: [{ from, ...call }] });
+  } catch (error) {
+    throw problemOf(error);
+  }
 }
 
 /** Asks for one signature. It costs nothing and sends nothing. */
 export async function signTypedData<const T extends TypedDataDefinition>(from: Address, typedData: T): Promise<Hex> {
-  return (await actingFor(from)).signTypedData(typedData as TypedDataDefinition);
+  try {
+    const transport = custom(await actingFor(from), { retryCount: 0 });
+    return await createWalletClient({ account: from, chain: network.chain, transport }).signTypedData(typedData as TypedDataDefinition);
+  } catch (error) {
+    throw problemOf(error);
+  }
 }

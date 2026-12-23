@@ -3,8 +3,7 @@ import type { Api } from "@/lib/raffle/api";
 import { RULES_HASH } from "@/lib/raffle/agreement";
 import { raffleAbi, usdcAbi } from "@/lib/raffle/contract";
 import { orderHash, type Order } from "@/lib/raffle/order";
-import { readPurchases, readRaffle } from "@/lib/raffle/read";
-import { chain, chainTime, deployment, keeper, refusal, send } from "./chain";
+import { chain, chainTime, deployment, refusal, send } from "./chain";
 import { Refusal } from "./http";
 
 /** The contract's reasons for refusing a purchase, in words for the buyer. Nothing is charged in any of these cases. */
@@ -31,30 +30,18 @@ export async function sendPurchase({ order, signature }: { order: Order; signatu
   now: number;
 }> {
   if (order.terms !== RULES_HASH) throw new Refusal("The raffle rules have changed. Reload the page and read them again.", 409);
-  const call = { address: deployment().raffle, abi: raffleAbi, functionName: "buyFor", args: [order, signature] } as const;
-  const now = await chainTime();
-  try {
-    await chain().simulateContract({ ...call, account: keeper().address });
-  } catch (error) {
-    const refused = refusal(error);
-    if (!refused) throw error;
-    const { name = "", reason = "" } = refused;
-    // A second try fails for many reasons once the first has gone through, so ask what became of the payment first.
-    if (await collected(order)) return { data: { hash: null }, now };
+  const { raffle, usdc } = deployment();
+  const payment = { address: usdc, abi: usdcAbi, functionName: "authorizationState", args: [order.buyer, orderHash(order)] } as const;
+  const purchase = { address: raffle, abi: raffleAbi, functionName: "buyFor", args: [order, signature] } as const;
+  // Both in one call, so that both are about one block. A purchase that went through is refused the second time for many
+  // reasons, and nodes can be a block apart. "Nothing was charged" has to be certain.
+  const [now, [used, tried]] = await Promise.all([chainTime(), chain().multicall({ contracts: [payment, purchase], batchSize: 0 })]);
+  if (used.error) throw used.error;
+  if (used.result) return { data: { hash: null }, now };
+  if (tried.error) {
+    const { name = "", reason = "" } = refusal(tried.error) ?? {};
     const words = REASONS[name] ?? USDC_REASONS.find(([pattern]) => pattern.test(reason))?.[1];
     throw new Refusal(words ?? "This purchase wasn't accepted. Nothing was charged.", 409);
   }
-  return { data: { hash: await send({ data: encodeFunctionData(call) }) }, now };
-}
-
-/** Whether this very order has been paid. Its buyer can also have cancelled it with USDC, which looks almost the same. */
-async function collected(order: Order): Promise<boolean> {
-  const args = [order.buyer, orderHash(order)] as const;
-  if (!(await chain().readContract({ address: deployment().usdc, abi: usdcAbi, functionName: "authorizationState", args }))) return false;
-  const raffle = await readRaffle(chain(), deployment(), order.id);
-  const purchases = raffle ? await readPurchases(chain(), deployment(), raffle) : [];
-  const { buyer, packageId, quantity } = order;
-  if (purchases.some(bought => bought.buyer === buyer && BigInt(bought.packageId) === packageId && bought.quantity === quantity))
-    return true;
-  throw new Refusal("This purchase was cancelled from your wallet. Nothing was charged.", 409);
+  return { data: { hash: await send({ data: encodeFunctionData(purchase) }) }, now };
 }
