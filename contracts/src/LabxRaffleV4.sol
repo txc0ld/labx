@@ -6,16 +6,33 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
 import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Address} from "@openzeppelin/contracts/utils/Address.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
-import {VRFV2PlusClient} from "./vendor/VRFV2PlusClient.sol";
 
-/// @notice The one Chainlink VRF v2.5 call this contract makes.
-interface IVrfCoordinator {
-    function requestRandomWords(VRFV2PlusClient.RandomWordsRequest calldata request)
-        external
-        returns (uint256 requestId);
+/// @notice USDC's payment by signature (EIP-3009). Only the receiver named in the signature can collect it.
+interface IUsdc is IERC20 {
+    function receiveWithAuthorization(
+        address from,
+        address to,
+        uint256 value,
+        uint256 validAfter,
+        uint256 validBefore,
+        bytes32 nonce,
+        bytes calldata signature
+    ) external;
+}
+
+/// @notice Chainlink VRF v2.5, paid in ETH with each request.
+interface IVrfWrapper {
+    function calculateRequestPriceNative(uint32 callbackGasLimit, uint32 numWords) external view returns (uint256);
+    function requestRandomWordsInNative(
+        uint32 callbackGasLimit,
+        uint16 requestConfirmations,
+        uint32 numWords,
+        bytes calldata extraArgs
+    ) external payable returns (uint256 requestId);
 }
 
 /// @title LabxRaffleV4
@@ -28,8 +45,8 @@ interface IVrfCoordinator {
 ///      has no end date, moves `endsAt` to now, so "ended" needs no phase of its own.
 ///      Anyone can move a raffle along or, after RECOVERY_DELAY without progress, to a refund. The owner cannot take a
 ///      prize or a buyer's money, and the randomness settings can never change.
-contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver {
-    using SafeERC20 for IERC20;
+contract LabxRaffleV4 is Ownable2Step, ReentrancyGuardTransient, EIP712, IERC721Receiver {
+    using SafeERC20 for IUsdc;
 
     /// @notice The longest a raffle can sell for. A raffle listed without an end date stops here.
     uint256 public constant MAX_DURATION = 180 days;
@@ -41,8 +58,12 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
     uint256 private constant DELIVERY_GAS = 1_000_000;
     /// @dev Enough gas left to be sure a delivery got all of DELIVERY_GAS. A call passes on at most 63/64 of what is left.
     uint256 private constant GAS_TO_DELIVER = 1_100_000;
+    /// @notice Gas for Chainlink's answer. Picking a winner among 2^32 purchases takes about 170,000.
+    uint32 public constant CALLBACK_GAS = 200_000;
+    /// @notice Blocks Chainlink waits before it answers, so that a reorganised block cannot change a result.
+    uint16 public constant CONFIRMATIONS = 10;
     bytes32 private constant PERMIT_TYPEHASH =
-        keccak256("ListingPermit(address seller,address nft,uint256 tokenId,uint256 expiresAt)");
+        keccak256("ListingPermit(address seller,address nft,uint256 tokenId,bytes32 listing,uint256 expiresAt)");
 
     enum Phase {
         None,
@@ -59,15 +80,26 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
         uint32 supply;
     }
 
-    /// @notice What a seller sends along with the NFT, ABI-encoded as the transfer's data.
+    /// @notice What the seller chooses.
     /// @param endsAt When sales stop. Zero means no end date.
-    /// @param permit LABx's signature that the NFT passed its trusted-source check, valid until `permitExpiry`.
     struct Listing {
         uint40 endsAt;
         uint32 minEntrants;
         PackageInput[] packages;
-        uint256 permitExpiry;
-        bytes permit;
+    }
+
+    /// @notice One purchase, signed for by the buyer. See `buyFor`.
+    /// @param terms Hash of the terms the buyer accepted.
+    /// @param validBefore The payment cannot be collected from this time on.
+    /// @param salt Tells apart two otherwise identical purchases.
+    struct Order {
+        address buyer;
+        uint256 id;
+        uint256 packageId;
+        uint32 quantity;
+        bytes32 terms;
+        uint256 validBefore;
+        bytes32 salt;
     }
 
     struct Package {
@@ -77,6 +109,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
         uint32 sold;
     }
 
+    /// @param balance USDC this raffle holds now. Zero once it is paid out, or once every buyer is refunded.
     struct Raffle {
         address seller;
         uint40 endsAt;
@@ -88,7 +121,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
         uint32 entrants;
         uint32 packagesLeft;
         uint256 tokenId;
-        uint96 sales;
+        uint96 balance;
         uint40 listedAt;
         uint40 requestedAt;
         uint40 drawnAt;
@@ -115,11 +148,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
         address verifier;
         uint16 feeBps;
         address usdc;
-        address coordinator;
-        bytes32 keyHash;
-        uint256 subscriptionId;
-        uint32 callbackGasLimit;
-        uint16 requestConfirmations;
+        address vrf;
     }
 
     error BadConfig();
@@ -135,7 +164,8 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
     error CannotEnd();
     error NotEnded();
     error MinimumNotMet();
-    error NotCoordinator();
+    error DrawFeeTooLow(uint256 needed);
+    error NotChainlink();
     error NotDrawn();
     error NftNotDelivered();
     error CannotCancel();
@@ -178,13 +208,11 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
     event TreasurySet(address indexed treasury);
     event VerifierSet(address indexed verifier);
 
-    IERC20 public immutable usdc;
-    IVrfCoordinator public immutable coordinator;
-    bytes32 public immutable keyHash;
-    uint256 public immutable subscriptionId;
-    uint32 public immutable callbackGasLimit;
-    uint16 public immutable requestConfirmations;
+    IUsdc public immutable usdc;
+    /// @notice Chainlink's contract. Fixed for good, so nobody can swap the source of randomness.
+    IVrfWrapper public immutable vrf;
 
+    /// @notice Where LABx's share is sent, from the next payout on.
     address public treasury;
     /// @notice LABx's share of sales for raffles listed from now on. Each raffle keeps the share it was listed with.
     uint16 public feeBps;
@@ -208,13 +236,9 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
     mapping(uint256 requestId => uint256 id) private _raffleOfRequest;
 
     constructor(Config memory config) Ownable(config.owner) EIP712("LABx Raffle", "4") {
-        if (config.usdc.code.length == 0 || config.coordinator.code.length == 0) revert BadConfig();
-        usdc = IERC20(config.usdc);
-        coordinator = IVrfCoordinator(config.coordinator);
-        keyHash = config.keyHash;
-        subscriptionId = config.subscriptionId;
-        callbackGasLimit = config.callbackGasLimit;
-        requestConfirmations = config.requestConfirmations;
+        if (config.usdc.code.length == 0 || config.vrf.code.length == 0) revert BadConfig();
+        usdc = IUsdc(config.usdc);
+        vrf = IVrfWrapper(config.vrf);
         _setFee(config.feeBps);
         _setTreasury(config.treasury);
         _setVerifier(config.verifier);
@@ -222,15 +246,13 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
         _setPaused(true);
     }
 
-    function contractVersion() external pure returns (uint256) {
-        return 4;
-    }
-
     // --- seller ---
 
-    /// @notice Lists an NFT. The seller calls the NFT's own `safeTransferFrom(seller, thisContract, tokenId, data)`, where
-    ///         `data` is an ABI-encoded Listing. A transfer without a valid listing is refused, so the NFT stays put.
+    /// @notice Lists an NFT. The seller calls the NFT's own `safeTransferFrom(seller, thisContract, tokenId, data)`. A
+    ///         transfer without a valid listing is refused, so the NFT stays put.
     /// @param operator Whoever called the NFT. An approved third party cannot choose a listing's terms for the seller.
+    /// @param data ABI-encoded (bytes listing, uint256 expiresAt, bytes permit). `listing` is an ABI-encoded Listing.
+    ///        `permit` is LABx's signature, after checking the NFT, over the seller, the NFT and exactly those bytes.
     function onERC721Received(address operator, address seller, uint256 tokenId, bytes calldata data)
         external
         nonReentrant
@@ -239,12 +261,17 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
         if (paused) revert IsPaused();
         if (operator != seller) revert OnlySellerCanList();
         address nft = msg.sender;
-        Listing memory listing = abi.decode(data, (Listing));
-        _checkPermit(seller, nft, tokenId, listing.permitExpiry, listing.permit);
+        (bytes memory encoded, uint256 expiresAt, bytes memory permit) = abi.decode(data, (bytes, uint256, bytes));
+        _checkPermit(seller, nft, tokenId, keccak256(encoded), expiresAt, permit);
         if (heldBy[nft][tokenId] != 0 || IERC721(nft).ownerOf(tokenId) != address(this)) revert NftNotReceived();
 
         uint256 id = ++raffleCount;
         heldBy[nft][tokenId] = id;
+        _open(id, seller, nft, tokenId, abi.decode(encoded, (Listing)));
+        return IERC721Receiver.onERC721Received.selector;
+    }
+
+    function _open(uint256 id, address seller, address nft, uint256 tokenId, Listing memory listing) private {
         uint32 supply = _setPackages(id, listing.packages);
         // A minimum above the number of packages could never be met.
         if (listing.minEntrants == 0 || listing.minEntrants > supply) revert BadListing();
@@ -265,7 +292,6 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
         r.listedAt = uint40(block.timestamp);
         r.openEnded = openEnded;
         emit Listed(id, seller, nft, tokenId, listing.minEntrants, r.endsAt, openEnded);
-        return IERC721Receiver.onERC721Received.selector;
     }
 
     /// @notice The seller stops sales of a raffle that has no end date, once its minimum is met.
@@ -284,60 +310,42 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
     /// @notice Buys packages with USDC the caller has approved. The price is exactly what the package says.
     /// @param terms Hash of the terms the buyer accepted, recorded in the event.
     function buy(uint256 id, uint256 packageId, uint32 quantity, bytes32 terms) external nonReentrant {
-        if (paused) revert IsPaused();
-        Raffle storage r = _raffles[id];
-        if (r.phase != Phase.Open || block.timestamp >= r.endsAt) revert NotOnSale();
-        if (msg.sender == r.seller) revert SellerCannotEnter();
-        Package storage p = _packages[id][packageId];
-        // An unknown package has no supply, so it fails here too.
-        if (quantity == 0 || quantity > p.supply - p.sold) revert NotEnoughLeft();
-
-        // A raffle's packages number at most 2^32 - 1, so its sales fit 96 bits and its entries 64.
-        uint256 cost = uint256(p.price) * quantity;
-        uint256 entries = uint256(p.entries) * quantity;
-        p.sold += quantity;
-        Entrant storage entrant = entrantOf[id][msg.sender];
-        if (entrant.paid == 0) r.entrants += 1;
-        entrant.paid += uint128(cost);
-        entrant.entries += uint128(entries);
-        _purchases[id].push(Purchase(msg.sender, uint96(totalEntries(id) + entries)));
-        r.sales += uint96(cost);
-        r.packagesLeft -= quantity;
-        emit Purchased(id, msg.sender, packageId, quantity, entries, cost, terms);
-        if (r.packagesLeft == 0) {
-            r.endsAt = uint40(block.timestamp);
-            emit Ended(id);
-        }
+        uint256 cost = _enter(msg.sender, id, packageId, quantity, terms);
         usdc.safeTransferFrom(msg.sender, address(this), cost);
+    }
+
+    /// @notice Buys for someone who signed a USDC payment for this order, so they need no approval and no ETH. Anyone can
+    ///         send it. The payment's nonce is the hash of the order, so nothing in it can be changed or used twice.
+    function buyFor(Order calldata order, bytes calldata signature) external nonReentrant {
+        uint256 cost = _enter(order.buyer, order.id, order.packageId, order.quantity, order.terms);
+        bytes32 nonce = keccak256(abi.encode(order));
+        usdc.receiveWithAuthorization(order.buyer, address(this), cost, 0, order.validBefore, nonce, signature);
     }
 
     // --- anyone ---
 
-    /// @notice Asks Chainlink for the winner of a raffle that ended with its minimum met. Happens once per raffle.
-    function draw(uint256 id) external nonReentrant {
+    /// @notice Asks Chainlink for the winner of a raffle that ended with its minimum met. Happens once per raffle. The
+    ///         caller pays Chainlink's fee, `vrf.calculateRequestPriceNative(CALLBACK_GAS, 1)`, and gets the rest back.
+    function draw(uint256 id) external payable nonReentrant {
         Raffle storage r = _raffles[id];
         if (r.phase != Phase.Open || block.timestamp < r.endsAt) revert NotEnded();
         if (r.entrants < r.minEntrants) revert MinimumNotMet();
         r.phase = Phase.Drawing;
         r.requestedAt = uint40(block.timestamp);
-        uint256 requestId = coordinator.requestRandomWords(
-            VRFV2PlusClient.RandomWordsRequest({
-                keyHash: keyHash,
-                subId: subscriptionId,
-                requestConfirmations: requestConfirmations,
-                callbackGasLimit: callbackGasLimit,
-                numWords: 1,
-                extraArgs: VRFV2PlusClient._argsToBytes(VRFV2PlusClient.ExtraArgsV1({nativePayment: true}))
-            })
-        );
+        uint256 fee = vrf.calculateRequestPriceNative(CALLBACK_GAS, 1);
+        if (msg.value < fee) revert DrawFeeTooLow(fee);
+        // Chainlink's marker for a request paid in ETH.
+        bytes memory payInEth = abi.encodeWithSelector(bytes4(keccak256("VRF ExtraArgsV1")), true);
+        uint256 requestId = vrf.requestRandomWordsInNative{value: fee}(CALLBACK_GAS, CONFIRMATIONS, 1, payInEth);
         _raffleOfRequest[requestId] = id;
         emit DrawRequested(id, requestId);
+        if (msg.value > fee) Address.sendValue(payable(msg.sender), msg.value - fee);
     }
 
     /// @notice Chainlink's answer. Sends nothing, because Chainlink does not retry a callback that fails.
     /// @dev An answer from RECOVERY_DELAY on is ignored, so nobody can see a result and still choose a refund.
     function rawFulfillRandomWords(uint256 requestId, uint256[] calldata randomWords) external {
-        if (msg.sender != address(coordinator)) revert NotCoordinator();
+        if (msg.sender != address(vrf)) revert NotChainlink();
         uint256 id = _raffleOfRequest[requestId];
         Raffle storage r = _raffles[id];
         if (r.phase != Phase.Drawing || block.timestamp >= r.requestedAt + RECOVERY_DELAY) return;
@@ -364,11 +372,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
             emit Cancelled(id);
             return;
         }
-        uint256 fee = uint256(r.sales) * r.feeBps / 10_000;
-        uint256 proceeds = r.sales - fee;
-        emit Settled(id, r.winner, r.seller, proceeds, fee);
-        _pay(r.seller, proceeds);
-        _pay(treasury, fee);
+        _payOut(id, r);
     }
 
     /// @notice Calls a raffle off: buyers can be refunded in full and the NFT goes back to the seller.
@@ -384,12 +388,14 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
 
     /// @notice Sends each listed buyer of a cancelled raffle everything they paid. Skips anyone already refunded.
     function refund(uint256 id, address[] calldata buyers) external nonReentrant {
-        if (_raffles[id].phase != Phase.Cancelled) revert NotCancelled();
+        Raffle storage r = _raffles[id];
+        if (r.phase != Phase.Cancelled) revert NotCancelled();
         for (uint256 i; i < buyers.length; ++i) {
             Entrant storage entrant = entrantOf[id][buyers[i]];
             uint256 amount = entrant.paid;
             if (amount == 0) continue;
             entrant.paid = 0;
+            r.balance -= uint96(amount);
             emit Refunded(id, buyers[i], amount);
             _pay(buyers[i], amount);
         }
@@ -431,11 +437,16 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
         _setVerifier(next);
     }
 
-    /// @notice Sends back an NFT that arrived by a plain transfer and belongs to no raffle.
+    /// @notice Sends on an NFT that arrived by a plain transfer and belongs to no raffle, for example to return it.
     /// @dev USDC is refused because its `transferFrom` has the same selector as an NFT's.
     function returnStrayNft(address nft, uint256 tokenId, address to) external onlyOwner nonReentrant {
         if (heldBy[nft][tokenId] != 0 || nft == address(usdc)) revert NotStray();
         IERC721(nft).transferFrom(address(this), to, tokenId);
+    }
+
+    /// @dev Without an owner, a leaked verifier key could never be replaced.
+    function renounceOwnership() public pure override {
+        revert BadConfig();
     }
 
     // --- views ---
@@ -453,11 +464,7 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
         return list.length == 0 ? 0 : list[list.length - 1].entriesEnd;
     }
 
-    function purchaseCount(uint256 id) external view returns (uint256) {
-        return _purchases[id].length;
-    }
-
-    /// @notice Up to `count` purchases from position `start`, oldest first.
+    /// @notice Up to `count` purchases from position `start`, oldest first. A shorter page is the last one.
     function getPurchases(uint256 id, uint256 start, uint256 count) external view returns (Purchase[] memory page) {
         Purchase[] storage list = _purchases[id];
         if (start >= list.length) return page;
@@ -470,12 +477,48 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
 
     // --- internals ---
 
-    function _checkPermit(address seller, address nft, uint256 tokenId, uint256 expiresAt, bytes memory signature)
+    /// @dev Records a purchase and returns what the caller must now collect from the buyer.
+    function _enter(address buyer, uint256 id, uint256 packageId, uint32 quantity, bytes32 terms)
         private
-        view
+        returns (uint256 cost)
     {
+        if (paused) revert IsPaused();
+        Raffle storage r = _raffles[id];
+        if (r.phase != Phase.Open || block.timestamp >= r.endsAt) revert NotOnSale();
+        if (buyer == r.seller) revert SellerCannotEnter();
+        Package storage p = _packages[id][packageId];
+        // An unknown package has no supply, so it fails here too.
+        if (quantity == 0 || quantity > p.supply - p.sold) revert NotEnoughLeft();
+
+        // A raffle's packages number at most 2^32 - 1, so its sales fit 96 bits and its entries 64.
+        cost = uint256(p.price) * quantity;
+        uint256 entries = uint256(p.entries) * quantity;
+        p.sold += quantity;
+        Entrant storage entrant = entrantOf[id][buyer];
+        if (entrant.paid == 0) r.entrants += 1;
+        entrant.paid += uint128(cost);
+        entrant.entries += uint128(entries);
+        _purchases[id].push(Purchase(buyer, uint96(totalEntries(id) + entries)));
+        r.balance += uint96(cost);
+        r.packagesLeft -= quantity;
+        emit Purchased(id, buyer, packageId, quantity, entries, cost, terms);
+        if (r.packagesLeft == 0) {
+            r.endsAt = uint40(block.timestamp);
+            emit Ended(id);
+        }
+    }
+
+    function _checkPermit(
+        address seller,
+        address nft,
+        uint256 tokenId,
+        bytes32 listing,
+        uint256 expiresAt,
+        bytes memory signature
+    ) private view {
         if (block.timestamp > expiresAt) revert PermitExpired();
-        bytes32 digest = _hashTypedDataV4(keccak256(abi.encode(PERMIT_TYPEHASH, seller, nft, tokenId, expiresAt)));
+        bytes32 digest =
+            _hashTypedDataV4(keccak256(abi.encode(PERMIT_TYPEHASH, seller, nft, tokenId, listing, expiresAt)));
         // `recover` never returns the zero address, so a zero verifier accepts nothing.
         if (ECDSA.recover(digest, signature) != verifier) revert BadPermit();
     }
@@ -511,6 +554,15 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
         return r.entrants < r.minEntrants && (msg.sender == r.seller || block.timestamp >= r.endsAt);
     }
 
+    function _payOut(uint256 id, Raffle storage r) private {
+        uint256 sales = r.balance;
+        r.balance = 0;
+        uint256 fee = sales * r.feeBps / 10_000;
+        emit Settled(id, r.winner, r.seller, sales - fee, fee);
+        _pay(r.seller, sales - fee);
+        _pay(treasury, fee);
+    }
+
     /// @dev Returns false, with nothing changed, when the NFT cannot be delivered for any reason.
     function _sendNft(Raffle storage r, address to) private returns (bool) {
         try this.deliver{gas: DELIVERY_GAS}(r.nft, r.tokenId, to) {
@@ -531,11 +583,17 @@ contract LabxRaffleV4 is Ownable2Step, ReentrancyGuard, EIP712, IERC721Receiver 
     /// @dev USDC can refuse an address. That payment then waits in `owed`, so it cannot hold up anyone else.
     function _pay(address to, uint256 amount) private {
         if (amount == 0) return;
-        try usdc.transfer(to, amount) returns (bool sent) {
-            if (sent) return;
-        } catch {}
-        owed[to] += amount;
-        emit PaymentHeld(to, amount);
+        try this.sendUsdc(to, amount) {}
+        catch {
+            owed[to] += amount;
+            emit PaymentHeld(to, amount);
+        }
+    }
+
+    /// @dev Only this contract calls this, so that a payment that goes wrong in any way fails and rolls back on its own.
+    function sendUsdc(address to, uint256 amount) external {
+        if (msg.sender != address(this)) revert OnlySelf();
+        usdc.safeTransfer(to, amount);
     }
 
     function _setPaused(bool next) private {

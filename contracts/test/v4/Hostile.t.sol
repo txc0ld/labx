@@ -4,7 +4,7 @@ pragma solidity 0.8.24;
 import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
 import {LabxRaffleV4} from "../../src/LabxRaffleV4.sol";
-import {RaffleFixture} from "./Fixture.sol";
+import {RaffleFixture, TestUsdc} from "./Fixture.sol";
 
 /// @dev A collection whose transfers can be made to misbehave after it was listed.
 contract MoodyNft is ERC721("Moody", "MOOD") {
@@ -92,15 +92,14 @@ contract HostileTest is RaffleFixture {
     function _moodyDrawn() internal returns (uint256 id) {
         id = _moodyListed();
         _twoEntrants(id);
-        assertTrue(coordinator.fulfill(_endAndDraw(id), 0));
+        assertTrue(vrf.fulfill(_endAndDraw(id), 0));
     }
 
     function _moodyListed() internal returns (uint256) {
-        LabxRaffleV4.Listing memory listing = _listing(7, block.timestamp + 7 days, 2, _packages());
-        listing.permit = _permit(seller, address(moody), 7, listing.permitExpiry);
+        bytes memory data = _data(seller, address(moody), 7, _listing(block.timestamp + 7 days, 2, _packages()));
         moody.mint(seller, 7);
         vm.prank(seller);
-        moody.safeTransferFrom(seller, address(raffle), 7, abi.encode(listing));
+        moody.safeTransferFrom(seller, address(raffle), 7, data);
         return raffle.raffleCount();
     }
 
@@ -250,18 +249,18 @@ contract HostileTest is RaffleFixture {
 
     function test_aHeldNftCannotBeListedAgainByAStranger() public {
         LaxNft lax = new LaxNft();
-        LabxRaffleV4.Listing memory listing = _listing(7, block.timestamp + 7 days, 2, _packages());
-        listing.permit = _permit(seller, address(lax), 7, listing.permitExpiry);
+        bytes memory listing = _listing(block.timestamp + 7 days, 2, _packages());
+        bytes memory data = _data(seller, address(lax), 7, listing);
         lax.mint(seller, 7);
         vm.prank(seller);
-        lax.safeTransferFrom(seller, address(raffle), 7, abi.encode(listing));
+        lax.safeTransferFrom(seller, address(raffle), 7, data);
         uint256 id = raffle.raffleCount();
 
         // The collection lets a stranger "send" the held token again. Even with a permit, it is already taken.
-        listing.permit = _permit(stranger, address(lax), 7, listing.permitExpiry);
+        data = _data(stranger, address(lax), 7, listing);
         vm.prank(stranger);
         vm.expectRevert(LabxRaffleV4.NftNotReceived.selector);
-        lax.safeTransferFrom(stranger, address(raffle), 7, abi.encode(listing));
+        lax.safeTransferFrom(stranger, address(raffle), 7, data);
         assertEq(raffle.heldBy(address(lax), 7), id);
         assertEq(raffle.raffleCount(), id);
     }
@@ -306,6 +305,35 @@ contract HostileTest is RaffleFixture {
         vm.prank(alice);
         raffle.withdraw();
         assertEq(usdc.balanceOf(alice), 30e6);
+    }
+
+    /// @dev A payout never fails over what USDC answers. An empty answer counts as paid, as it does for every token library.
+    ///      Any other wrong answer undoes that one transfer and keeps the money for its owner.
+    function test_aStrangeAnswerFromUsdcNeverBlocksThePrize() public {
+        uint256 id = _drawn(0);
+        uint256 snapshot = vm.snapshotState();
+        usdc.setReply(TestUsdc.Reply.Nothing);
+        raffle.settle(id);
+        assertEq(nft.ownerOf(1000), alice);
+        assertEq(usdc.balanceOf(seller), 71.25e6);
+        assertEq(raffle.owed(seller), 0);
+        assertTrue(vm.revertToState(snapshot));
+
+        TestUsdc.Reply[2] memory wrong = [TestUsdc.Reply.False, TestUsdc.Reply.Garbage];
+        for (uint256 i; i < wrong.length; ++i) {
+            snapshot = vm.snapshotState();
+            usdc.setReply(wrong[i]);
+            raffle.settle(id);
+            assertEq(nft.ownerOf(1000), alice);
+            assertEq(usdc.balanceOf(seller), 0);
+            assertEq(raffle.owed(seller), 71.25e6);
+            assertEq(usdc.balanceOf(address(raffle)), 75e6);
+            usdc.setReply(TestUsdc.Reply.True);
+            vm.prank(seller);
+            raffle.withdraw();
+            assertEq(usdc.balanceOf(seller), 71.25e6);
+            assertTrue(vm.revertToState(snapshot));
+        }
     }
 
     /// @dev If USDC ever blocks the raffle contract itself, nothing is lost: payouts are recorded and wait.

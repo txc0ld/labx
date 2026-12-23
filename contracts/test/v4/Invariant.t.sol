@@ -60,20 +60,14 @@ contract InvariantTest is RaffleFixture {
         supply = bound(supply, 1, 12);
         uint256 endsAt = duration % 3 == 0 ? 0 : block.timestamp + bound(duration, 1 hours, 30 days);
         uint256 tokenId = nextToken++;
-        uint256 expiry = block.timestamp + 1 hours;
         LabxRaffleV4.PackageInput[] memory packages = new LabxRaffleV4.PackageInput[](2);
         packages[0] = LabxRaffleV4.PackageInput(uint64(bound(price, 1, 1e12)), 1, uint32(supply));
         packages[1] = LabxRaffleV4.PackageInput(uint64(bound(price / 7, 1, 1e12)), 7, 2);
-        LabxRaffleV4.Listing memory listing = LabxRaffleV4.Listing(
-            uint40(endsAt),
-            uint32(bound(minimum, 1, 4 < supply + 2 ? 4 : supply + 2)),
-            packages,
-            expiry,
-            _permit(from, address(nft), tokenId, expiry)
-        );
+        bytes memory listing = _listing(endsAt, uint32(bound(minimum, 1, 4 < supply + 2 ? 4 : supply + 2)), packages);
+        bytes memory data = _data(from, address(nft), tokenId, listing);
         nft.mint(from, tokenId);
         vm.prank(from);
-        nft.safeTransferFrom(from, address(raffle), tokenId, abi.encode(listing));
+        nft.safeTransferFrom(from, address(raffle), tokenId, data);
         uint256 id = raffle.raffleCount();
         (book[id].tokenId, book[id].feeBps, book[id].lastPhase) = (tokenId, raffle.feeBps(), 1);
         done["list"]++;
@@ -114,12 +108,13 @@ contract InvariantTest is RaffleFixture {
     function doDraw(uint256 which) public {
         (uint256 id, LabxRaffleV4.Raffle memory r) = _pick(which);
         if (id == 0) return;
+        uint256 fee = vrf.calculateRequestPriceNative(200_000, 1);
         vm.prank(stranger);
-        try raffle.draw(id) {
+        try raffle.draw{value: fee}(id) {
             assertTrue(block.timestamp >= r.endsAt && r.entrants >= r.minEntrants, "draw");
             assertFalse(book[id].drawnOnce, "second draw");
             book[id].drawnOnce = true;
-            requestOf[id] = coordinator.lastId();
+            requestOf[id] = vrf.lastId();
             done["draw"]++;
         } catch {}
     }
@@ -127,7 +122,7 @@ contract InvariantTest is RaffleFixture {
     function doAnswer(uint256 which, uint256 word) public {
         (uint256 id, LabxRaffleV4.Raffle memory r) = _pick(which);
         if (id == 0 || requestOf[id] == 0) return;
-        assertTrue(coordinator.fulfill(requestOf[id], word), "callback failed");
+        assertTrue(vrf.fulfill(requestOf[id], word), "callback failed");
         address winner = _raffle(id).winner;
         if (r.winner != address(0)) assertEq(winner, r.winner, "winner changed");
         else if (winner != address(0)) (book[id].winner = winner, done["answer"]++);
@@ -222,33 +217,32 @@ contract InvariantTest is RaffleFixture {
             shouldHold += raffle.owed(actors[i]);
         }
         for (uint256 id = 1; id <= raffle.raffleCount(); ++id) {
-            LabxRaffleV4.Raffle memory r = _raffle(id);
-            Book storage b = book[id];
-            assertEq(r.sales, b.sales, "sales");
-            assertEq(r.entrants, b.entrants, "entrants");
-            assertEq(r.feeBps, b.feeBps, "a listed raffle keeps its fee");
-
-            bool live = r.phase == LabxRaffleV4.Phase.Open || r.phase == LabxRaffleV4.Phase.Drawing
-                || r.phase == LabxRaffleV4.Phase.Drawn;
-            if (live) {
-                shouldHold += b.sales;
-                assertEq(nft.ownerOf(b.tokenId), address(raffle), "prize is held");
-                assertEq(raffle.heldBy(address(nft), b.tokenId), id, "by this raffle");
-            } else {
-                assertEq(raffle.heldBy(address(nft), b.tokenId), 0, "prize is free");
-            }
-            if (r.phase == LabxRaffleV4.Phase.Cancelled) shouldHold += b.sales - b.refunded;
-
-            // A raffle only moves forward, and never leaves Settled or Cancelled.
-            assertGe(uint256(r.phase), b.lastPhase, "phase went back");
-            if (b.lastPhase >= uint256(LabxRaffleV4.Phase.Settled)) {
-                assertEq(uint256(r.phase), b.lastPhase, "reopened");
-            }
-            b.lastPhase = uint256(r.phase);
-
-            _checkEntries(id, r);
+            shouldHold += _checkRaffle(id);
         }
         assertEq(usdc.balanceOf(address(raffle)), shouldHold, "the contract holds exactly what it owes");
+    }
+
+    /// @dev Returns the USDC this raffle should be holding.
+    function _checkRaffle(uint256 id) internal returns (uint256 holds) {
+        LabxRaffleV4.Raffle memory r = _raffle(id);
+        Book storage b = book[id];
+        assertEq(r.entrants, b.entrants, "entrants");
+        assertEq(r.feeBps, b.feeBps, "a listed raffle keeps its fee");
+
+        bool live = r.phase == LabxRaffleV4.Phase.Open || r.phase == LabxRaffleV4.Phase.Drawing
+            || r.phase == LabxRaffleV4.Phase.Drawn;
+        if (live) holds = b.sales;
+        if (r.phase == LabxRaffleV4.Phase.Cancelled) holds = b.sales - b.refunded;
+        assertEq(r.balance, holds, "each raffle knows what it holds");
+        assertEq(raffle.heldBy(address(nft), b.tokenId), live ? id : 0, "a live raffle, and only it, holds the prize");
+        if (live) assertEq(nft.ownerOf(b.tokenId), address(raffle), "prize is held");
+
+        // A raffle only moves forward, and never leaves Settled or Cancelled.
+        assertGe(uint256(r.phase), b.lastPhase, "phase went back");
+        if (b.lastPhase >= uint256(LabxRaffleV4.Phase.Settled)) assertEq(uint256(r.phase), b.lastPhase, "reopened");
+        b.lastPhase = uint256(r.phase);
+
+        _checkEntries(id, r);
     }
 
     function _checkEntries(uint256 id, LabxRaffleV4.Raffle memory r) internal view {

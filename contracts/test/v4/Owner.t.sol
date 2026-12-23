@@ -30,7 +30,7 @@ contract OwnerTest is RaffleFixture {
         vm.expectRevert(LabxRaffleV4.BadConfig.selector);
         new LabxRaffleV4(config);
         config = _config();
-        config.coordinator = makeAddr("not a contract");
+        config.vrf = makeAddr("not a contract");
         vm.expectRevert(LabxRaffleV4.BadConfig.selector);
         new LabxRaffleV4(config);
         config = _config();
@@ -67,7 +67,7 @@ contract OwnerTest is RaffleFixture {
         vm.stopPrank();
         assertEq(_raffle(id).feeBps, 500);
         _twoEntrants(id);
-        coordinator.fulfill(_endAndDraw(id), 0);
+        vrf.fulfill(_endAndDraw(id), 0);
         raffle.settle(id);
         assertEq(usdc.balanceOf(treasury), 3.75e6);
         assertEq(_raffle(_openEnded()).feeBps, 1000);
@@ -96,7 +96,7 @@ contract OwnerTest is RaffleFixture {
         raffle.setPaused(true);
 
         nft.mint(seller, 1);
-        bytes memory data = abi.encode(_listing(1, 0, 1, _packages()));
+        bytes memory data = _data(seller, address(nft), 1, _listing(0, 1, _packages()));
         vm.prank(seller);
         vm.expectRevert(LabxRaffleV4.IsPaused.selector);
         nft.safeTransferFrom(seller, address(raffle), 1, data);
@@ -106,7 +106,7 @@ contract OwnerTest is RaffleFixture {
 
         vm.prank(seller);
         raffle.end(ending);
-        assertTrue(coordinator.fulfill(_endAndDraw(drawing), 0));
+        assertTrue(vrf.fulfill(_endAndDraw(drawing), 0));
         raffle.settle(drawing);
         raffle.cancel(failing);
         raffle.refund(failing, _addresses(alice, bob));
@@ -128,6 +128,8 @@ contract OwnerTest is RaffleFixture {
         raffle.deliver(address(nft), 1000, safe);
         vm.expectRevert(LabxRaffleV4.OnlySelf.selector);
         raffle.deliver(address(usdc), 75e6, safe);
+        vm.expectRevert(LabxRaffleV4.OnlySelf.selector);
+        raffle.sendUsdc(safe, 75e6);
         vm.expectRevert(LabxRaffleV4.NothingOwed.selector);
         raffle.withdraw();
         vm.stopPrank();
@@ -143,6 +145,14 @@ contract OwnerTest is RaffleFixture {
         vm.prank(safe);
         raffle.returnStrayNft(address(nft), 5, alice);
         assertEq(nft.ownerOf(5), alice);
+    }
+
+    /// @dev Without an owner nobody could replace a leaked verifier key.
+    function test_theContractAlwaysHasAnOwner() public {
+        vm.prank(safe);
+        vm.expectRevert(LabxRaffleV4.BadConfig.selector);
+        raffle.renounceOwnership();
+        assertEq(raffle.owner(), safe);
     }
 
     function test_ownershipMovesInTwoSteps() public {
