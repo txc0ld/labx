@@ -132,6 +132,10 @@ describe.runIf(runBrowser)("a purchase in a hurry, or halfway elsewhere", () => 
     expect(await at.chain.balance(first.address)).toBe(95n * USDC);
     expect(await at.chain.balance(second.address)).toBe(80n * USDC);
     expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4"]);
+    // And they are nobody else's.
+    await visit.wallet.switchTo(await seller());
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).waitFor();
+    expect(await visit.page.getByText(/You have \d/).count()).toBe(0);
     await visit.context.close();
   }, 60_000);
 

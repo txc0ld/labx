@@ -260,6 +260,22 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       expect(bought.ok && bought.data.purchases).toEqual([{ buyer: alice.address, entriesEnd: 1n, packageId: 0, quantity: 1 }]);
     });
 
+    it("shows buyers what they have bought when they look a second later", async () => {
+      const { alice } = chain.people;
+      const id = await chain.list(69n, await terms());
+      await chain.mintUsdc(alice.address, 10n * USDC);
+      const position = async () => {
+        const account = await get<"GET /api/accounts/[address]">("account", { address: alice.address });
+        return account.ok ? account.data.positions.find(entry => entry.id === id)?.position : account.error;
+      };
+      expect(await position()).toBeUndefined();
+      const sent = await post<"POST /api/raffles/purchase">("purchase", await signed(alice, id));
+      if (!sent.ok) throw new Error(sent.error);
+      await settled(sent.data.hash);
+      vi.setSystemTime(Date.now() + 1_000);
+      expect(await position()).toEqual({ paid: 10n * USDC, entries: 1n });
+    });
+
     it("sends the purchases of many buyers at the same moment, and one buyer's double click once", async () => {
       const { alice, bob, carol } = chain.people;
       const id = await chain.list(71n, await terms());

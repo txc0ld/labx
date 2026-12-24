@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import type { Address } from "viem";
 import type { Api } from "@/lib/raffle/api";
-import { holdings } from "@/lib/raffle/books";
+import { entriesByBuyer, holdings } from "@/lib/raffle/books";
 import type { Deployment } from "@/lib/raffle/contract";
 import { standing } from "@/lib/raffle/raffle";
 import { entries, short } from "@/lib/site/format";
@@ -10,7 +11,7 @@ import { useChainTime, useLive, type Snapshot } from "@/lib/site/live";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { NotYet } from "../NotYet";
 import { Artwork, Verified } from "./Artwork";
-import { BuyPanel } from "./BuyPanel";
+import { BuyPanel, type Wish } from "./BuyPanel";
 import { CheckRaffle } from "./CheckRaffle";
 import { Lines } from "./Lines";
 import { Outcome } from "./Outcome";
@@ -18,6 +19,9 @@ import { Progress } from "./Progress";
 import { SellerPanel } from "./SellerPanel";
 import { Ends } from "./Status";
 import { WaitingMoney } from "./Waiting";
+
+/** Entries are only ever added, so of several answers the one with the most is the newest. */
+const newest = (...answers: bigint[]) => answers.reduce((a, b) => (a > b ? a : b));
 
 export function RafflePage({
   id,
@@ -41,14 +45,24 @@ export function RafflePage({
 
   const funds = account.snapshot?.data.funds ?? null;
   const position = account.snapshot?.data.positions.find(entry => entry.id === BigInt(id))?.position ?? null;
-  const held = position?.entries ?? 0n;
   const purchaseCount = snapshot?.data.raffle.purchaseCount ?? 0;
   const purchases = useLive("GET /api/raffles/[id]/purchases", `/api/raffles/${id}/purchases`, {
     seconds: 10,
     enough: data => data.purchases.length >= purchaseCount
   });
   const list = purchases.snapshot?.data.purchases ?? null;
-  const mine = useMemo(() => list && holdings(list).filter(({ buyer }) => buyer === address), [list, address]);
+  const mine = useMemo(() => holdings(list ?? []).filter(({ buyer }) => buyer === address), [list, address]);
+  const listed = useMemo(() => entriesByBuyer(list ?? []), [list]);
+  /** What each account's purchases on this page have shown. */
+  const [bought, setBought] = useState<Record<Address, bigint>>({});
+  /** The entries that accounts are known to have without the list. */
+  const known = address ? { ...bought, [address]: newest(position?.entries ?? 0n, bought[address] ?? 0n) } : bought;
+  /** As long as the list is without some of them, it is an older answer. */
+  const behind = (Object.keys(known) as Address[]).some(who => known[who] > (listed.get(who) ?? 0n));
+  /** The entries this visitor has. */
+  const held = address ? newest(known[address], listed.get(address) ?? 0n) : 0n;
+  /** What the visitor has filled in. It is theirs and not the account's, so it stays while they connect a wallet. */
+  const [wish, setWish] = useState<Wish>({ packageId: null, quantity: 1, agreed: false });
 
   if (at !== "ready") {
     return (
@@ -64,6 +78,8 @@ export function RafflePage({
   const stands = standing(raffle, now);
   const selling = stands.is === "selling";
   const isSeller = address === raffle.seller;
+  /** All entries sold. A total without entries that the page knows of would promise too much. */
+  const sold = behind ? null : newest(raffle.totalEntries, list?.at(-1)?.entriesEnd ?? 0n);
 
   return (
     <article className="raffle device">
@@ -94,7 +110,7 @@ export function RafflePage({
         {selling && held > 0n && (
           <p className="notice good">
             You have {entries(held)}
-            {mine && mine.length > 0 && mine.length <= 3
+            {!behind && mine.length <= 3
               ? `: ${mine.map(({ first, last }) => (first === last ? `number ${first}` : `numbers ${first} to ${last}`)).join(", ")}.`
               : "."}
           </p>
@@ -109,9 +125,13 @@ export function RafflePage({
             selling={selling}
             paused={item.paused}
             held={held}
+            sold={sold}
             funds={funds}
             now={now}
-            onDone={() => {
+            wish={wish}
+            onWish={setWish}
+            onRest={purchase => {
+              if (purchase) setBought(all => ({ ...all, [purchase.buyer]: purchase.has }));
               void refresh();
               void refreshAccount();
               void purchases.refresh();
@@ -119,13 +139,13 @@ export function RafflePage({
           />
         )}
         {stands.is !== "selling" ? (
-          <Outcome raffle={raffle} stands={stands} picture={nft.image} position={position} owed={funds?.owed ?? null} />
+          <Outcome raffle={raffle} stands={stands} picture={nft.image} held={held} position={position} owed={funds?.owed ?? null} />
         ) : (
           isSeller && <SellerPanel raffle={raffle} deployment={deployment} now={now} readRaffle={readRaffle} />
         )}
       </div>
       <div className="raffle-more">
-        <CheckRaffle item={item} purchases={list} reading={purchases.at} />
+        <CheckRaffle item={item} purchases={behind ? null : list} reading={list && behind ? "loading" : purchases.at} />
         <p className="small soft">
           Raffle {id}, sold by {short(raffle.seller)}. LABx keeps {raffle.feeBps / 100}% of its sales. Its terms can&apos;t change.
         </p>

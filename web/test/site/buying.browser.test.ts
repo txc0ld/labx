@@ -1,9 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { TERMS } from "./harness";
+import { TERMS, testWallet, visitor } from "./harness";
 import { agree, choose, isIn, runBrowser, sees, USDC, world } from "./people";
 
 describe.runIf(runBrowser)("buying a package", () => {
   const { at, buyer, seller, listed, open } = world();
+
+  it("keeps what someone has filled in while they connect a wallet", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const wallet = testWallet(at.chain, who);
+    const { page, context } = await visitor(at.browser, at.site, wallet);
+    await page.goto(`/raffle/${id}`);
+    await choose(page, "Bronze");
+    await page.getByRole("button", { name: "One more" }).click();
+    await agree(page);
+    await page.getByRole("button", { name: "Connect wallet to enter" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Test Wallet" }).click();
+    await page.getByRole("button", { name: "Buy for 40 USDC" }).click({ timeout: 10_000 });
+    await isIn(page);
+    await sees(page, "10 entries added.");
+    expect(wallet.asks()).toEqual(["eth_requestAccounts", "eth_signTypedData_v4"]);
+    expect(await at.chain.balance(who.address)).toBe(60n * USDC);
+    // Every purchase needs its own yes to the rules.
+    await page.getByRole("button", { name: "Buy more" }).click();
+    expect(await page.getByRole("checkbox", { name: /18 or older/ }).isChecked()).toBe(false);
+    await context.close();
+  }, 60_000);
 
   it("charges once when the answer is lost, whatever the buyer does next", async () => {
     const [who, other] = [await buyer(), await seller()];
@@ -245,23 +267,88 @@ describe.runIf(runBrowser)("buying a package", () => {
   }, 60_000);
 
   it("keeps the last Entry packages for new entrants", async () => {
-    const [who, newcomer, other] = [await buyer(), await buyer(), await seller()];
+    const [who, newcomer, late, other] = [await buyer(), await buyer(), await buyer(), await seller()];
     const packages = [
       { price: 5n * USDC, entries: 1, supply: 3 },
       { price: 20n * USDC, entries: 5, supply: 4 }
     ];
     const id = await listed(other, { minEntrants: 3, packages });
-    await at.chain.rpc("anvil_setBalance", [who.address, "0x8ac7230489e80000"]);
-    await at.chain.approve(who, 5n * USDC);
-    await at.chain.call(who, "buy", [id, 0n, 1, TERMS]);
+    const enter = async (account: typeof who) => {
+      await at.chain.rpc("anvil_setBalance", [account.address, "0x8ac7230489e80000"]);
+      await at.chain.approve(account, 5n * USDC);
+      await at.chain.call(account, "buy", [id, 0n, 1, TERMS]);
+    };
+    await enter(who);
     const again = await open(who, `/raffle/${id}`);
     await sees(again.page, "The last 2 are kept for new entrants");
     expect(await again.page.getByRole("radio", { name: /Entry/ }).isDisabled()).toBe(true);
     expect(await again.page.getByRole("radio", { name: /Bronze/ }).isDisabled()).toBe(false);
     const fresh = await open(newcomer, `/raffle/${id}`);
     expect(await fresh.page.getByRole("radio", { name: /Entry/ }).isDisabled()).toBe(false);
+    // Whichever account the wallet turns to, the page starts from what that one can buy.
+    await again.wallet.switchTo(newcomer);
+    await again.page.getByRole("button", { name: "Buy for 5 USDC" }).waitFor({ timeout: 10_000 });
+    await enter(late);
+    await again.wallet.switchTo(late);
+    await again.page.getByRole("button", { name: "Buy for 20 USDC" }).waitFor({ timeout: 10_000 });
     await again.context.close();
     await fresh.context.close();
+  }, 60_000);
+
+  it("keeps to the package that someone has clicked, also when it was the one proposed", async () => {
+    const [who, fast, other] = [await buyer(), await seller(), await seller()];
+    const packages = [
+      { price: 5n * USDC, entries: 1, supply: 1 },
+      { price: 20n * USDC, entries: 5, supply: 4 }
+    ];
+    const id = await listed(other, { minEntrants: 1, packages });
+    const visit = await open(who, `/raffle/${id}`);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).waitFor();
+    await choose(visit.page, "Entry");
+    await at.chain.mintUsdc(fast.address, 5n * USDC);
+    await at.chain.approve(fast, 5n * USDC);
+    await at.chain.call(fast, "buy", [id, 0n, 1, TERMS]);
+    await sees(visit.page, "That package is gone. Choose another one.");
+    await visit.context.close();
+  }, 60_000);
+
+  it("never promises a better chance than there is, whichever answer is older", async () => {
+    const [who, first, second, other] = [await buyer(), await seller(), await seller(), await seller()];
+    const id = await listed(other, { minEntrants: 1, packages: [{ price: 5n * USDC, entries: 1, supply: 20 }] });
+    const enter = async (account: typeof first) => {
+      await at.chain.mintUsdc(account.address, 5n * USDC);
+      await at.chain.approve(account, 5n * USDC);
+      await at.chain.call(account, "buy", [id, 0n, 1, TERMS]);
+    };
+    await enter(first);
+    const { page, context, wallet } = await open(who, `/raffle/${id}`);
+    const keep = async (path: string) => {
+      const body = await (await page.request.get(path)).text();
+      await page.route(`**${path}`, route => route.fulfill({ contentType: "application/json", body }));
+    };
+    // The list stays without the second one's entry, and later the raffle stays without this buyer's.
+    await keep(`/api/raffles/${id}/purchases`);
+    await enter(second);
+    await sees(page, "2 entrants");
+    await sees(page, "With the entries sold so far it would be 1 in 3.");
+    await keep(`/api/raffles/${id}`);
+    await agree(page);
+    await page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await isIn(page);
+    await page.getByRole("button", { name: "Buy more" }).click();
+    await sees(page, "even if every package sells.");
+    expect(await page.getByText("With the entries sold so far").allInnerTexts()).toEqual([]);
+    // Nor to that visitor's other account. The page has seen the purchase, whoever looks at it now.
+    const next = await buyer();
+    await wallet.switchTo(next);
+    await page.getByRole("banner").getByLabel(`Wallet ${next.address}`).waitFor();
+    await sees(page, "even if every package sells.");
+    expect(await page.getByText("With the entries sold so far").allInnerTexts()).toEqual([]);
+    await page.unrouteAll();
+    await page.reload();
+    // One of four.
+    await sees(page, "With the entries sold so far it would be 1 in 4.");
+    await context.close();
   }, 60_000);
 
   it("shows a pause before anyone signs anything", async () => {
