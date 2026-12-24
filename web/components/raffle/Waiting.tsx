@@ -32,7 +32,7 @@ export function WaitingMoney({
       await until(() => wentThrough(hash), 180);
     } catch (error) {
       const wallet = error instanceof WalletProblem && error.kind !== "refused";
-      const refused = "That wasn't sent. USDC may still refuse this wallet. What is waiting here stays safe.";
+      const refused = "That didn't go through. USDC may still refuse this wallet. What is waiting here stays safe.";
       setProblem(wallet ? whatHappened(error, "", "Look at this page again in a minute.") : refused);
     } finally {
       setSays(null);

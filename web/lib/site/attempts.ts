@@ -14,8 +14,8 @@ export type Attempt = {
   adds: bigint;
 } & (SignedAttempt | OwnAttempt);
 
-/** Sent by LABx. `asked` is the chain's time when LABx was last given it. From then on it may be on its way. */
-type SignedAttempt = { kind: "signed"; order: Order; signature: Hex; asked?: number };
+/** Sent by LABx. Once LABx has been `asked`, it may be on its way, whatever LABx answers. */
+type SignedAttempt = { kind: "signed"; order: Order; signature: Hex; asked?: true };
 /** Sent from the buyer's own wallet. No hash yet means the wallet had been asked and had not answered. */
 type OwnAttempt = { kind: "own"; hash: Hex | null };
 

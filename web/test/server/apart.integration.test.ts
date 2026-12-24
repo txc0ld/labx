@@ -13,8 +13,9 @@ describe.runIf(runChain)("nodes that are a block apart", () => {
   let chain: RaffleChain;
   let id: bigint;
   let bought: { order: Order; signature: Hex };
-  /** The last block that knows nothing of the purchase. */
+  /** The last block that knows nothing of the purchase, and one from minutes earlier, when the buyer had no USDC. */
   let before: Hex;
+  let long: Hex;
   let raffles: typeof import("@/lib/server/raffles");
   let sendPurchase: (typeof import("@/lib/server/purchase"))["sendPurchase"];
 
@@ -31,6 +32,8 @@ describe.runIf(runChain)("nodes that are a block apart", () => {
       packages: [{ price: 10n * USDC, entries: 1, supply: 5 }]
     });
     await manyRaffles(200n);
+    long = toHex(await chain.client.getBlockNumber());
+    await chain.warp(5 * 60);
     await chain.mintUsdc(alice.address, 10n * USDC);
     const terms = (await import("@/lib/raffle/agreement")).RULES_HASH;
     const validBefore = BigInt((await chain.now()) + 900);
@@ -59,11 +62,11 @@ describe.runIf(runChain)("nodes that are a block apart", () => {
   }
 
   /** Every other question goes to a node that has not seen the purchase yet. */
-  function apart(first: number) {
+  function apart(first: number, behind = before) {
     const real = globalThis.fetch;
     let turn = first;
     const ask = (question: Question) =>
-      question.method === "eth_call" && turn++ % 2 ? { ...question, params: [question.params[0], before] } : question;
+      question.method === "eth_call" && turn++ % 2 ? { ...question, params: [question.params[0], behind] } : question;
     vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const asked = JSON.parse(String(init?.body)) as Question | Question[];
       return real(input, { ...init, body: JSON.stringify(Array.isArray(asked) ? asked.map(ask) : ask(asked)) });
@@ -79,6 +82,15 @@ describe.runIf(runChain)("nodes that are a block apart", () => {
     // Either it knows, or it cannot say. A Refusal is what the page would show as "Nothing was charged".
     if (answer instanceof Error) expect(answer.constructor.name).not.toBe("Refusal");
     else expect(answer.hash).toBeNull();
+  });
+
+  it.each([0, 1])("judges a no by the time of the very block it comes from (%i)", async first => {
+    apart(first, long);
+    const answer = await sendPurchase(bought).then(
+      ({ data }) => data.hash,
+      (error: Error) => error.message
+    );
+    expect(answer).toBe(first ? "The node is behind." : null);
   });
 
   it("does not take a no from a node that is behind the buyer's signature", async () => {
