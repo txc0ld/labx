@@ -3,7 +3,6 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   distDir: process.env.LABX_NEXT_DIST_DIR ?? ".next",
   reactStrictMode: true,
-  env: { DISABLE_GLOBAL_CORE: "true" },
   poweredByHeader: false,
   // ESLint runs in CI (npm run lint), not inside next build, so a lint finding never fails a deploy.
   eslint: { ignoreDuringBuilds: true },
@@ -11,7 +10,7 @@ const nextConfig: NextConfig = {
     formats: ["image/avif", "image/webp"]
   },
   async headers() {
-    // Nothing frames LABx, so no other site can overlay its Create, Approve or List buttons.
+    // Nothing frames LABx, so no other site can lay something over its buttons.
     return [
       {
         source: "/:path*",
@@ -24,7 +23,20 @@ const nextConfig: NextConfig = {
     ];
   },
   async redirects() {
-    return [{ source: "/terms", destination: "/legal", permanent: true }];
+    const moved: Record<string, string> = {
+      "/terms": "/rules",
+      "/legal": "/rules",
+      "/guide": "/how-it-works",
+      "/fairness": "/how-it-works",
+      "/membership": "/how-it-works",
+      "/eligibility": "/how-it-works",
+      "/seller/:rest*": "/sell",
+      "/profile/:rest*": "/my",
+      "/piece/:rest*": "/",
+      "/notifications": "/",
+      "/review/:rest*": "/"
+    };
+    return Object.entries(moved).map(([source, destination]) => ({ source, destination, permanent: true }));
   }
 };
 

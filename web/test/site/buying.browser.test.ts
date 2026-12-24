@@ -1,0 +1,202 @@
+import { describe, expect, it } from "vitest";
+import { TERMS } from "./harness";
+import { agree, choose, isIn, runBrowser, sees, USDC, world } from "./people";
+
+describe.runIf(runBrowser)("buying a package", () => {
+  const { at, buyer, seller, listed, open } = world();
+
+  it("charges once when the answer is lost, whatever the buyer does next", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    // LABx sends the purchase, and its answer never arrives.
+    await visit.page.route("**/api/raffles/purchase", async route => {
+      await route.fetch();
+      await route.abort();
+    });
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    // Nobody has to do anything, and nobody is told that something went wrong.
+    await isIn(visit.page);
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4"]);
+    expect(await at.chain.balance(who.address)).toBe(95n * USDC);
+    expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1 });
+    await visit.context.close();
+  }, 60_000);
+
+  it("carries on with the same purchase after a reload, without asking again", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    await visit.page.route("**/api/raffles/purchase", route => route.abort());
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await sees(visit.page, "LABx can't be reached right now.");
+    expect((await at.chain.read(id)).purchaseCount).toBe(0);
+    await visit.page.unroute("**/api/raffles/purchase");
+    await visit.page.reload();
+    await isIn(visit.page);
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4"]);
+    expect(await at.chain.balance(who.address)).toBe(95n * USDC);
+    // It is over: another reload does not bring it back.
+    await visit.page.reload();
+    await sees(visit.page, "You have 1 entry");
+    expect(await visit.page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("labx.purchase")))).toEqual([]);
+    await visit.context.close();
+  }, 60_000);
+
+  it("lets the buyer send the same purchase themselves when LABx cannot", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    await at.chain.rpc("anvil_setBalance", [who.address, "0x8ac7230489e80000"]);
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    await visit.page.route("**/api/raffles/purchase", route =>
+      route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ ok: false, error: "LABx is out." }) })
+    );
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await sees(visit.page, "LABx is out.");
+    await visit.page.getByRole("button", { name: "Send it from my wallet" }).click();
+    await isIn(visit.page);
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4", "eth_sendTransaction"]);
+    expect(await at.chain.balance(who.address)).toBe(95n * USDC);
+    await visit.context.close();
+  }, 60_000);
+
+  it("shows a purchase under way in a second tab instead of selling twice", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    const tab = await visit.context.newPage();
+    await tab.goto(`/raffle/${id}`);
+    await tab.getByRole("button", { name: "Buy for 5 USDC" }).waitFor();
+    let release = () => {};
+    const held = new Promise<void>(done => (release = done));
+    await visit.context.route("**/api/raffles/purchase", async route => {
+      await held;
+      await route.continue();
+    });
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await sees(tab, "Sending your purchase");
+    release();
+    await isIn(visit.page);
+    await isIn(tab);
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4"]);
+    expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1, balance: 5n * USDC });
+    await visit.context.close();
+  }, 60_000);
+
+  it("goes back to where it was when the buyer says no", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    visit.wallet.refuseNext("eth_signTypedData_v4");
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await sees(visit.page, "Cancelled in your wallet. Nothing was sent.");
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await isIn(visit.page);
+    expect((await at.chain.read(id)).purchaseCount).toBe(1);
+    await visit.context.close();
+  }, 60_000);
+
+  it("offers two steps to a wallet that cannot sign a payment", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    await at.chain.rpc("anvil_setBalance", [who.address, "0x8ac7230489e80000"]);
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    visit.wallet.failAlways("eth_signTypedData_v4", { code: -32601, message: "Method not supported" });
+    await agree(visit.page);
+    await choose(visit.page, "Bronze");
+    await visit.page.getByRole("button", { name: "One more" }).click();
+    await visit.page.getByRole("button", { name: "Buy for 40 USDC" }).click();
+    await visit.page.getByRole("button", { name: "Pay in two steps instead" }).click();
+    await isIn(visit.page);
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4", "eth_sendTransaction", "eth_sendTransaction"]);
+    expect(await at.chain.balance(who.address)).toBe(60n * USDC);
+    expect((await at.chain.read(id)).totalEntries).toBe(10n);
+    // The first one used up exactly what it allowed, so the next one has to allow its own price.
+    await visit.page.getByRole("button", { name: "Buy more" }).click();
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 40 USDC" }).click();
+    await visit.page.getByRole("button", { name: "Pay in two steps instead" }).click();
+    await isIn(visit.page);
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4", "eth_sendTransaction", "eth_sendTransaction"]);
+    expect(await at.chain.balance(who.address)).toBe(20n * USDC);
+    await visit.context.close();
+  }, 60_000);
+
+  it("moves the wallet to the right network first, once", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    visit.wallet.onNetwork(1);
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await isIn(visit.page);
+    expect(visit.wallet.asks()).toEqual(["wallet_switchEthereumChain", "eth_signTypedData_v4"]);
+    await visit.context.close();
+  }, 60_000);
+
+  it("says what is missing before it asks for anything", async () => {
+    const [who, other] = [await buyer(3n * USDC), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    await sees(visit.page, "You have 3 USDC and need 5.");
+    expect(await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).isDisabled()).toBe(true);
+    await at.chain.mintUsdc(who.address, 2n * USDC);
+    await visit.page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("button[type=submit]")?.disabled, null, {
+      timeout: 20_000
+    });
+    // Without agreeing to the rules nothing happens either.
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    expect(visit.wallet.asks()).toEqual([]);
+    await visit.context.close();
+  }, 60_000);
+
+  it("keeps the last Entry packages for new entrants", async () => {
+    const [who, newcomer, other] = [await buyer(), await buyer(), await seller()];
+    const packages = [
+      { price: 5n * USDC, entries: 1, supply: 3 },
+      { price: 20n * USDC, entries: 5, supply: 4 }
+    ];
+    const id = await listed(other, { minEntrants: 3, packages });
+    await at.chain.rpc("anvil_setBalance", [who.address, "0x8ac7230489e80000"]);
+    await at.chain.approve(who, 5n * USDC);
+    await at.chain.call(who, "buy", [id, 0n, 1, TERMS]);
+    const again = await open(who, `/raffle/${id}`);
+    await sees(again.page, "The last 2 are kept for new entrants");
+    expect(await again.page.getByRole("radio", { name: /Entry/ }).isDisabled()).toBe(true);
+    expect(await again.page.getByRole("radio", { name: /Bronze/ }).isDisabled()).toBe(false);
+    const fresh = await open(newcomer, `/raffle/${id}`);
+    expect(await fresh.page.getByRole("radio", { name: /Entry/ }).isDisabled()).toBe(false);
+    await again.context.close();
+    await fresh.context.close();
+  }, 60_000);
+
+  it("shows a pause before anyone signs anything", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    // This wallet has to pay the network for a purchase, so it is no longer offered one that would be refused.
+    visit.wallet.failAlways("eth_signTypedData_v4", { code: -32601, message: "Method not supported" });
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    const twoSteps = visit.page.getByRole("button", { name: "Pay in two steps instead" });
+    await twoSteps.waitFor();
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4"]);
+    await at.chain.call(at.chain.owner, "setPaused", [true]);
+    await sees(visit.page, "LABx has paused purchases for now.");
+    expect(await twoSteps.count()).toBe(0);
+    expect(await visit.page.getByRole("button", { name: "Purchases are paused" }).isDisabled()).toBe(true);
+    await visit.page.goto("/sell");
+    await sees(visit.page, "LABx has paused new raffles for now.");
+    expect(await visit.page.getByRole("button", { name: "Listing is paused" }).isDisabled()).toBe(true);
+    await visit.page.goto("/");
+    await sees(visit.page, "LABx has paused buying and listing for now.");
+    expect(visit.wallet.asks()).toEqual([]);
+    await at.chain.call(at.chain.owner, "setPaused", [false]);
+    await visit.context.close();
+  }, 60_000);
+});

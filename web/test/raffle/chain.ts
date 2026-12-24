@@ -1,0 +1,209 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { resolve } from "node:path";
+import {
+  createPublicClient,
+  createWalletClient,
+  getAddress,
+  http,
+  keccak256,
+  parseAbi,
+  toHex,
+  type Abi,
+  type Address,
+  type Hex,
+  type PrivateKeyAccount
+} from "viem";
+import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts";
+import { foundry } from "viem/chains";
+import { nftAbi, raffleAbi, usdcAbi, type Deployment } from "@/lib/raffle/contract";
+import { listingTransaction, permitTypedData, type ListingTerms } from "@/lib/raffle/listing";
+import { parseRaffle, type Raffle } from "@/lib/raffle/raffle";
+import { MULTICALL3, MULTICALL3_CODE } from "./multicall3";
+
+const mocks = parseAbi([
+  "function mint(address to, uint256 amount)",
+  "function setPaused(bool next)",
+  "function setBlocked(address account, bool value)",
+  "function cancelAuthorization(bytes32 nonce)",
+  "function calculateRequestPriceNative(uint32 callbackGas, uint32 words) view returns (uint256)",
+  "function estimateRequestPriceNative(uint32 callbackGas, uint32 words, uint256 gasPrice) view returns (uint256)",
+  "function lastId() view returns (uint256)",
+  "function fulfill(uint256 id, uint256 word) returns (bool ok)",
+  "function mint() returns (uint256 tokenId)",
+  "function totalSupply() view returns (uint256)"
+]);
+
+type Artifact = { abi: Abi; bytecode: { object: Hex } };
+
+export function artifact(file: string, name: string): Artifact {
+  return JSON.parse(readFileSync(resolve(process.cwd(), `../contracts/out/${file}/${name}.json`), "utf8"));
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((done, reject) => {
+    const server = createServer();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const at = server.address();
+      if (!at || typeof at === "string") return reject(new Error("No free port."));
+      server.close(() => done(at.port));
+    });
+  });
+}
+
+export const testKey = (name: string): Hex => keccak256(toHex(`LABx test account: ${name}`));
+const key = (name: string) => privateKeyToAccount(testKey(name));
+
+/** A local chain with the raffle contract, test USDC, a test collection and a stand-in for Chainlink. */
+export async function raffleChain() {
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
+  const node: ChildProcess = spawn("anvil", ["--host", "127.0.0.1", "--port", String(port), "--silent"], { stdio: "ignore" });
+  const client = createPublicClient({ chain: foundry, transport: http(url), pollingInterval: 20, cacheTime: 0 });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await client.getBlockNumber();
+      break;
+    } catch (error) {
+      if (attempt > 200) {
+        node.kill();
+        throw error;
+      }
+      await new Promise(done => setTimeout(done, 25));
+    }
+  }
+  const rpc = (method: string, params: unknown[] = []) => client.request({ method, params } as never);
+  await rpc("anvil_setCode", [MULTICALL3, MULTICALL3_CODE]);
+
+  const people = { seller: key("seller"), alice: key("alice"), bob: key("bob"), carol: key("carol"), runner: key("runner") };
+  const owner = key("owner"),
+    treasury = key("treasury"),
+    verifier = key("verifier");
+  for (const account of [...Object.values(people), owner]) await rpc("anvil_setBalance", [account.address, toHex(10n ** 20n)]);
+  // The deployer is Anvil's own first account, so it never shares an address with a person in a test.
+  const deployer = mnemonicToAccount("test test test test test test test test test test test junk");
+  const wallet = (account: PrivateKeyAccount | typeof deployer) => createWalletClient({ account, chain: foundry, transport: http(url) });
+
+  async function mined(hash: Hex) {
+    const receipt = await client.waitForTransactionReceipt({ hash });
+    if (receipt.status !== "success") throw new Error(`Transaction ${hash} failed.`);
+    return receipt;
+  }
+  async function deploy(file: string, name: string, args: readonly unknown[] = []): Promise<Address> {
+    const { abi, bytecode } = artifact(file, name);
+    const receipt = await mined(await wallet(deployer).deployContract({ abi, bytecode: bytecode.object, args } as never));
+    if (!receipt.contractAddress) throw new Error(`${name} was not created.`);
+    return getAddress(receipt.contractAddress);
+  }
+
+  const usdc = await deploy("Fixture.sol", "TestUsdc");
+  const nft = await deploy("Fixture.sol", "TestNft");
+  const vrf = await deploy("Fixture.sol", "TestVrf");
+  const config = { owner: owner.address, treasury: treasury.address, verifier: verifier.address, feeBps: 500, usdc, vrf };
+  const raffle = await deploy("LabxRaffleV4.sol", "LabxRaffleV4", [config]);
+  const art = await deploy("LabxTestArt.sol", "LabxTestArt");
+  const deployment: Deployment = { chainId: foundry.id, raffle, block: 0n, usdc, usdcName: "USDC", vrf };
+  await mined(await wallet(owner).writeContract({ address: raffle, abi: mocks, functionName: "setPaused", args: [false] }));
+
+  const now = async () => Number((await client.getBlock()).timestamp);
+
+  return {
+    client,
+    url,
+    deployment,
+    nft,
+    /** The free test NFTs, as anyone can mint them on Sepolia. */
+    art,
+    people,
+    treasury,
+    verifier,
+    owner,
+    wallet,
+    mined,
+    now,
+    rpc,
+    close: () => node.kill(),
+
+    async warp(seconds: number) {
+      await rpc("evm_increaseTime", [seconds]);
+      await rpc("evm_mine");
+    },
+    async read(id: bigint): Promise<Raffle> {
+      const found = parseRaffle(id, await client.readContract({ address: raffle, abi: raffleAbi, functionName: "getRaffle", args: [id] }));
+      if (!found) throw new Error(`There is no raffle ${id}.`);
+      return found;
+    },
+    /** Sends a transaction to the raffle contract and waits for it. */
+    async call(account: PrivateKeyAccount, functionName: string, args: readonly unknown[], value?: bigint) {
+      return mined(
+        await wallet(account).writeContract({ address: raffle, abi: [...raffleAbi, ...mocks], functionName, args, value } as never)
+      );
+    },
+    /** Pauses the contract with a transaction that goes to the front of the next block. Does not wait for it. */
+    async pauseFirst() {
+      const fees = { maxFeePerGas: 10n ** 12n, maxPriorityFeePerGas: 10n ** 11n, gas: 200_000n };
+      await wallet(owner).writeContract({ address: raffle, abi: mocks, functionName: "setPaused", args: [true], ...fees });
+    },
+    balance: (account: Address) => client.readContract({ address: usdc, abi: usdcAbi, functionName: "balanceOf", args: [account] }),
+    ownerOf: (tokenId: bigint, collection: Address = nft) =>
+      client.readContract({ address: collection, abi: nftAbi, functionName: "ownerOf", args: [tokenId] }),
+    /** How many test NFTs there are, which is also the number of the newest. */
+    artCount: () => client.readContract({ address: art, abi: mocks, functionName: "totalSupply" }),
+    async mintUsdc(to: Address, amount: bigint) {
+      await mined(await wallet(deployer).writeContract({ address: usdc, abi: mocks, functionName: "mint", args: [to, amount] }));
+    },
+    async mintNft(to: Address, tokenId: bigint) {
+      await mined(await wallet(deployer).writeContract({ address: nft, abi: mocks, functionName: "mint", args: [to, tokenId] }));
+    },
+    async mintArt(account: PrivateKeyAccount) {
+      await mined(await wallet(account).writeContract({ address: art, abi: mocks, functionName: "mint" }));
+    },
+    async block(account: Address, value: boolean) {
+      await mined(await wallet(deployer).writeContract({ address: usdc, abi: mocks, functionName: "setBlocked", args: [account, value] }));
+    },
+    /** Takes back a payment that was signed but not collected yet. */
+    async cancelPayment(account: PrivateKeyAccount, nonce: Hex) {
+      await mined(await wallet(account).writeContract({ address: usdc, abi: mocks, functionName: "cancelAuthorization", args: [nonce] }));
+    },
+    async approve(account: PrivateKeyAccount, amount: bigint) {
+      await mined(await wallet(account).writeContract({ address: usdc, abi: usdcAbi, functionName: "approve", args: [raffle, amount] }));
+    },
+    /** LABx's signature for a listing, as its server gives it. */
+    async permit(seller: Address, tokenId: bigint, terms: ListingTerms, collection: Address = nft) {
+      const expiresAt = BigInt((await now()) + 3600);
+      const signature = await verifier.signTypedData(permitTypedData({ deployment, seller, nft: collection, tokenId, terms, expiresAt }));
+      return { expiresAt, signature };
+    },
+    /** Lists an NFT the seller already has, in one transaction. */
+    async listOwned(seller: PrivateKeyAccount, collection: Address, tokenId: bigint, terms: ListingTerms): Promise<bigint> {
+      const permit = await this.permit(seller.address, tokenId, terms, collection);
+      await mined(
+        await wallet(seller).sendTransaction(
+          listingTransaction({ raffle, seller: seller.address, nft: collection, tokenId, terms, permit })
+        )
+      );
+      return client.readContract({ address: raffle, abi: raffleAbi, functionName: "raffleCount" });
+    },
+    /** Mints an NFT to the seller and lists it. */
+    async list(tokenId: bigint, terms: ListingTerms, seller: PrivateKeyAccount = people.seller): Promise<bigint> {
+      await this.mintNft(seller.address, tokenId);
+      return this.listOwned(seller, nft, tokenId, terms);
+    },
+    deploy,
+    async drawFee(gasPrice: bigint) {
+      const gas = await client.readContract({ address: raffle, abi: raffleAbi, functionName: "CALLBACK_GAS" });
+      return client.readContract({ address: vrf, abi: mocks, functionName: "estimateRequestPriceNative", args: [gas, 1, gasPrice] });
+    },
+    /** Answers the latest draw as Chainlink would, always with enough gas for the callback. */
+    async answer(word: bigint) {
+      const id = await client.readContract({ address: vrf, abi: mocks, functionName: "lastId" });
+      await mined(
+        await wallet(deployer).writeContract({ address: vrf, abi: mocks, functionName: "fulfill", args: [id, word], gas: 1_000_000n })
+      );
+    }
+  };
+}
+
+export type RaffleChain = Awaited<ReturnType<typeof raffleChain>>;

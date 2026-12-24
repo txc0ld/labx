@@ -4,7 +4,6 @@ import { partnerOffer } from "@/lib/offers";
 
 export const metadata: Metadata = { title: "SeatMap Pro discount" };
 
-export default function SeatMapOfferPage() {
-  const offer = partnerOffer("seatmap");
-  return <OfferDetail offer={offer} />;
+export default function Page() {
+  return <OfferDetail offer={partnerOffer("seatmap")} />;
 }

@@ -1,0 +1,66 @@
+import { type Address, type PublicClient } from "viem";
+import { raffleAbi, usdcAbi, type Deployment } from "./contract";
+import type { Purchase } from "./books";
+import { parseRaffle, type Raffle } from "./raffle";
+
+type Client = Pick<PublicClient, "readContract" | "getBlock">;
+
+/** Reads made at the same moment go out as one request when the client batches them, so these are plain parallel reads. */
+export async function readRaffle(client: Client, deployment: Deployment, id: bigint, blockNumber?: bigint): Promise<Raffle | null> {
+  const question = { address: deployment.raffle, abi: raffleAbi, functionName: "getRaffle", args: [id], blockNumber } as const;
+  return parseRaffle(id, await client.readContract(question));
+}
+
+/** Every raffle's id, newest first. */
+export async function readIds(client: Client, deployment: Deployment): Promise<bigint[]> {
+  const count = await client.readContract({ address: deployment.raffle, abi: raffleAbi, functionName: "raffleCount" });
+  return Array.from({ length: Number(count) }, (_, index) => count - BigInt(index));
+}
+
+export type Position = {
+  /** What a refund would return. Zero once refunded. */
+  paid: bigint;
+  entries: bigint;
+};
+
+export async function readPosition(client: Client, deployment: Deployment, id: bigint, account: Address): Promise<Position> {
+  const [paid, entries] = await client.readContract({
+    address: deployment.raffle,
+    abi: raffleAbi,
+    functionName: "entrantOf",
+    args: [id, account]
+  });
+  return { paid, entries };
+}
+
+export type Funds = { usdc: bigint; owed: bigint };
+
+export async function readFunds(client: Client, deployment: Deployment, account: Address): Promise<Funds> {
+  const [usdc, owed] = await Promise.all([
+    client.readContract({ address: deployment.usdc, abi: usdcAbi, functionName: "balanceOf", args: [account] }),
+    client.readContract({ address: deployment.raffle, abi: raffleAbi, functionName: "owed", args: [account] })
+  ]);
+  return { usdc, owed };
+}
+
+const PAGE = 500;
+
+/** Every purchase of a raffle, oldest first. */
+export async function readPurchases(
+  client: Client,
+  deployment: Deployment,
+  raffle: Pick<Raffle, "id" | "purchaseCount">
+): Promise<Purchase[]> {
+  const starts = Array.from({ length: Math.ceil(raffle.purchaseCount / PAGE) }, (_, page) => BigInt(page * PAGE));
+  const pages = await Promise.all(
+    starts.map(start =>
+      client.readContract({
+        address: deployment.raffle,
+        abi: raffleAbi,
+        functionName: "getPurchases",
+        args: [raffle.id, start, BigInt(PAGE)]
+      })
+    )
+  );
+  return pages.flat();
+}

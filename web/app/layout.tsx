@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
-import { Sixtyfour } from "next/font/google";
-import { BrandSplash } from "@/components/BrandSplash";
 import { Shell } from "@/components/Shell";
 import { publicSiteUrl } from "@/lib/operator";
 import "./globals.css";
@@ -14,57 +12,49 @@ const sans = localFont({
   variable: "--font-sans"
 });
 
-const heading = Sixtyfour({
-  subsets: ["latin"],
-  weight: "400",
+/**
+ * Doto by Óliver Lalan, with round dots. Under the Open Font License: see fonts/doto-OFL.txt. In dots, a full stop and a colon
+ * look like plus signs and a percent sign like an X, so 66.50 would read as 66+50. Those three come from the text font.
+ */
+const pixel = localFont({
+  src: "./fonts/doto-round.woff2",
+  weight: "100 900",
   style: "normal",
   display: "swap",
-  variable: "--font-heading"
+  variable: "--font-pixel",
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0-24, U+26-2D, U+2F-39, U+3C-10FFFF" }]
 });
 
-const site = publicSiteUrl();
-const description = "Membership packs, member perks and NFT raffles by LABx.";
+const description = "Win NFTs. Buy a package, get entries, and Chainlink picks the winner.";
 
-export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-  themeColor: "#f8f9fa",
-  viewportFit: "cover"
-};
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#e8e7ea", viewportFit: "cover" };
 
 export const metadata: Metadata = {
-  title: { default: "LABx", template: "%s · LABx" },
+  title: { default: "LABx NFT raffles", template: "%s · LABx" },
   description,
-  metadataBase: new URL(site),
-  icons: { icon: { url: "/favicon.png", type: "image/png", sizes: "32x32" } },
+  metadataBase: new URL(publicSiteUrl()),
+  icons: {
+    icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/favicon.png", type: "image/png", sizes: "48x48" }
+    ],
+    apple: "/apple-touch-icon.png"
+  },
   openGraph: {
     siteName: "LABx",
-    title: "LABx",
+    title: "LABx NFT raffles",
     description,
-    url: site,
     type: "website",
-    images: [
-      {
-        url: "/lab/hero-linked-panels.jpg",
-        width: 1200,
-        height: 630,
-        alt: "Linked laboratory panels, chrome junction, and fluoro cables. No figure."
-      }
-    ]
+    images: [{ url: "/social.png", width: 1200, height: 630, alt: "LABx's draw machine, taken apart" }]
   },
-  twitter: {
-    card: "summary_large_image",
-    title: "LABx",
-    description,
-    images: ["/lab/hero-linked-panels.jpg"]
-  }
+  twitter: { card: "summary_large_image" }
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${heading.variable}`}>
+    <html lang="en" className={`${sans.variable} ${pixel.variable}`}>
       <body>
-        <BrandSplash />
         <Shell>{children}</Shell>
       </body>
     </html>

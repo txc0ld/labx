@@ -1,33 +1,23 @@
-import Link from "next/link";
-import { LegalNav } from "@/components/LegalNav";
-import { OnChainStatus } from "@/components/OnChainStatus";
-import { DRAW_RULES, TERMS_VERSION } from "@/lib/published-terms";
+import type { Metadata } from "next";
+import { Title } from "@/components/Title";
+import { RULES, RULES_VERSION } from "@/lib/raffle/agreement";
 
+export const metadata: Metadata = { title: "Raffle rules", description: "What you agree to when you enter or list a raffle on LABx." };
+
+/** Shows exactly what buyers accept. Every purchase records a hash of this text. */
 export default function RulesPage() {
   return (
-    <section className="section stack page-frame">
-      <h1 className="page-title">How a piece is drawn.</h1>
-      <LegalNav />
-      <div className="legal-section-grid">
-        {DRAW_RULES.map((section, index) => (
-          <article className={`${index % 2 ? "well" : "pearl"} pad stack`} key={section.heading}>
-            <h2>{section.heading}</h2>
-            {section.paragraphs.map(paragraph => (
-              <p key={paragraph}>{paragraph}</p>
-            ))}
-          </article>
+    <div className="reading stack" style={{ gap: "1.75rem" }}>
+      <Title>Raffle rules</Title>
+      <div className="panel text">
+        {RULES.map(({ heading, text }) => (
+          <section key={heading}>
+            <h2>{heading}</h2>
+            <p>{text}</p>
+          </section>
         ))}
       </div>
-      <p className="muted">Published rules version: {TERMS_VERSION}.</p>
-      <OnChainStatus surface="rules" />
-      <div className="btn-row">
-        <Link className="btn" href="/fairness">
-          Review draw protections
-        </Link>
-        <Link className="text-link" href="/membership">
-          Compare memberships
-        </Link>
-      </div>
-    </section>
+      <p className="small soft">Version {RULES_VERSION}</p>
+    </div>
   );
 }
