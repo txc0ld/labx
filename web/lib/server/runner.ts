@@ -2,7 +2,7 @@ import { encodeFunctionData, formatEther, formatUnits, type Address, type Hex } 
 import { publicSiteUrl } from "@/lib/operator";
 import { bookProblems } from "@/lib/raffle/books";
 import { raffleAbi, vrfAbi } from "@/lib/raffle/contract";
-import { nextStep, RECOVERY_DELAY, sales, type NextStep, type Raffle } from "@/lib/raffle/raffle";
+import { canSellOut, isUnlimited, nextStep, RECOVERY_DELAY, sales, type NextStep, type Raffle } from "@/lib/raffle/raffle";
 import { readIds, readPosition, readPurchases, readRaffle } from "@/lib/raffle/read";
 import { chain, chainTime, deployment, gasPrice, keeper, refusal, RESERVE, send } from "./chain";
 import { kindOf, log } from "./http";
@@ -212,7 +212,8 @@ const scope = (): Hex => deployment().raffle;
 async function announce(raffle: Raffle): Promise<void> {
   const nft = await describeNft(raffle.nft, raffle.tokenId);
   const packages = raffle.packages.map(
-    ({ tier, price, entries, supply }) => `${tier}: ${formatUnits(price, 6)} USDC, ${entries} entries, ${supply} for sale`
+    offer =>
+      `${offer.tier}: ${formatUnits(offer.price, 6)} USDC, ${offer.entries} entries, ${isUnlimited(offer) ? "no limit" : `${offer.supply} for sale`}`
   );
   await mailLabx({
     key: `${scope()}/listed/${raffle.id}`,
@@ -223,7 +224,9 @@ async function announce(raffle: Raffle): Promise<void> {
       `Minimum entrants: ${raffle.minEntrants}`,
       raffle.openEnded ? "No end date" : `Ends: ${new Date(raffle.endsAt * 1000).toUTCString()}`,
       ...packages,
-      `If everything sells: ${formatUnits(sales({ packages: raffle.packages.map(p => ({ ...p, sold: p.supply })) }), 6)} USDC`,
+      ...(canSellOut(raffle)
+        ? [`If everything sells: ${formatUnits(sales({ packages: raffle.packages.map(p => ({ ...p, sold: p.supply })) }), 6)} USDC`]
+        : []),
       link(raffle.id)
     ].join("\n")
   });

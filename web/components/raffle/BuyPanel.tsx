@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { network } from "@/lib/raffle/deployments";
 import type { Deployment } from "@/lib/raffle/contract";
-import { goesAhead, keptForNewEntrants, mostYouCanBuy, type Raffle } from "@/lib/raffle/raffle";
+import { canSellOut, goesAhead, keptForNewEntrants, mostYouCanBuy, type Raffle } from "@/lib/raffle/raffle";
 import type { Funds } from "@/lib/raffle/read";
 import { count, entries, oneIn, usdc } from "@/lib/site/format";
 import { usePurchase, type Bought, type Offer } from "@/lib/site/usePurchase";
@@ -15,6 +15,9 @@ import { Icon } from "../Icon";
 import { Machine } from "../Machine";
 import { Slide } from "../Slide";
 import { PackageCard } from "./PackageCard";
+
+/** The most of one package in one purchase, so that the slider can be set by hand. Whoever wants more can buy again. */
+export const MOST_AT_ONCE = 50;
 
 /** What someone has filled in to buy. */
 export type Wish = {
@@ -61,7 +64,7 @@ export function BuyPanel({
 }) {
   const { status, address } = useWallet();
   const form = useRef<HTMLFormElement>(null);
-  const most = raffle.packages.map(({ id }) => mostYouCanBuy(raffle, id, held > 0n));
+  const most = raffle.packages.map(({ id }) => Math.min(MOST_AT_ONCE, mostYouCanBuy(raffle, id, held > 0n)));
   // Until someone touches the form, the first one that is left is proposed. After that only they change it, even when it sells out.
   const chosen = wish.packageId ?? most.findIndex(left => left > 0);
   /** What the buttons beside the slider have done, for those who cannot see it. The slider speaks for itself. */
@@ -175,6 +178,7 @@ export function BuyPanel({
             <PackageCard
               key={item.id}
               offer={item}
+              first={raffle.packages[0]}
               most={most[item.id]}
               kept={keptForNewEntrants(raffle)}
               chosen={item.id === offer?.id}
@@ -218,15 +222,29 @@ export function BuyPanel({
               <Icon name="plus" />
             </button>
           </div>
+          {quantity === MOST_AT_ONCE && offer.supply - offer.sold > quantity && (
+            <p className="small soft">That&apos;s the most at once. You can buy more after this.</p>
+          )}
           <div className="box">
             <p className="total">
               <span className="soft">{entries(adds)} for </span>
               <strong>{usdc(cost)} USDC</strong>
             </p>
-            <p className="small">
-              When the winner is picked, you have at least a <strong>{oneIn(held + adds, everyEntry)}</strong> chance, even if every package
-              sells.{sold !== null && ` With the entries sold so far it would be ${oneIn(held + adds, sold + adds)}.`}
-            </p>
+            {canSellOut(raffle) ? (
+              <p className="small">
+                When the winner is picked, you have at least a <strong>{oneIn(held + adds, everyEntry)}</strong> chance, even if every
+                package sells.{sold !== null && ` With the entries sold so far it would be ${oneIn(held + adds, sold + adds)}.`}
+              </p>
+            ) : (
+              <p className="small">
+                {sold !== null && (
+                  <>
+                    With the entries sold so far, your chance would be <strong>{oneIn(held + adds, sold + adds)}</strong>.{" "}
+                  </>
+                )}
+                There&apos;s no limit on packages, so {sold === null ? "your chance" : "it"} gets smaller as more are sold.
+              </p>
+            )}
           </div>
         </>
       ) : (

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "playwright";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { PrivateKeyAccount } from "viem";
+import { UNLIMITED } from "@/lib/raffle/raffle";
 import { misaligned } from "./alignment";
 import { connect, TERMS, testWallet, visitor } from "./harness";
 import { chooseNft, runBrowser, sees, USDC, world } from "./people";
@@ -24,7 +25,7 @@ describe.runIf(runBrowser)("everything on a page lines up", () => {
       await at.chain.approve(entrant, price);
       await at.chain.call(entrant, "buy", [id, packageId, quantity, TERMS]);
     };
-    // One that is won, one on sale with everything it can have, and one that is called off.
+    // One that is won, one on sale with everything it can have, one that is called off, and one without any limit.
     const won = await listed(owner, { minEntrants: 1, endsAt: null });
     await buys(won, 0n, 1, 5n * USDC);
     await at.chain.call(owner, "goAhead", [won]);
@@ -33,6 +34,8 @@ describe.runIf(runBrowser)("everything on a page lines up", () => {
     await at.site.runDraws();
     await buys(await listed(owner, { minEntrants: 12, packages: five }), 1n, 2, 30n * USDC);
     await at.chain.call(owner, "cancel", [await listed(owner)]);
+    const packages = five.map(offer => ({ ...offer, supply: UNLIMITED }));
+    await buys(await listed(owner, { packages, endsAt: null }), 2n, 1, 25n * USDC);
     for (const _ of [1, 2]) await at.chain.mintArt(owner);
     // Longer than the site remembers what it read before.
     await new Promise(done => setTimeout(done, 4_500));
@@ -63,6 +66,7 @@ describe.runIf(runBrowser)("everything on a page lines up", () => {
       [
         ["/raffle/1", "Everything adds up", check],
         ["/raffle/2", "Everything adds up", check],
+        ["/raffle/4", "There's no limit on packages"],
         ["/my", "Selling"]
       ]
     ],
@@ -72,6 +76,7 @@ describe.runIf(runBrowser)("everything on a page lines up", () => {
         ["/", "Disconnect", page => page.getByRole("banner").locator("summary").click()],
         ["/raffle/2", "Everything adds up", check],
         ["/raffle/3", "Called off"],
+        ["/raffle/4", "Packages sold"],
         ["/my", "NFT returned"],
         [
           "/sell",
@@ -79,7 +84,15 @@ describe.runIf(runBrowser)("everything on a page lines up", () => {
           async page => {
             await chooseNft(page);
             await page.getByLabel("What's the least you'd accept?").fill("1000");
-            for (const tier of ["Gold", "Platinum"]) await page.getByRole("button", { name: `Add ${tier}` }).click();
+            await page.getByRole("button", { name: "Add Platinum" }).click();
+          }
+        ],
+        [
+          "/sell?limited",
+          "If everything sells",
+          async page => {
+            await page.getByLabel("What's the least you'd accept?").fill("1000");
+            await page.getByRole("checkbox", { name: /Unlimited/ }).uncheck();
           }
         ]
       ]

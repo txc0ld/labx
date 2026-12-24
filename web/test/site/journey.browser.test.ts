@@ -33,7 +33,8 @@ describe.runIf(runBrowser)("a raffle, as its people see it", () => {
     expect(sellerShare(BigInt(raffle.minEntrants) * raffle.packages[0].price, 500)).toBeGreaterThanOrEqual(23_170_000n);
     // The price itself went nowhere: not to LABx, not to the chain, not into storage.
     expect(sent.length).toBeGreaterThan(3);
-    expect(sent.filter(request => /23[.,]?17/.test(request))).toEqual([]);
+    // Addresses are left out, because a random one can have the same digits.
+    expect(sent.filter(request => /23[.,]?17/.test(request.replace(/0x[0-9a-f]+/gi, "")))).toEqual([]);
     expect(await shop.page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain("23.17");
 
     const winners = [];

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Address } from "viem";
-import { standing, type Over, type Raffle } from "@/lib/raffle/raffle";
+import { canSellOut, standing, type Over, type Raffle } from "@/lib/raffle/raffle";
 import { short, timeLeft } from "@/lib/site/format";
 
 /** How a raffle stands, on the small plate by its picture. */
@@ -32,13 +32,22 @@ export function result(raffle: Over, me: Address | null = null): string {
 
 /** When sales stop, for a raffle that sells. */
 export function Ends({ raffle, now, exact = false }: { raffle: Raffle; now: number; exact?: boolean }) {
-  if (raffle.openEnded) return <>{exact ? "No end date. It ends when it sells out or when the seller ends it." : "No end date"}</>;
+  if (raffle.openEnded && !exact) return <>No end date</>;
+  if (raffle.openEnded) {
+    return (
+      <>
+        No end date. It ends when {canSellOut(raffle) && "it sells out or when "}the seller ends it, on <LocalTime at={raffle.endsAt} /> at
+        the latest.
+      </>
+    );
+  }
   return (
     <>
       Ends in {timeLeft(raffle.endsAt - now)}
       {exact && (
         <>
-          , <LocalTime at={raffle.endsAt} />, or when it sells out
+          , <LocalTime at={raffle.endsAt} />
+          {canSellOut(raffle) && ", or when it sells out"}
         </>
       )}
     </>

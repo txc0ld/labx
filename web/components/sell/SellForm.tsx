@@ -6,7 +6,7 @@ import { callApi, type NftView } from "@/lib/raffle/api";
 import type { Deployment } from "@/lib/raffle/contract";
 import { listingTransaction, MAX_DURATION, type ListingTerms } from "@/lib/raffle/listing";
 import { termsProblem } from "@/lib/raffle/rules";
-import { TIERS } from "@/lib/raffle/raffle";
+import { TIERS, UNLIMITED } from "@/lib/raffle/raffle";
 import { entrantsFor, leastYouReceive, mostYouReceive, suggestPackage, suggestTerms } from "@/lib/raffle/suggest";
 import { parseUsdc, usdc } from "@/lib/site/format";
 import { untilSeen, useChainTime, useLive, whatHappened } from "@/lib/site/live";
@@ -35,14 +35,14 @@ function suggested(least: bigint, feeBps: number): Draft {
 const whole = (text: string) => (/^\d{1,10}$/.test(text.trim()) ? Number(text) : null);
 
 /** What was typed, in numbers. Where there is none it is zero, and the rules say in words what is missing. */
-const termsOf = ({ minimum, packages }: Draft, endsAt: number | null, feeBps: number): ListingTerms => ({
+const termsOf = ({ minimum, packages }: Draft, unlimited: boolean, endsAt: number | null, feeBps: number): ListingTerms => ({
   endsAt,
   minEntrants: whole(minimum) ?? 0,
   feeBps,
   packages: packages.map(({ price, entries, supply }) => ({
     price: parseUsdc(price) ?? 0n,
     entries: whole(entries) ?? 0,
-    supply: whole(supply) ?? 0
+    supply: unlimited ? UNLIMITED : (whole(supply) ?? 0)
   }))
 });
 
@@ -66,6 +66,8 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
   const nft = (address && choices[address]) || null;
   const [least, setLeast] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** Every package without a limit, or a number for each. */
+  const [unlimited, setUnlimited] = useState(true);
   const [dated, setDated] = useState(true);
   /** Suggested once, as soon as the chain's time is known. After that only the seller changes it. */
   const [date, setDate] = useState<string | null>(null);
@@ -77,7 +79,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
   const busy = doing("list");
 
   const wanted = parseUsdc(least) || null;
-  const terms = draft && termsOf(draft, dated ? Math.floor(Date.parse(date ?? "") / 1000) || 0 : null, feeBps);
+  const terms = draft && termsOf(draft, unlimited, dated ? Math.floor(Date.parse(date ?? "") / 1000) || 0 : null, feeBps);
   const wrong = terms && now > 0 ? termsProblem(terms, now, feeBps) : null;
   const atLeast = terms && !wrong ? leastYouReceive(terms) : null;
   const below = atLeast !== null && wanted !== null && atLeast < wanted;
@@ -97,10 +99,9 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
   /** Raises the minimum until it covers the seller's price, and Entry with it when there are too few. */
   function repair() {
     if (!draft || !terms || !wanted) return;
-    const [{ price, supply }] = terms.packages;
-    const minimum = entrantsFor(wanted, price, feeBps);
+    const minimum = entrantsFor(wanted, terms.packages[0].price, feeBps);
     const [entry, ...others] = draft.packages;
-    change({ minimum: String(minimum), packages: [{ ...entry, supply: String(Math.max(supply, minimum)) }, ...others] });
+    change({ minimum: String(minimum), packages: [{ ...entry, supply: String(Math.max(whole(entry.supply) ?? 0, minimum)) }, ...others] });
   }
 
   /** What the main button does, or what it still waits for. */
@@ -217,7 +218,25 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                   </button>
                 )}
               </div>
-              <div className="offers">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={unlimited}
+                  onChange={event => {
+                    clear();
+                    setUnlimited(event.target.checked);
+                  }}
+                />
+                <span>
+                  Unlimited{" "}
+                  <span className="small soft">
+                    {unlimited
+                      ? "Sells as many as people buy until the raffle ends."
+                      : "You set how many there are. The raffle ends early if they all sell."}
+                  </span>
+                </span>
+              </label>
+              <div className="offers" data-unlimited={unlimited}>
                 {draft.packages.map((offer, index) => {
                   const tier = TIERS[index];
                   const field = (name: keyof Offer, label: string, mode: "decimal" | "numeric") => (
@@ -241,7 +260,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                       </span>
                       {field("price", "Price in USDC", "decimal")}
                       {field("entries", "Entries", "numeric")}
-                      {field("supply", "How many", "numeric")}
+                      {!unlimited && field("supply", "How many", "numeric")}
                       {draft.packages.length > 1 && index === draft.packages.length - 1 ? (
                         <button
                           type="button"
@@ -317,8 +336,8 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                 </div>
                 <p className="small soft">
                   {dated
-                    ? "In your own time zone. It ends sooner if everything sells."
-                    : `It ends when everything sells or when you end it, after ${MAX_DURATION / 86_400} days at the latest.`}
+                    ? `In your own time zone.${unlimited ? "" : " It ends sooner if everything sells."}`
+                    : `It ends when ${unlimited ? "" : "everything sells or when "}you end it, after ${MAX_DURATION / 86_400} days at the latest.`}
                 </p>
               </div>
             </section>
@@ -336,8 +355,8 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
               <dd>{usdc(atLeast)} USDC</dd>
             </div>
             <div>
-              <dt>If everything sells</dt>
-              <dd>{usdc(mostYouReceive(terms))} USDC</dd>
+              <dt>{unlimited ? "At most" : "If everything sells"}</dt>
+              <dd>{unlimited ? "No limit" : `${usdc(mostYouReceive(terms))} USDC`}</dd>
             </div>
           </dl>
         )}

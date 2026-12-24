@@ -4,7 +4,7 @@ Facts about the product, for legal advice. This is not legal advice, and nothing
 
 ## What it is
 
-LABx is operated by Fantom Labs Pty Ltd (ABN 56 702 056 166, ACN 702 056 166). A seller offers an NFT. Buyers pay USDC, a digital dollar, for packages that give them entries. A random number decides which entry wins the NFT. The seller receives the sales minus LABx's 5%. If too few people enter and the seller does not go ahead, everyone is refunded in full.
+LABx is operated by Fantom Labs Pty Ltd (ABN 56 702 056 166, ACN 702 056 166). A seller offers an NFT. Buyers pay USDC, a digital dollar, for packages that give them entries. A random number decides which entry wins the NFT. A seller can limit how many packages are for sale. Unless they do, there is no limit until the raffle ends. The seller receives the sales minus LABx's 5%. If too few people enter and the seller does not go ahead, everyone is refunded in full.
 
 Sellers are third parties. The older versions sold memberships with bonus entries. This one does not, and has no free way to enter. How the law classes it is the first question below.
 
@@ -19,7 +19,7 @@ The rules are in `web/lib/raffle/agreement.ts` and shown at `/rules`. Before buy
 1. Is this a lottery, raffle or gambling service in Australia and in the places buyers live? Which licence or exemption applies, to LABx and to sellers? Which places have to be blocked?
 2. Is a tick box enough for age, or is a real check needed?
 3. Do sellers need to be identified? Do anti-money-laundering rules apply?
-4. Are the rules on final purchases, refunds, and a seller going ahead with fewer entrants enforceable and fair under consumer law?
+4. Are the rules on final purchases, refunds, and a seller going ahead with fewer entrants enforceable and fair under consumer law? May a raffle sell without a limit, so that nobody knows beforehand how many entries there will be?
 5. May LABx take a percentage? How are its fee and sellers' income taxed?
 6. What does LABx promise about an NFT when it says "Verified by OpenSea"?
 7. Is the privacy notice at `/privacy` right for what is handled: public wallet addresses, short-lived IP addresses and hosting logs? It names the Privacy Act 1988 (Cth) and has no contact address yet.

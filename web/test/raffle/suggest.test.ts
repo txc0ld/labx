@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { termsProblem } from "@/lib/raffle/rules";
-import { sellerShare } from "@/lib/raffle/raffle";
+import { entriesForSamePrice, sellerShare } from "@/lib/raffle/raffle";
 import { entrantsFor, leastYouReceive, mostYouReceive, suggestPackage, suggestTerms } from "@/lib/raffle/suggest";
 
 const USDC = 1_000_000n;
@@ -15,15 +15,16 @@ describe("the terms suggested for a reserve", () => {
   it("reads like something a person would choose", () => {
     const suggested = suggestTerms(1000n * USDC, FEE);
     expect(suggested).toEqual({
-      minEntrants: 110,
+      minEntrants: 55,
       packages: [
-        { price: 10n * USDC, entries: 1, supply: 140 },
-        { price: 30n * USDC, entries: 4, supply: 17 },
-        { price: 50n * USDC, entries: 7, supply: 7 }
+        { price: 20n * USDC, entries: 1, supply: 70 },
+        { price: 60n * USDC, entries: 4, supply: 9 },
+        { price: 100n * USDC, entries: 7, supply: 4 },
+        { price: 200n * USDC, entries: 15, supply: 2 }
       ]
     });
     expect(leastYouReceive(listing(suggested))).toBe(1045n * USDC);
-    expect(mostYouReceive(listing(suggested))).toBe(sellerShare(2260n * USDC, FEE));
+    expect(mostYouReceive(listing(suggested))).toBe(sellerShare(2740n * USDC, FEE));
   });
 
   it("can always be listed and never risk the reserve, whatever the amount", () => {
@@ -39,8 +40,18 @@ describe("the terms suggested for a reserve", () => {
   });
 
   it("asks for more people and a higher price as the reserve grows, never for a crowd", () => {
-    const people = [10n, 100n, 1_000n, 10_000n, 100_000n].map(usdc => suggestTerms(usdc * USDC, FEE).minEntrants);
-    expect(people).toEqual([11, 55, 110, 220, 530]);
+    const suggested = [10n, 100n, 1_000n, 10_000n, 100_000n].map(usdc => suggestTerms(usdc * USDC, FEE));
+    expect(suggested.map(({ minEntrants }) => minEntrants)).toEqual([11, 25, 55, 110, 220]);
+    expect(suggested.map(({ packages }) => packages[0].price / USDC)).toEqual([1n, 5n, 20n, 100n, 500n]);
+    // A small raffle has no room for big packages.
+    expect(suggested.map(({ packages }) => packages.length)).toEqual([1, 3, 4, 5, 5]);
+  });
+
+  it("leaves everyone a chance: no single package takes more than a quarter of a raffle that only just goes ahead", () => {
+    for (const reserve of reserves) {
+      const { minEntrants, packages } = suggestTerms(reserve, FEE);
+      for (const { entries } of packages) expect(4 * entries).toBeLessThanOrEqual(Math.max(4, entries + minEntrants - 1));
+    }
   });
 
   it("fits the prices to the number of people a seller wants", () => {
@@ -53,6 +64,7 @@ describe("the terms suggested for a reserve", () => {
       }
     }
     expect(suggestTerms(1000n * USDC, FEE, 50).packages[0].price).toBe(25n * USDC);
+    expect(suggestTerms(1000n * USDC, FEE, 200).packages[0].price).toBe(6n * USDC);
   });
 
   it("holds at any fee the contract allows", () => {
@@ -74,6 +86,16 @@ describe("the entrants that cover a reserve", () => {
       }
     }
   });
+});
+
+it("says what a package would cost in Entry packages, and never makes it sound better than it is", () => {
+  const entry = { price: 10n * USDC, entries: 1 };
+  const worth = (price: bigint, first = entry) => entriesForSamePrice({ price }, first);
+  expect([1, 2, 3, 4].map(tier => worth(suggestPackage(tier, entry.price, 110).price))).toEqual([3, 5, 10, 20]);
+  expect(worth(entry.price)).toBe(1);
+  // 4.5 of them would cost as much.
+  expect(worth(45n * USDC)).toBe(5);
+  expect(worth(45n * USDC, { price: 10n * USDC, entries: 2 })).toBe(9);
 });
 
 it("offers every package of the ladder, each a slightly better deal than the one before", () => {

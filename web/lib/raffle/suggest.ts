@@ -11,7 +11,13 @@ type Offer = ListingTerms["packages"][number];
 
 const USDC = 1_000_000n;
 
-/** Each package compared with Entry: its price, its entries, and how many to offer for every entrant needed. */
+/**
+ * Each package compared with Entry: its price, its entries, and how many to offer for every entrant needed.
+ *
+ * Every step up gives a little more for the money, and only a little. Clubs that give away cars offer up to ten times the
+ * entries for the money, among hundreds of thousands. In a raffle for one NFT, with a hundred people, one such package would
+ * hold most of the entries. Here each person counts once towards the minimum, so an Entry has to stay worth buying.
+ */
 const LADDER = [
   { price: 1n, entries: 1, share: 1.25 },
   { price: 3n, entries: 4, share: 0.15 },
@@ -67,6 +73,9 @@ export function suggestPackage(tier: number, entryPrice: bigint, minEntrants: nu
   return { price: entryPrice * price, entries, supply: Math.max(tier === 0 ? minEntrants : 1, tidyCount(minEntrants * share)) };
 }
 
+/** Whether a package leaves room for everyone else: at most a quarter of all entries, even when the minimum is only just met. */
+const fits = (tier: number, minEntrants: number) => tier === 0 || 3 * LADDER[tier].entries <= minEntrants - 1;
+
 /**
  * Terms that bring in at least `reserve` whenever the minimum is met.
  * @param minEntrants How many people the seller wants, if they have said. Otherwise dearer NFTs get more of them.
@@ -79,8 +88,10 @@ export function suggestTerms(
   const sales = salesFor(reserve, feeBps);
   let entryPrice: bigint;
   if (minEntrants === undefined) {
-    // About 20 people for a 10 USDC NFT, 100 for 1,000 and 200 for 10,000.
-    const people = 10 * Math.cbrt(Number(sales) / Number(USDC));
+    // About 10 people for a 10 USDC NFT, 50 for 1,000 and 100 for 10,000. The minimum counts people and not packages, and
+    // finding people is the hard part of a raffle. An entry then costs 5% of a small NFT, 2% of one for 1,000 and 1% of one
+    // for 10,000, which is what raffle tickets usually cost.
+    const people = 5 * Math.cbrt(Number(sales) / Number(USDC));
     const ideal = Number(sales) / people;
     // The first price whose midpoint to the next one is not below the ideal, so the nearest of 1, 2, 5, 10, 20, 50 …
     entryPrice = firstPrice([1, 2, 5], price => Number(price) * 1.5 >= ideal);
@@ -90,5 +101,6 @@ export function suggestTerms(
     entryPrice = firstPrice([1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8], price => price * people >= sales);
   }
   const wanted = minEntrants;
-  return { minEntrants, packages: [0, 1, 2].map(tier => suggestPackage(tier, entryPrice, wanted)) };
+  const tiers = LADDER.map((_, tier) => tier).filter(tier => fits(tier, wanted));
+  return { minEntrants, packages: tiers.map(tier => suggestPackage(tier, entryPrice, wanted)) };
 }

@@ -374,8 +374,9 @@ dialog .apart { flex-wrap: nowrap; }
 .pack-entries { grid-area: entries; }
 .pack-left { grid-area: left; }
 .pack-price { grid-area: price; justify-self: end; text-align: right; font: 900 var(--d-large)/1 var(--dots); color: var(--ink); overflow-wrap: anywhere; }
-/* On a phone the second line needs the room below the price, and with large text everything has a line of its own. */
+/* On a phone the second line needs the room below the price, on the smallest ones all of it, and with large text everything has a line of its own. */
 @container (max-width: 28em) { .pack { grid-template-areas: "pips name name price" "pips entries left left"; } }
+@container (max-width: 20em) { .pack { grid-template-areas: "pips name . price" "pips entries entries entries" "pips left left left"; } }
 @container (max-width: 14em) { .pack { grid-template-areas: "pips name name name" "pips entries entries entries" "pips left left left" "pips price price price"; } .pack-price { justify-self: start; text-align: left; } }
 .pack-price small { font: 400 var(--t-label)/1 var(--font-sans), sans-serif; letter-spacing: 0.07em; color: var(--soft); }
 .pack:has(input:disabled:not(:checked)) :is(.pack-name, .pack-price) { color: #77767e; }
@@ -421,6 +422,7 @@ dialog .apart { flex-wrap: nowrap; }
 .nft .art { border-radius: calc(var(--r-sheet) - 4px - 0.5rem); }
 .offers { display: grid; }
 .offer { position: relative; display: grid; grid-template-columns: 6.5rem repeat(3, minmax(0, 1fr)) var(--h-button); align-items: end; gap: 0.5rem 0.75rem; padding-block: 0.5rem; border-top: 1.5px solid var(--edge); }
+.offers[data-unlimited="true"] > .offer { grid-template-columns: 6.5rem repeat(2, minmax(0, 1fr)) var(--h-button); }
 .offer:first-child { padding-top: 0; border-top: 0; }
 .offer-name { display: flex; align-items: center; gap: 0.75rem; min-height: var(--h-track); color: var(--ink); }
 .offer label { color: var(--soft); font-size: var(--t-small); }
@@ -498,6 +500,7 @@ dialog .apart { flex-wrap: nowrap; }
   .raffle-body { box-shadow: inset 0 0 0 2px #fafafb, 0 -14px 30px -18px rgba(92, 84, 132, 0.4), 0 18px 30px -20px rgba(92, 84, 132, 0.35); }
   .nfts { grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); width: auto; }
   .offer { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .offers[data-unlimited="true"] > .offer { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .offer-name { grid-column: 1 / -1; min-height: var(--h-button); }
   .offer .remove { position: absolute; right: 0; top: 0.5rem; margin: 0; }
   .footer { justify-content: center; }
