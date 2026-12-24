@@ -15,7 +15,8 @@ const EVERYWHERE = [
   {
     selector:
       "CallExpression[callee.property.name=/^(getLogs|getContractEvents|getFilterLogs|createEventFilter|createContractEventFilter|watchEvent|watchContractEvent)$/]",
-    message: "Public nodes refuse old logs, and there is no database to keep them in. Read what the contract itself returns now."
+    message:
+      "Public nodes only have the events of the last 10,000 blocks, about 33 hours, and there is no database to keep older ones in. Read what the contract returns now. For the last day alone, switch this off for that one line and say so."
   },
   {
     selector:

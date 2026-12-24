@@ -20,10 +20,10 @@ const MISTAKES: [what: string, file: string, code: string, says: RegExp][] = [
   ["a fee told to a wallet", "lib/site/usePurchase.ts", "export const a = { maxFeePerGas: 1n };", /wallet decides/],
   ["an address that a visitor chose", "lib/server/nft.ts", "export const a = (url: string) => fetch(url);", /only opens addresses/],
   [
-    "a feature that needs old logs",
+    "a feature that needs old events",
     "lib/server/raffles.ts",
     'import { chain } from "./chain";\nexport const a = () => chain().getLogs({ fromBlock: 0n });',
-    /refuse old logs/
+    /only have the events of the last/
   ],
   ["a log outside log()", "lib/server/runner.ts", 'console.log("hello");', /Use log\(\)/],
   [
