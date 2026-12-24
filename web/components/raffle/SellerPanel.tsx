@@ -85,7 +85,7 @@ export function SellerPanel({
       {met && !raffle.openEnded && <p>Nothing left to do. When it ends, a winner is picked and you&apos;re paid without doing anything.</p>}
 
       {sellerCanGoAhead(raffle, now) && (
-        <div className="stack" style={{ gap: "0.6rem" }}>
+        <div className="stack tight">
           <Go {...button("goAhead")}>{busy("goAhead") ?? goAhead()}</Go>
           <p className="small soft">
             {met || raffle.openEnded
@@ -95,7 +95,7 @@ export function SellerPanel({
         </div>
       )}
       {sellerCanCancel(raffle, now) && (
-        <div className="stack" style={{ gap: "0.6rem" }}>
+        <div className="stack tight">
           <div>
             <button type="button" className="btn" {...button("cancel")}>
               {busy("cancel") ?? "Cancel raffle"}

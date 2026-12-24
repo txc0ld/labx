@@ -16,7 +16,7 @@ export function PartnerPass({ offer, linked = true }: { offer: PartnerOffer; lin
         </p>
       </div>
       <div className="partner-sheet">
-        <div>
+        <div className="stack tight">
           <h2>{fantom ? "Any service." : "Pro membership."}</h2>
           <p className="small soft">{fantom ? "Fantom Labs" : "SeatMap Pro"}. Redemption details coming soon.</p>
         </div>

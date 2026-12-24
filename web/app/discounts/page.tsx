@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Partner discounts", description: "Of
 
 export default function DiscountsPage() {
   return (
-    <div className="narrow stack" style={{ gap: "clamp(1.5rem, 3vw, 2.5rem)" }}>
+    <div className="narrow">
       <div className="stack">
         <Title>Discounts</Title>
         <p className="lede">A little extra from our partners.</p>

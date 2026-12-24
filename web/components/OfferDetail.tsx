@@ -5,7 +5,7 @@ import type { PartnerOffer } from "@/lib/offers";
 
 export function OfferDetail({ offer }: { offer: PartnerOffer }) {
   return (
-    <div className="narrow stack" style={{ gap: "clamp(1.5rem, 3vw, 2.5rem)" }}>
+    <div className="narrow">
       <div className="stack">
         <p>
           <Link className="link" href="/discounts">
@@ -17,7 +17,7 @@ export function OfferDetail({ offer }: { offer: PartnerOffer }) {
       </div>
       <div className="partners">
         <PartnerPass offer={offer} linked={false} />
-        <section className="panel" style={{ alignContent: "start" }}>
+        <section className="panel">
           <h2>Not ready to use yet</h2>
           <p>The code and the details are on their way. Until then you can have a look at what {offer.partner} does.</p>
           <div>

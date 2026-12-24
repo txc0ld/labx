@@ -112,7 +112,7 @@ export function NftPicker({ seller, chosen, onChoose }: { seller: Address; chose
           id="nft-link"
           value={link}
           onChange={event => void paste(event.target.value)}
-          placeholder="Link, or address and token number"
+          placeholder="https://opensea.io/item/…"
           autoComplete="off"
           spellCheck={false}
           aria-describedby="nft-link-answer"
@@ -122,9 +122,9 @@ export function NftPicker({ seller, chosen, onChoose }: { seller: Address; chose
         </p>
       </div>
       {network.testArt && (
-        <div className="stack" style={{ gap: "0.6rem" }}>
+        <div className="stack tight">
           <div className="row">
-            <button type="button" className="btn compact" aria-busy={mint.task.at === "busy"} onClick={() => void make(network.testArt!)}>
+            <button type="button" className="btn" aria-busy={mint.task.at === "busy"} onClick={() => void make(network.testArt!)}>
               {mint.busy("mint") ?? "Get a free test NFT"}
             </button>
             <span className="small soft">

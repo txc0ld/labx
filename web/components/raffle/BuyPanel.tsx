@@ -125,7 +125,7 @@ export function BuyPanel({
       {offers.length > 0 && (
         <div className="row">
           {offers.map(way => (
-            <button key={way} type="button" className="btn compact" onClick={ways[way].act}>
+            <button key={way} type="button" className="btn" onClick={ways[way].act}>
               {ways[way].label}
             </button>
           ))}
@@ -158,19 +158,10 @@ export function BuyPanel({
     >
       <fieldset className="stack" disabled={busy !== null}>
         <legend className="sr">Choose a package</legend>
-        <div className="stack" style={{ gap: "0.35rem" }}>
-          <h2 className="label" aria-hidden="true">
-            Choose a package
-          </h2>
-          {offer && (
-            <p className="display" aria-hidden="true">
-              {offer.tier}
-              <i />
-              {usdc(offer.price)} USDC
-            </p>
-          )}
-        </div>
-        <div className="packs" data-count={raffle.packages.length}>
+        <h2 className="label" aria-hidden="true">
+          Choose a package
+        </h2>
+        <div className="packs">
           {raffle.packages.map(item => (
             <PackageCard
               key={item.id}

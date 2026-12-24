@@ -6,6 +6,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { ListingTerms } from "@/lib/raffle/listing";
 import { suggestTerms } from "@/lib/raffle/suggest";
 import { raffleChain } from "../raffle/chain";
+import { misaligned } from "./alignment";
 import { connect, openBrowser, startSite, testWallet, visitor, type TestWallet } from "./harness";
 import { agree, choose, chooseNft, isIn, sees } from "./people";
 
@@ -196,6 +197,7 @@ it.runIf(out)(
             await page.screenshot({ path: `${out}/${name}-${size}.png`, fullPage: !screen });
             const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
             if (wide > 0 || troubles.length) console.log(name, size, { wide, troubles });
+            for (const line of await misaligned(page)) console.log(`${name}-${size}: ${line}`);
           } catch (error) {
             console.log(name, size, "was not taken:", (error as Error).message.split("\n")[0]);
           }

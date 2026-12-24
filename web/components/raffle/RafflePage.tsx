@@ -16,7 +16,7 @@ import { Lines } from "./Lines";
 import { Outcome } from "./Outcome";
 import { Progress } from "./Progress";
 import { SellerPanel } from "./SellerPanel";
-import { Ends, Status } from "./Status";
+import { Ends } from "./Status";
 import { WaitingMoney } from "./Waiting";
 
 export function RafflePage({
@@ -67,11 +67,8 @@ export function RafflePage({
     <article className="raffle device">
       <div className="raffle-stage">
         <Artwork nft={nft} eager />
-        <div className="raffle-reading">
-          <Status raffle={raffle} now={now} />
-          <Lines raffle={raffle} purchases={list} me={address} />
-          <Progress raffle={raffle} />
-        </div>
+        <Lines raffle={raffle} purchases={list} me={address} />
+        <Progress raffle={raffle} />
       </div>
       <div className="raffle-body">
         <header className="raffle-head">
@@ -81,8 +78,10 @@ export function RafflePage({
           </p>
           <h1>{nft.name}</h1>
           {selling && (
-            <p className="soft numbers">
-              <Ends raffle={raffle} now={now} exact />
+            <p className="lit soft numbers">
+              <span>
+                <Ends raffle={raffle} now={now} exact />
+              </span>
             </p>
           )}
         </header>

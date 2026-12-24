@@ -85,16 +85,16 @@ function Checked({ item, purchases }: { item: RaffleItem; purchases: Purchase[] 
             </p>
           )}
           {won !== null && raffle.winner && (
-            <div className="stack" style={{ gap: "0.4rem" }}>
+            <div className="stack tight">
               <h3>How the winner was picked</h3>
-              <p className="small" style={{ overflowWrap: "anywhere" }}>
+              <p className="small">
                 Chainlink&apos;s number was {raffle.randomWord!.toString()}. Divided by the {entries(raffle.totalEntries)}, it leaves{" "}
                 {n(won - 1n)}. Counting from one, that is entry {n(won)}, which belongs to {short(raffle.winner)}.
               </p>
             </div>
           )}
           {held.length > 0 && (
-            <div className="stack" style={{ gap: "0.5rem" }}>
+            <div className="stack tight">
               <h3 id="entrants">Who holds which entries</h3>
               <Entrants held={held} won={won} me={address} />
             </div>

@@ -42,7 +42,7 @@ export function WalletButton() {
   return (
     <details ref={menu} className="menu">
       <summary className="btn numbers" aria-label={`Wallet ${address}`}>
-        <span className="lamp" style={{ background: "var(--green)" }} aria-hidden="true" />
+        <span className="lamp on" aria-hidden="true" />
         {short(address)}
       </summary>
       <ul>

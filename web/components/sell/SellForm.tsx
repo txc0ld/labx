@@ -144,7 +144,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
       }}
     >
       <fieldset className="stack" disabled={busy !== null}>
-        <section className="panel part" aria-labelledby="part-nft">
+        <section className="panel" aria-labelledby="part-nft">
           <h2 id="part-nft">
             <span className="knob">1</span> Your NFT
           </h2>
@@ -157,7 +157,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
           )}
         </section>
 
-        <section className="panel part" aria-labelledby="part-price">
+        <section className="panel" aria-labelledby="part-price">
           <h2 id="part-price">
             <span className="knob">2</span>
             Your price
@@ -195,7 +195,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
 
         {draft && (
           <>
-            <section className="panel part" aria-labelledby="part-packages">
+            <section className="panel" aria-labelledby="part-packages">
               <div className="row apart">
                 <h2 id="part-packages">
                   <span className="knob">3</span>
@@ -204,7 +204,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                 {draft.by === "seller" && wanted && (
                   <button
                     type="button"
-                    className="btn compact"
+                    className="btn"
                     onClick={() => {
                       clear();
                       setDraft(suggested(wanted, feeBps));
@@ -214,48 +214,50 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                   </button>
                 )}
               </div>
-              {draft.packages.map((offer, index) => {
-                const tier = TIERS[index];
-                const field = (name: keyof Offer, label: string, mode: "decimal" | "numeric") => (
-                  <div className="field">
-                    <label htmlFor={`${tier}-${name}`}>{label}</label>
-                    <input
-                      id={`${tier}-${name}`}
-                      inputMode={mode}
-                      autoComplete="off"
-                      value={offer[name]}
-                      aria-invalid={offer[name] !== "" && !(name === "price" ? parseUsdc(offer.price) : whole(offer[name]))}
-                      onChange={event => changeOffer(index, name, event.target.value)}
-                    />
-                  </div>
-                );
-                return (
-                  <div key={tier} className="offer" role="group" aria-label={`${tier} package`}>
-                    <span className="offer-name">
-                      <Pips rank={index} />
-                      {tier}
-                    </span>
-                    {field("price", "Price in USDC", "decimal")}
-                    {field("entries", "Entries", "numeric")}
-                    {field("supply", "How many", "numeric")}
-                    {draft.packages.length > 1 && index === draft.packages.length - 1 ? (
-                      <button
-                        type="button"
-                        className="btn round remove"
-                        aria-label={`Remove ${tier}`}
-                        onClick={() => change({ ...draft, packages: draft.packages.slice(0, -1) })}
-                      >
-                        <Icon name="close" />
-                      </button>
-                    ) : null}
-                  </div>
-                );
-              })}
+              <div className="offers">
+                {draft.packages.map((offer, index) => {
+                  const tier = TIERS[index];
+                  const field = (name: keyof Offer, label: string, mode: "decimal" | "numeric") => (
+                    <div className="field">
+                      <label htmlFor={`${tier}-${name}`}>{label}</label>
+                      <input
+                        id={`${tier}-${name}`}
+                        inputMode={mode}
+                        autoComplete="off"
+                        value={offer[name]}
+                        aria-invalid={offer[name] !== "" && !(name === "price" ? parseUsdc(offer.price) : whole(offer[name]))}
+                        onChange={event => changeOffer(index, name, event.target.value)}
+                      />
+                    </div>
+                  );
+                  return (
+                    <div key={tier} className="offer" role="group" aria-label={`${tier} package`}>
+                      <span className="offer-name">
+                        <Pips rank={index} />
+                        {tier}
+                      </span>
+                      {field("price", "Price in USDC", "decimal")}
+                      {field("entries", "Entries", "numeric")}
+                      {field("supply", "How many", "numeric")}
+                      {draft.packages.length > 1 && index === draft.packages.length - 1 ? (
+                        <button
+                          type="button"
+                          className="btn round remove"
+                          aria-label={`Remove ${tier}`}
+                          onClick={() => change({ ...draft, packages: draft.packages.slice(0, -1) })}
+                        >
+                          <Icon name="close" />
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
               {draft.packages.length < TIERS.length && (
                 <div>
                   <button
                     type="button"
-                    className="btn compact"
+                    className="btn"
                     onClick={() => {
                       const entryPrice = parseUsdc(draft.packages[0].price) || 1_000_000n;
                       const added = suggestPackage(draft.packages.length, entryPrice, whole(draft.minimum) || 10);
@@ -268,7 +270,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
               )}
             </section>
 
-            <section className="panel part" aria-labelledby="part-rules">
+            <section className="panel" aria-labelledby="part-rules">
               <h2 id="part-rules">
                 <span className="knob">4</span>
                 Rules
@@ -305,7 +307,6 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                     <input
                       type="datetime-local"
                       aria-label="End date and time"
-                      style={{ width: "auto", flex: "1 1 14rem" }}
                       value={date}
                       onChange={event => setDate(event.target.value)}
                     />
@@ -324,7 +325,8 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
 
       <aside className="panel sell-side" aria-label="What you receive">
         <h2>You receive</h2>
-        {atLeast !== null && terms ? (
+        {!terms && <p className="soft">Type the least you&apos;d accept, and this shows what your raffle can bring in.</p>}
+        {terms && atLeast !== null && (
           <dl className="facts">
             <div>
               <dt>At least, once the minimum is met</dt>
@@ -335,8 +337,6 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
               <dd>{usdc(mostYouReceive(terms))} USDC</dd>
             </div>
           </dl>
-        ) : (
-          <p className="soft">Type the least you&apos;d accept, and this shows what your raffle can bring in.</p>
         )}
         <p className="small soft">
           After LABx&apos;s {feeBps / 100}% of sales. If the raffle is called off, you get your NFT back instead.
@@ -348,7 +348,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
           {below && (
             <div className="notice bad">
               <p>That&apos;s less than the {usdc(wanted)} USDC you want.</p>
-              <button type="button" className="btn compact" disabled={busy !== null} onClick={repair}>
+              <button type="button" className="btn" disabled={busy !== null} onClick={repair}>
                 Ask for {entrantsFor(wanted, terms!.packages[0].price, feeBps).toLocaleString("en-US")} entrants
               </button>
             </div>

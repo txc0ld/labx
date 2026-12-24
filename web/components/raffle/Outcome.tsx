@@ -100,7 +100,7 @@ export function Outcome({
         <p className="winning">
           <b>{entry.toLocaleString("en-US")}</b>
           <span>
-            <span className="label">Winning entry</span> <span className="display">of {raffle.totalEntries.toLocaleString("en-US")}</span>
+            <span className="label">Winning entry</span> <span>of {raffle.totalEntries.toLocaleString("en-US")}</span>
           </span>
         </p>
       )}
