@@ -32,7 +32,7 @@ const UNKNOWN =
 const UNREACHABLE = "LABx can't be reached right now. Try again in a moment.";
 const UNEXPECTED = "That didn't work. Look at your entries before you try again.";
 const FORGETFUL =
-  "Your browser doesn't let LABx remember a purchase, and that is what keeps you from paying twice. Allow this site to store data, or use another browser. Nothing was sent.";
+  "Your browser doesn't let LABx remember a purchase, and that is what keeps you from paying twice. This one was not sent. Allow this site to store data and try again. If you bought here a moment ago, wait for those entries first.";
 /** A purchase that ended without entries. */
 const OVER = {
   closed: "This payment is closed and can't be charged again. Look at your entries before you buy more.",

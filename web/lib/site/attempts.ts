@@ -50,13 +50,18 @@ export function fateOf(attempt: Attempt, seen: Seen): Fate {
 
 const keyOf = (id: bigint, buyer: Address) => `labx.purchase.${network.deployment?.raffle}.${id}.${buyer}`;
 
+/** What this page has kept itself, for a browser that stops storing while a purchase is under way. */
+const kept = new Map<string, Attempt>();
+
 /**
  * Keeps a purchase, and tells whether it did. A browser can refuse to store anything. Then nothing may be sent, because nobody
  * could tell that purchase from the next one, and the buyer could pay for both.
  */
 export function keepAttempt(id: bigint, buyer: Address, attempt: Attempt): boolean {
+  const key = keyOf(id, buyer);
   try {
-    localStorage.setItem(keyOf(id, buyer), stringify(attempt));
+    localStorage.setItem(key, stringify(attempt));
+    kept.set(key, attempt);
     return true;
   } catch {
     return false;
@@ -77,17 +82,21 @@ export function canKeep(): boolean {
 }
 
 export function keptAttempt(id: bigint, buyer: Address): Attempt | null {
+  const key = keyOf(id, buyer);
   try {
-    const text = localStorage.getItem(keyOf(id, buyer));
+    // Another tab can have changed it since, so what is stored comes first.
+    const text = localStorage.getItem(key);
     return text ? parse<Attempt>(text) : null;
   } catch {
-    return null;
+    return kept.get(key) ?? null;
   }
 }
 
 export function dropAttempt(id: bigint, buyer: Address): void {
+  const key = keyOf(id, buyer);
+  kept.delete(key);
   try {
-    localStorage.removeItem(keyOf(id, buyer));
+    localStorage.removeItem(key);
   } catch {
     // Then there was nothing to remove.
   }

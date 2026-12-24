@@ -76,7 +76,7 @@ describe.runIf(runBrowser)("the seller's page", () => {
     const answered = page.waitForResponse("**/api/raffles/check");
     release();
     await answered;
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(500);
     expect(await chosen.isVisible()).toBe(true);
     await context.close();
   }, 60_000);
@@ -124,8 +124,38 @@ describe.runIf(runBrowser)("the seller's page", () => {
     const answered = page.waitForResponse("**/api/raffles/check");
     release();
     await answered;
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(500);
     expect(await main.innerText()).toBe("Set your price first");
+    await context.close();
+  }, 60_000);
+
+  it("does not take an answer from before for what the seller has chosen since", async () => {
+    const [who, other] = [await seller(), await seller()];
+    const names: string[] = [];
+    for (const _ of [1, 2]) {
+      await at.chain.mintArt(who);
+      names.push((await at.chain.artCount()).toString());
+    }
+    const { page, wallet, context } = await open(who, "/sell");
+    let release = () => {};
+    const held = new Promise<void>(done => (release = done));
+    await page.route("**/api/raffles/check", async route => {
+      await held;
+      await route.continue();
+    });
+    await page.getByLabel(/paste a link/i).fill(`https://opensea.io/item/ethereum/${at.chain.art}/${names[0]}`);
+    await sees(page, "Checking it with a trusted source");
+    await wallet.switchTo(other);
+    await sees(page, "No NFTs that can be raffled were found in this wallet.");
+    await wallet.switchTo(who);
+    await page.locator("label.nft", { hasText: `#${names[1]}` }).click();
+    const chosen = page.locator(".panel strong", { hasText: `LABx Test Art #${names[1]}` });
+    await chosen.waitFor();
+    const answered = page.waitForResponse("**/api/raffles/check");
+    release();
+    await answered;
+    await page.waitForTimeout(500);
+    expect(await chosen.isVisible()).toBe(true);
     await context.close();
   }, 60_000);
 
@@ -133,8 +163,9 @@ describe.runIf(runBrowser)("the seller's page", () => {
     const { page, context } = await open(await seller(), "/sell");
     await page.getByLabel("What's the least you'd accept?").fill("100");
     const date = page.getByLabel("End date and time");
+    // It is there as soon as the chain's time is known.
+    await expect.poll(() => date.inputValue()).toMatch(/^2\d{3}-.*:00$/);
     const seen = await date.inputValue();
-    expect(seen).toMatch(/^2\d{3}-.*:00$/);
     // The page reads the chain's time again whenever someone comes back to it.
     const later = async () => {
       await at.chain.warp(3600);
@@ -153,21 +184,35 @@ describe.runIf(runBrowser)("the seller's page", () => {
     await context.close();
   }, 60_000);
 
-  it("asks a wallet once, however often it is pressed", async () => {
-    const who = await buyer();
-    const wallet = testWallet(at.chain, who);
-    const { page, context } = await visitor(at.browser, at.site, wallet);
-    await page.goto("/");
-    const release = wallet.hold("eth_requestAccounts");
-    await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Test Wallet" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Open Test Wallet to confirm" }).click();
-    await page.waitForTimeout(200);
-    expect(wallet.asks()).toEqual(["eth_requestAccounts"]);
-    release();
-    await page.getByText(`${who.address.slice(0, 6)}…${who.address.slice(-4)}`).waitFor();
-    await context.close();
-  }, 60_000);
+  it.each([
+    ["pressed twice", false],
+    ["pressed again after a second thought", true]
+  ])(
+    "connects a wallet that was %s, however late the yes comes",
+    async (_, leaves) => {
+      const who = await buyer();
+      const wallet = testWallet(at.chain, who);
+      const { page, context } = await visitor(at.browser, at.site, wallet);
+      await page.goto("/");
+      const release = wallet.hold("eth_requestAccounts");
+      const open = () => page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
+      const press = () => page.getByRole("dialog").getByRole("button", { name: "Test Wallet" }).click();
+      await open();
+      await press();
+      await sees(page, "Open Test Wallet to confirm");
+      if (leaves) {
+        await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+        await open();
+      }
+      await press();
+      await sees(page, "Your wallet is already waiting for your answer. Open it to confirm.");
+      release();
+      await page.getByText(`${who.address.slice(0, 6)}…${who.address.slice(-4)}`).waitFor();
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      await context.close();
+    },
+    60_000
+  );
 
   it("says why a wallet was not connected, in words of LABx's own", async () => {
     const wallet = testWallet(at.chain, await buyer());
@@ -270,6 +315,18 @@ describe.runIf(runBrowser)("the seller's page", () => {
     await page.reload();
     await page.getByRole("button", { name: "Connect wallet" }).waitFor();
     expect(wallet.asks()).toEqual([]);
+    await context.close();
+  }, 60_000);
+
+  it("keeps the wallet that was connected while it still looked for an old one", async () => {
+    const who = await buyer();
+    const { page, context } = await visitor(at.browser, at.site, testWallet(at.chain, who));
+    await context.addInitScript(() => localStorage.setItem("labx.wallet", "gone.wallet"));
+    await page.goto("/");
+    await connect(page);
+    // It looks for two seconds, because wallets can load later than the page.
+    await page.waitForTimeout(2_500);
+    await page.getByText(`${who.address.slice(0, 6)}…${who.address.slice(-4)}`).waitFor({ timeout: 1_000 });
     await context.close();
   }, 60_000);
 

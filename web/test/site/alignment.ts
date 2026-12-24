@@ -229,7 +229,8 @@ export function misaligned(page: Page): Promise<string[]> {
     }
 
     // --- what does not fit ---
-    for (const { block, left, right } of texts) {
+    for (const { block, left, right, lines } of texts) {
+      if (lines > 2 * block.textContent!.trim().split(/\s+/).length) found.add(`${say(block)} falls apart into ${lines} lines`);
       const box = boxOf(block);
       const { left: from, right: to } = box.getBoundingClientRect();
       if (left < from - 0.5 || right > to + 0.5) found.add(`${say(block)} sticks out of ${name(box)}`);

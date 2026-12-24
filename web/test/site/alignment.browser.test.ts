@@ -102,9 +102,9 @@ describe.runIf(runBrowser)("everything on a page lines up", () => {
   it.each([390, 1440])("and prices stand flush right at %i, however long they are", async width => {
     const { page, context } = await visitor(at.browser, at.site, undefined, { width });
     await page.goto("/raffle/2");
-    const prices = page.locator(".pack-price");
-    await prices.first().waitFor();
-    const ends = await prices.evaluateAll(all => all.map(price => Math.round(price.getBoundingClientRect().right)));
+    const units = page.locator(".pack-price small");
+    await units.first().waitFor();
+    const ends = await units.evaluateAll(all => all.map(unit => Math.round(unit.getBoundingClientRect().right)));
     expect(ends).toHaveLength(5);
     expect(new Set(ends).size).toBe(1);
     await context.close();
@@ -137,7 +137,7 @@ describe.runIf(runBrowser)("everything on a page lines up", () => {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
         if (path === "/sell") await page.getByLabel("What's the least you'd accept?").fill("12345");
-        const lines = (await misaligned(page)).filter(line => /sticks out|too small/.test(line));
+        const lines = (await misaligned(page)).filter(line => /sticks out|too small|falls apart/.test(line));
         if (lines.length > 0) found[`${path} for ${who ? "a seller" : "a visitor"}`] = lines;
       }
       await context.close();

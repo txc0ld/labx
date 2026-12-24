@@ -51,6 +51,17 @@ describe("something a visitor has started", () => {
     expect(now()).toEqual({ at: "idle" });
   });
 
+  it("forgets what is still running once nobody waits for it", async () => {
+    const { seen, run, leave } = shown();
+    const [first, second] = [job(), job()];
+    const [one, two] = [run({ what: "check", says: "First", work: first.work }), run({ what: "check", says: "Second", work: second.work })];
+    leave();
+    first.end("too late");
+    expect(await one).toBeNull();
+    expect(await two).toBeNull();
+    expect(seen).toEqual([{ at: "busy", what: "check", says: "First" }]);
+  });
+
   it("lets a newer question take the place of an older one, whichever is answered first", async () => {
     const { now, run, clear } = shown();
     const [oldest, old, fresh] = [job(), job(), job()];

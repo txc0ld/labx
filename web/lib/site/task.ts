@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { words } from "@/lib/trouble";
 
 /**
@@ -49,13 +49,17 @@ export function runner<What extends string>(show: (task: Task<What>) => void) {
       }
     },
     /** Forgets a problem. Leaves alone what is still running. */
-    clear: () => void (running || show({ at: "idle" }))
+    clear: () => void (running || show({ at: "idle" })),
+    /** Lets go of what is still running. Whatever it finds no longer counts. */
+    leave: () => void (running = null)
   };
 }
 
+/** One job at a time for a component. When that goes away, nobody waits for the answer any more. */
 export function useTask<What extends string>() {
   const [task, show] = useState<Task<What>>({ at: "idle" });
-  const [{ run, clear }] = useState(() => runner<What>(show));
+  const [{ run, clear, leave }] = useState(() => runner<What>(show));
+  useEffect(() => leave, [leave]);
   return {
     task,
     run,

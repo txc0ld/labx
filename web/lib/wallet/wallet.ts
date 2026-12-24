@@ -145,14 +145,14 @@ function loadPhone() {
 
 type Found = { provider: EIP1193Provider; accounts: readonly string[] };
 
-/** Counts the times a wallet was looked for. An answer that comes after a newer question is not used. */
-let latest = 0;
+/** The wallet that was asked last. Its yes counts whenever it comes, also when it was asked a second time since. */
+let wanted: string | null = null;
 
 /** Asks one wallet and adopts it. Returns false when another wallet was chosen or this one was let go meanwhile. */
 async function connectWith(id: string, ask: () => Promise<Found>): Promise<boolean> {
-  const mine = ++latest;
+  wanted = id;
   const { provider, accounts } = await ask();
-  if (mine !== latest) return false;
+  if (wanted !== id) return false;
   if (!accounts[0]) throw new Trouble("Your wallet didn't share an address. Unlock it and try again.");
   adopt(id, provider, accounts);
   return true;
@@ -187,8 +187,8 @@ export function start() {
   discover();
   const id = remembered();
   if (!id) return set(nobody);
-  const mine = latest + 1;
-  connectWith(id, () => restore(id)).catch(() => mine === latest && forget());
+  // Someone can have connected it by hand in the meantime.
+  connectWith(id, () => restore(id)).catch(() => state.status === "starting" && forget());
 }
 
 /** These return false when the visitor chose another wallet while this one was still asking. */
@@ -210,7 +210,7 @@ export function connectPhoneWallet(): Promise<boolean> {
 
 export async function disconnect(): Promise<void> {
   const last = connection;
-  latest++;
+  wanted = null;
   forget();
   if (last?.id === PHONE) await (await loadPhone()).disconnect().catch(() => {});
   // Most wallets also take back the page's permission. One that cannot has still been forgotten here.
