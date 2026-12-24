@@ -102,7 +102,7 @@ A package that sells out is never replaced by another one without the buyer choo
 
 **The wallet** (`web/lib/wallet`). Browser wallets are found by EIP-6963 and used directly. A page load never makes a wallet open. Phone wallets use WalletConnect's own provider, which is only loaded when someone chooses it. A wallet on another network is asked to switch when something is about to be signed or sent.
 
-**Old addresses** lead to the pages that replaced them (`next.config.ts`). The intro film is no longer shown, because it describes memberships. Its files stay in `web/public/brand`.
+**Old addresses** lead to the pages that replaced them (`next.config.ts`). The intro film described memberships and is gone. It is in the history at `a13fbb8`, with the old logo and pictures.
 
 ## Tests
 

@@ -29,7 +29,7 @@ An older contract is on both networks and is not used. It never held a raffle on
 - `web/lib/raffle`: what the site and the server know about raffles. `web/lib/server`: what only the server does. `web/lib/wallet`, `web/lib/site`, `web/components`, `web/app`: the pages.
 - [`DESIGN.md`](DESIGN.md), [`SECURITY.md`](SECURITY.md), [`LAUNCH.md`](LAUNCH.md), [`LEGAL.md`](LEGAL.md).
 - [`docs`](docs/README.md): the design records, and the history of the older versions.
-- `tools/brand-reel`: how the promotional film was made. It describes an older product and is not shown.
+- `tools/brand-reel`: how the old promotional film was made. The film, the logo and the pictures it needs are in the history at `a13fbb8`.
 
 ## Run it
 
