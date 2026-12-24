@@ -65,12 +65,15 @@ export function alone(): PublicClient {
   return (single ??= createPublicClient({ chain: network.chain, transport: transport() }));
 }
 
+/** Asks for the time of a block, in Unix seconds. */
+export const blockTime = {
+  address: network.chain.contracts!.multicall3!.address as Address,
+  abi: parseAbi(["function getCurrentBlockTimestamp() view returns (uint256)"]),
+  functionName: "getCurrentBlockTimestamp"
+} as const;
+
 /** The chain's own time in Unix seconds, of the same block as the reads made with it. */
-export async function chainTime(client = chain()): Promise<number> {
-  const address = network.chain.contracts!.multicall3!.address as Address;
-  const abi = parseAbi(["function getCurrentBlockTimestamp() view returns (uint256)"]);
-  return Number(await client.readContract({ address, abi, functionName: "getCurrentBlockTimestamp" }));
-}
+export const chainTime = async (client = chain()): Promise<number> => Number(await client.readContract(blockTime));
 
 function key(name: "LABX_KEEPER_PRIVATE_KEY" | "LABX_VERIFIER_PRIVATE_KEY"): PrivateKeyAccount {
   const value = process.env[name]?.trim();
@@ -105,13 +108,22 @@ export function refusal(error: unknown): { name?: string; reason?: string } | nu
   return { name: found.data?.errorName, reason: found.reason };
 }
 
-/** What LABx's wallet keeps for draws, payouts and refunds. With less than this it no longer pays for purchases. */
+/** What LABx's wallet keeps for draws, payouts and refunds. It pays for a purchase only when this much stays. */
 export const RESERVE = 2n * 10n ** 16n;
+
+/**
+ * Whether LABx's wallet can spend `most` on something its owner could also send themselves. What is still on its way counts
+ * as spent, at the same price each.
+ */
+async function canSpare(address: Address, nonce: number, most: bigint): Promise<boolean> {
+  const [balance, done] = await Promise.all([chain().getBalance({ address }), chain().getTransactionCount({ address })]);
+  return balance - BigInt(nonce - done + 1) * most >= RESERVE;
+}
 
 type Call = {
   data: Hex;
   value?: bigint;
-  /** LABx does not pay for more gas than this. */
+  /** For what others can also send: LABx pays for at most this much gas, and only when it can spare the money. */
   mostGas?: bigint;
 };
 
@@ -147,9 +159,14 @@ async function submit({ mostGas, ...call }: Call, price?: Price): Promise<Hex> {
   const fees = price ?? (await gasPrice());
   for (let attempt = 1; ; attempt++) {
     const request = await wallet.prepareTransactionRequest({ to: deployment().raffle, ...call, ...fees, type: "eip1559" });
-    if (mostGas && request.gas > mostGas) throw new Refusal("LABx can't pay for this one. Send it from your own wallet.", 503);
     // Others can buy between the estimate and the block, which can cost this call a little more.
-    const signed = await wallet.signTransaction({ ...request, gas: (request.gas * 5n) / 4n });
+    const gas = (request.gas * 5n) / 4n;
+    if (mostGas) {
+      if (gas > mostGas) throw new Refusal("LABx can't pay for this one. Send it from your own wallet.", 503);
+      if (!(await canSpare(account.address, request.nonce, gas * fees.maxFeePerGas)))
+        throw new Refusal("LABx can't pay the network's fee right now. Send it from your own wallet.", 503);
+    }
+    const signed = await wallet.signTransaction({ ...request, gas });
     try {
       return await chain().sendRawTransaction({ serializedTransaction: signed });
     } catch (error) {

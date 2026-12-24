@@ -39,11 +39,11 @@ It also refuses a seller who is the collection's `owner()`, because they could s
 
 **Permit** (`permit.ts`). After the check above and `termsProblem` (at least 1 USDC in whole cents, no package with more than 5 times the entries for the money of another, the contract's current fee), it signs exactly the fields it checked, for 15 minutes. It refuses to sign when its key is not the contract's `verifier()`.
 
-**Purchase** (`purchase.ts`). Asks two things in one call: whether USDC has seen this very payment, and what `buyFor` would do. A payment that was used is never sent again. A refusal is told in plain words, and only then does it say that nothing was charged. Otherwise it sends `buyFor` from LABx's wallet.
+**Purchase** (`purchase.ts`). Asks everything in one call, so that the answer is about one block: its time, whether USDC has seen this very payment, and what `buyFor` would do. A payment that was used is never sent again. A refusal is told in plain words. It is a 410 when it can never change, as for a raffle that is over or sold out, and a 409 when it can, as during a pause. Otherwise it sends `buyFor` from LABx's wallet.
 
-LABx pays for at most 800,000 gas, several times what a purchase takes, because a buyer's wallet can be a contract that USDC asks to check the signature. It stops paying for purchases when its wallet holds less than 0.02 ETH, so that draws, payouts and refunds always come first. The buyer can then send the same purchase from their own wallet.
+LABx pays for at most 800,000 gas, several times what a purchase takes, because a buyer's wallet can be a contract that USDC asks to check the signature. It pays for a purchase only when 0.02 ETH stay for draws, payouts and refunds, counting everything that is still on its way. Otherwise the buyer can send the same purchase from their own wallet.
 
-**What became of a purchase** (`/api/raffles/[id]/entrants/[address]?payment=`). The buyer's entries, what they let the contract take, and whether that payment was used, from one block. Entries come in the same moment as their payment, so there are exactly four answers: used and the entries are there, it went through. Used without them, the buyer cancelled it with USDC. Not used and past its 15 minutes, it can never be charged. Not used yet, wait.
+**What became of a purchase** (`/api/raffles/[id]/entrants/[address]?payment=`). The buyer's entries, what they let the contract take, and whether that payment was used, from one block. Entries come in the same moment as their payment, so there are exactly four answers: used and the entries are there, it went through. Used without them, it is closed: the buyer cancelled it with USDC, or the chain has taken back an earlier purchase. Not used and past its 15 minutes, it can never be charged. Not used yet, wait.
 
 **Sending** (`chain.ts`). LABx's server is its own wallet here, so it sets the gas and the fee. If another server took the nonce, it reads it again. A call that is still on its way is not sent a second time by the same server.
 
@@ -59,7 +59,7 @@ LABx pays for at most 800,000 gas, several times what a purchase takes, because 
 
 The raffle that has waited longest goes first. A run stops starting steps after 40 seconds and the next one carries on. One raffle that fails or cannot be read never stops the others. It depends on no record of its own.
 
-**Mail to LABx** (`mail.ts`, Resend, off without its settings): each new raffle once; and at most once a day, a raffle that is stuck, does not add up or cannot be read, a step that has failed or had no effect for 10 minutes, a runner with less than 0.02 ETH, which no longer pays for purchases, or less than 0.01, which has stopped, and a runner that cannot run at all.
+**Mail to LABx** (`mail.ts`, Resend, off without its settings): each new raffle once; and at most once a day, a raffle that is stuck, does not add up or cannot be read, one that has needed the same step for over 10 minutes, a runner with less than 0.02 ETH, which no longer pays for purchases, or less than 0.01, which has stopped, and a runner that cannot run at all. How long something has lasted is read from the chain as it was 50 blocks ago, so a server that has just started knows it too. No raffle waits for a mail.
 
 **Limits.** Every route has one for each address, high enough for an office behind a single one. Every body is read with a cap and parsed field by field. Errors say what the person can do. Logs hold the kind of an error only.
 
@@ -85,7 +85,7 @@ The raffle that has waited longest goes first. A run stops starting steps after 
 - One purchase at a time for each raffle and buyer, across all tabs (a browser lock).
 - It is remembered before anything is sent, and carried on after a reload, a lost answer or in another tab, until the chain says what became of that very payment. So a purchase never gets stuck, and the entries of one are never taken for those of another.
 - The browser remembers the most entries it has seen the buyer hold. Nobody ever has fewer, so an answer from a node that is behind changes nothing.
-- When LABx refuses a purchase that it may already have sent once, only a block from at least 45 seconds later settles it. If none can be read, the page says that it isn't certain and keeps the purchase.
+- When LABx refuses a purchase that it may already have sent once, that only settles it if the refusal can never change. Otherwise the first try can still arrive, so the page keeps the purchase until its payment has expired and says until when that is.
 - What became of a purchase is told even when the raffle has ended meanwhile.
 - The wallet is asked for a transaction once and directly. Only a clear no counts as a no. Any vaguer error leaves the purchase open, because the payment may be on its way (`problemOf` in `wallet.ts`). Listing and the seller's buttons follow the same rule.
 - Everything is checked for the buyer who started it. If the wallet turns to another account, nothing more is sent for the first one.

@@ -49,7 +49,7 @@ export type Api = {
   "POST /api/raffles/check": { body: { seller: Address; nft: Address; tokenId: bigint }; data: { nft: NftView } };
   /**
    * Sends a purchase the buyer signed. Sending the same order again is safe: it can only ever be collected once. The hash is
-   * null when its payment has been used already.
+   * null when its payment has been used already. A refusal is a 410 when it can never change, and a 409 when it can.
    */
   "POST /api/raffles/purchase": { body: { order: Order; signature: Hex }; data: { hash: Hex | null } };
   "GET /api/transactions/[hash]": { data: { status: "pending" | "success" | "failed" } };
@@ -61,8 +61,10 @@ type Body<R extends Route> = Api[R] extends { body: infer B } ? B : undefined;
 export class ApiError extends Error {
   constructor(
     message: string,
-    /** Whether the same request can work later. Otherwise the answer was a clear no. */
-    readonly again: boolean
+    /** Whether LABx could not answer. Otherwise the answer was a clear no. */
+    readonly again: boolean,
+    /** Whether that no can never turn into a yes. */
+    readonly final = false
   ) {
     super(message);
   }
@@ -91,6 +93,6 @@ export async function callApi<R extends Route>(
   } catch {
     throw new ApiError("LABx can't be reached right now. Check your connection and try again.", true);
   }
-  if (!answer.ok) throw new ApiError(answer.error, status === 429 || status >= 500);
+  if (!answer.ok) throw new ApiError(answer.error, status === 429 || status >= 500, status === 410);
   return { data: answer.data, now: answer.now };
 }

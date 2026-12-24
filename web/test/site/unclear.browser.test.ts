@@ -63,7 +63,7 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     await visit.context.close();
   }, 60_000);
 
-  it("waits for a purchase that LABx sent before, even when it is told no the second time", async () => {
+  it("waits for a purchase that LABx sent before, for as long as its payment is valid, whatever it is told since", async () => {
     const [who, other] = [await buyer(), await seller()];
     const id = await listed(other);
     const visit = await open(who, `/raffle/${id}`);
@@ -80,12 +80,42 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     await press(visit.page);
     await sees(visit.page, "LABx can't be reached right now.");
     await press(visit.page, "Try again");
-    await sees(visit.page, "Checking what became of it");
+    const stillOpen = "Purchases are paused right now. Your first try may still go through, until";
+    await sees(visit.page, stillOpen);
     expect(asked).toBe(2);
+    // Minutes later it can still arrive, so it stays, also for someone who starts again.
+    await at.chain.warp(5 * 60);
+    await visit.page.reload();
+    await sees(visit.page, stillOpen);
+    expect(asked).toBe(3);
+    expect(await underWay(visit.page)).toBe(1);
+    expect(await visit.page.getByText("Nothing was charged").count()).toBe(0);
     // Only now does the network take in what LABx sent the first time.
     await at.chain.call(other, "buyFor", [order!, signature!]);
+    await press(visit.page, "Try again");
     await isIn(visit.page);
-    expect(await visit.page.getByText("Nothing was charged").count()).toBe(0);
+    expect(await underWay(visit.page)).toBe(0);
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4"]);
+    expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1 });
+    await visit.context.close();
+  }, 60_000);
+
+  it("lets go at once of a purchase that can never go through any more", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    let asked = 0;
+    const error = "Someone just bought the last of these. Nothing was charged.";
+    await visit.page.route("**/api/raffles/purchase", route =>
+      ++asked === 1
+        ? route.abort()
+        : route.fulfill({ status: 410, contentType: "application/json", body: JSON.stringify({ ok: false, error }) })
+    );
+    await agree(visit.page);
+    await press(visit.page);
+    await sees(visit.page, "LABx can't be reached right now.");
+    await press(visit.page, "Try again");
+    await visit.page.getByText(error).waitFor({ timeout: 4_000 });
     expect(await underWay(visit.page)).toBe(0);
     await visit.context.close();
   }, 60_000);
@@ -130,7 +160,7 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     const error = "Someone just bought the last of these. Nothing was charged.";
     await visit.page.route("**/api/raffles/purchase", route => {
       late = false;
-      return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ ok: false, error }) });
+      return route.fulfill({ status: 410, contentType: "application/json", body: JSON.stringify({ ok: false, error }) });
     });
     await agree(visit.page);
     await press(visit.page);
@@ -156,14 +186,8 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     await press(visit.page);
     await sees(visit.page, "LABx can't be reached right now.");
     expect(await at.chain.balance(who.address)).toBe(95n * USDC);
-    await visit.page.clock.install();
     await press(visit.page, "Try again");
-    await sees(visit.page, "Checking what became of it");
-    for (let seconds = 0; seconds < 100; seconds += 2) {
-      await visit.page.clock.runFor(2_000);
-      await visit.page.waitForTimeout(20);
-    }
-    await sees(visit.page, "It isn't certain yet what became of this purchase.");
+    await sees(visit.page, "Your wallet doesn't have enough USDC. Your first try may still go through, until");
     expect(await visit.page.getByText("Nothing was charged").count()).toBe(0);
     expect(await underWay(visit.page)).toBe(1);
     await visit.page.unroute(FATE);
@@ -171,5 +195,5 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     await isIn(visit.page);
     expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1 });
     await visit.context.close();
-  }, 90_000);
+  }, 60_000);
 });

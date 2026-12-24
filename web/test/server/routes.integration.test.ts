@@ -367,6 +367,13 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
         error: "LABx can't pay for this one. Send it from your own wallet."
       });
       expect(await spent()).toBe(before);
+      // What LABx signs, with all it adds to be safe, never goes beyond the most it wants to pay for.
+      for (const cost of [250_000n, 350_000n, 420_000n, 480_000n]) {
+        const answer = await buyFrom(cost);
+        if (!answer.ok) continue;
+        await settled(answer.data.hash);
+        expect((await chain.client.getTransaction({ hash: answer.data.hash! })).gas).toBeLessThanOrEqual(800_000n);
+      }
     });
 
     it("keeps enough for draws and refunds before it pays for purchases", async () => {
@@ -383,6 +390,27 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       });
       await chain.rpc("anvil_setBalance", [runner.address, toHex(all)]);
       expect(await post("purchase", request)).toMatchObject({ ok: true });
+    });
+
+    it("counts what is still on its way before it pays for one more", async () => {
+      const { alice, bob, carol, runner } = chain.people;
+      const id = await chain.list(83n, await terms());
+      for (const { address } of [alice, bob, carol]) await chain.mintUsdc(address, 20n * USDC);
+      const first = await post<"POST /api/raffles/purchase">("purchase", await signed(alice, id));
+      if (!first.ok) throw new Error(first.error);
+      await settled(first.data.hash);
+      const { gas, maxFeePerGas } = await chain.client.getTransaction({ hash: first.data.hash! });
+      // Enough for two more, but not for three.
+      const all = await chain.client.getBalance({ address: runner.address });
+      await chain.rpc("anvil_setBalance", [runner.address, toHex(2n * 10n ** 16n + (gas * maxFeePerGas! * 5n) / 2n)]);
+      await chain.rpc("evm_setAutomine", [false]);
+      const statuses = [];
+      for (const buyer of [bob, carol, alice]) statuses.push((await post("purchase", await signed(buyer, id))).status);
+      await chain.rpc("evm_mine");
+      await chain.rpc("evm_setAutomine", [true]);
+      await chain.rpc("anvil_setBalance", [runner.address, toHex(all)]);
+      expect(statuses).toEqual([200, 200, 503]);
+      expect(await chain.read(id)).toMatchObject({ purchaseCount: 3 });
     });
 
     it("says what became of one payment, whatever else its buyer has bought", async () => {
@@ -411,36 +439,41 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
     it("says in words why a purchase was refused, before anything is charged", async () => {
       const { seller, alice, bob } = chain.people;
       const id = await chain.list(72n, await terms({ minEntrants: 2, packages: [{ price: 10n * USDC, entries: 1, supply: 3 }] }));
-      const refused = async (request: { order: Order; signature: Hex }) => {
+      /** A no that can change later is a 409. One that never can is a 410, and only that one ends a purchase at once. */
+      const [CAN_CHANGE, FINAL] = [409, 410];
+      const refused = async (request: { order: Order; signature: Hex }, status: number) => {
         const answer = await post("purchase", request);
+        expect(answer.status).toBe(status);
         return answer.ok ? "sent" : answer.error;
       };
       const poor = chain.people.runner;
-      expect(await refused(await signed(poor, id))).toBe("Your wallet doesn't have enough USDC. Nothing was charged.");
+      expect(await refused(await signed(poor, id), CAN_CHANGE)).toBe("Your wallet doesn't have enough USDC. Nothing was charged.");
       await chain.mintUsdc(alice.address, 100n * USDC);
       const before = await chain.balance(alice.address);
       const honest = await signed(alice, id);
-      expect(await refused({ ...honest, order: { ...honest.order, quantity: 2 } })).toBe(
+      expect(await refused({ ...honest, order: { ...honest.order, quantity: 2 } }, FINAL)).toBe(
         "USDC didn't accept your wallet's signature. Nothing was charged."
       );
-      expect(await refused(await signed(alice, id, { terms: keccak256("0x01") }))).toBe(
+      expect(await refused(await signed(alice, id, { terms: keccak256("0x01") }), CAN_CHANGE)).toBe(
         "The raffle rules have changed. Reload the page and read them again."
       );
-      expect(await refused(await signed(alice, id, { validBefore: BigInt(await chain.now()) }))).toBe(
+      expect(await refused(await signed(alice, id, { validBefore: BigInt(await chain.now()) }), FINAL)).toBe(
         "That took too long to confirm. Nothing was charged. Try again."
       );
-      expect(await refused(await signed(alice, id, { quantity: 4 }, 40n * USDC))).toBe(
+      expect(await refused(await signed(alice, id, { quantity: 4 }, 40n * USDC), FINAL)).toBe(
         "Someone just bought the last of these. Nothing was charged."
       );
-      expect(await refused(await signed(alice, id, { quantity: 3 }, 30n * USDC))).toBe(
+      expect(await refused(await signed(alice, id, { quantity: 3 }, 30n * USDC), CAN_CHANGE)).toBe(
         "The last Entry packages are kept for new entrants. Nothing was charged."
       );
       await chain.mintUsdc(seller.address, 10n * USDC);
-      expect(await refused(await signed(seller, id))).toBe("You can't enter your own raffle.");
+      expect(await refused(await signed(seller, id), FINAL)).toBe("You can't enter your own raffle.");
       expect(await chain.balance(alice.address)).toBe(before);
       await chain.warp(3600);
       await chain.mintUsdc(bob.address, 10n * USDC);
-      expect(await refused(await signed(bob, id))).toBe("This raffle has stopped selling. Nothing was charged.");
+      expect(await refused(await signed(bob, id), FINAL)).toBe("This raffle has stopped selling. Nothing was charged.");
+      // A raffle that this node has never heard of may have been listed a moment ago, so that is no answer at all.
+      expect(await post("purchase", await signed(bob, 10_000n))).toMatchObject({ ok: false, status: 503 });
     });
   });
 

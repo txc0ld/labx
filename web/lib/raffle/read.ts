@@ -6,8 +6,9 @@ import { parseRaffle, type Raffle } from "./raffle";
 type Client = Pick<PublicClient, "readContract" | "getBlock">;
 
 /** Reads made at the same moment go out as one request when the client batches them, so these are plain parallel reads. */
-export async function readRaffle(client: Client, deployment: Deployment, id: bigint): Promise<Raffle | null> {
-  return parseRaffle(id, await client.readContract({ address: deployment.raffle, abi: raffleAbi, functionName: "getRaffle", args: [id] }));
+export async function readRaffle(client: Client, deployment: Deployment, id: bigint, blockNumber?: bigint): Promise<Raffle | null> {
+  const question = { address: deployment.raffle, abi: raffleAbi, functionName: "getRaffle", args: [id], blockNumber } as const;
+  return parseRaffle(id, await client.readContract(question));
 }
 
 /** Every raffle's id, newest first. */

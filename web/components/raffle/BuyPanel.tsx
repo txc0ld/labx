@@ -88,7 +88,7 @@ export function BuyPanel({
 
   /** Every way to buy needs a package, enough USDC and the rules accepted. */
   function pay(way: "signature" | "two-steps") {
-    if (busy || !offer || !form.current?.reportValidity()) return;
+    if (busy || paused || !offer || !form.current?.reportValidity()) return;
     if (status !== "connected") return chooseWallet();
     const done = way === "signature" ? purchase.buy(offer, quantity) : purchase.buyInTwoSteps(offer, quantity);
     void done.then(onDone);
@@ -99,7 +99,8 @@ export function BuyPanel({
     "two-steps": { label: "Pay in two steps instead", act: () => pay("two-steps") },
     stop: { label: "I didn't confirm it, or cancelled it", act: purchase.stop }
   };
-  const offers = problem?.offers.filter(way => selling || way !== "two-steps") ?? [];
+  // Nobody pays the network for a purchase that the contract will refuse.
+  const offers = problem?.offers.filter(way => (selling && !paused) || way === "again" || way === "stop") ?? [];
   const trouble = problem && (
     <div className="notice">
       <p>{problem.says}</p>

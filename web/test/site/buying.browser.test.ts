@@ -178,9 +178,17 @@ describe.runIf(runBrowser)("buying a package", () => {
   it("shows a pause before anyone signs anything", async () => {
     const [who, other] = [await buyer(), await seller()];
     const id = await listed(other);
-    await at.chain.call(at.chain.owner, "setPaused", [true]);
     const visit = await open(who, `/raffle/${id}`);
+    // This wallet has to pay the network for a purchase, so it is no longer offered one that would be refused.
+    visit.wallet.failAlways("eth_signTypedData_v4", { code: -32601, message: "Method not supported" });
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    const twoSteps = visit.page.getByRole("button", { name: "Pay in two steps instead" });
+    await twoSteps.waitFor();
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4"]);
+    await at.chain.call(at.chain.owner, "setPaused", [true]);
     await sees(visit.page, "LABx has paused purchases for now.");
+    expect(await twoSteps.count()).toBe(0);
     expect(await visit.page.getByRole("button", { name: "Purchases are paused" }).isDisabled()).toBe(true);
     await visit.page.goto("/sell");
     await sees(visit.page, "LABx has paused new raffles for now.");

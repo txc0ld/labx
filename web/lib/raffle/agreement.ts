@@ -31,7 +31,7 @@ export const RULES: readonly { heading: string; text: string }[] = [
   },
   {
     heading: "When a raffle is called off",
-    text: "Everyone is refunded in full, and the NFT goes back to the seller. This happens when a raffle ends with too few entrants, when its seller cancels it before the minimum is met, when LABx cancels it before the draw, and when nothing has moved for 3 days: a raffle that nobody drew, a draw without an answer, or an NFT that cannot be delivered. After those 3 days anyone can call it off."
+    text: "Everyone is refunded in full, and the NFT goes back to the seller. This happens when a raffle ends with too few entrants, when its seller cancels it before the minimum is met, or when LABx cancels it before the draw. Anyone can also call it off once nothing has moved for 3 days: a raffle that has not been drawn, a draw without an answer, or an NFT that cannot be delivered."
   },
   {
     heading: "The draw",

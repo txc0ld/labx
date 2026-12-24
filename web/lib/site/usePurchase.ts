@@ -20,13 +20,16 @@ export type PurchaseProblem = { says: string; offers: Offer[] };
 
 /** How long to look for a purchase whose answer got lost, before saying that something went wrong. */
 const LOOK_SECONDS = 8;
-/** A few blocks: how long a purchase that LABx was given can still be on its way, by the chain's time. */
-const ON_ITS_WAY_SECONDS = 45;
 const SLOW = "This is taking longer than usual. Your purchase is safe, and you won't be charged twice.";
 const UNKNOWN =
   "Your wallet's answer didn't arrive. If you confirmed the purchase there, your entries can still show up. Look in your wallet before you buy again.";
 const UNREACHABLE = "LABx can't be reached right now. Try again in a moment.";
-const UNSETTLED = "It isn't certain yet what became of this purchase. You won't be charged twice. Try again in a minute.";
+
+/** LABx says no to a purchase that it may already have sent before. That one can arrive for as long as its payment is valid. */
+function stillOpen(no: string, { validBefore }: Order): string {
+  const until = new Date(Number(validBefore) * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `${no.replace(" Nothing was charged.", "")} Your first try may still go through, until ${until} at the latest. You won't be charged twice.`;
+}
 
 /**
  * Buys packages for one buyer in one raffle. The usual way is one signature, which LABx sends for them.
@@ -71,18 +74,18 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
   );
 
   /**
-   * Asks the chain what became of a purchase. True when it is over, and said so. Otherwise the chain's time at which it was
-   * still open, or null when that cannot be read. Throws when its own transaction failed.
+   * Asks the chain what became of a purchase. True when it is over, and said so. False when it is still open, or when that
+   * cannot be read. Throws when its own transaction failed.
    */
   const settle = useCallback(
-    async (who: Address, attempt: Attempt): Promise<true | number | null> => {
+    async (who: Address, attempt: Attempt): Promise<boolean> => {
       if (attempt.kind === "own" && attempt.hash && (await wentThrough(attempt.hash))) {
         finish(who, attempt);
         return true;
       }
       const order = attempt.kind === "signed" ? attempt.order : null;
       const seen = await look(who, order ? orderHash(order) : undefined);
-      if (!seen) return null;
+      if (!seen) return false;
       const arrived = seen.entries >= attempt.before + attempt.adds;
       // Entries can be from another purchase. A signed one is known by its own payment. One from the buyer's wallet is known by
       // its transaction, but the wallet can have replaced that with a faster one, or never have told the page.
@@ -90,7 +93,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
         finish(who, attempt);
         return true;
       }
-      if (!order || (!seen.used && seen.time < Number(order.validBefore))) return seen.time;
+      if (!order || (!seen.used && seen.time < Number(order.validBefore))) return false;
       dropAttempt(id, who);
       // Entries come in the same moment as the payment. A used payment without them was cancelled with USDC, or the chain has
       // taken back an earlier purchase. Either way this one is closed.
@@ -108,7 +111,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
   const confirm = useCallback(
     async (who: Address, attempt: Attempt, hash: Hex | null, seconds: number): Promise<boolean> => {
       setStep({ name: "working", says: "Confirming your entries" });
-      const over = async () => (await settle(who, attempt)) === true || (hash !== null && (await wentThrough(hash)) && false);
+      const over = async () => (await settle(who, attempt)) || (hash !== null && (await wentThrough(hash)) && false);
       return (await until(over, seconds)) === true;
     },
     [settle]
@@ -129,35 +132,24 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       }
       setStep({ name: "working", says: "Sending your purchase" });
       // Remembered before LABx is asked, because this page may be gone when it answers.
-      keepAttempt(id, who, { ...attempt, asked: clock.current });
+      keepAttempt(id, who, { ...attempt, asked: true });
       try {
         const { order, signature } = attempt;
         const { data } = await callApi("POST /api/raffles/purchase", "/api/raffles/purchase", { order, signature });
         // Without a transaction the payment was used earlier, so its entries can only be moments away.
         if (!(await confirm(who, attempt, data.hash, data.hash ? 180 : 20))) fail(SLOW, "again");
       } catch (error) {
-        const unsure = !(error instanceof ApiError) || error.again;
-        const { asked } = attempt;
-        if (unsure || asked) {
-          // It can have gone through all the same, because LABx's answer can get lost, now or the time before.
-          setStep({ name: "working", says: "Checking what became of it" });
-          let open: number | null = null;
-          const over = await until(
-            async () => {
-              const found = await settle(who, attempt);
-              if (found !== true) open = found;
-              return found === true || (!unsure && open !== null && open >= asked! + ON_ITS_WAY_SECONDS && "open");
-            },
-            unsure ? LOOK_SECONDS : 2 * ON_ITS_WAY_SECONDS
-          );
-          if (over === true) return;
-          if (unsure) return fail(words(error), "again", "own-wallet");
-          // LABx says no, and only a block from long enough after it was asked before makes that certain.
-          if (over !== "open") return fail(UNSETTLED, "again");
+        const no = error instanceof ApiError && !error.again ? error : null;
+        // LABx never sends what it refuses. A no is certain when it is LABx's first answer, or when it can never change.
+        if (no && (no.final || !attempt.asked)) {
+          dropAttempt(id, who);
+          return fail(no.message, ...(/signature/.test(no.message) ? (["two-steps"] as const) : []));
         }
-        // LABx has asked USDC, and this purchase was not paid.
-        dropAttempt(id, who);
-        fail(error.message, ...(/signature/.test(error.message) ? (["two-steps"] as const) : []));
+        // It can have gone through all the same, because LABx's answer can get lost, now or the time before.
+        setStep({ name: "working", says: "Checking what became of it" });
+        if (await until(() => settle(who, attempt), LOOK_SECONDS)) return;
+        if (no) fail(stillOpen(no.message, attempt.order), "again");
+        else fail(words(error), "again", "own-wallet");
       }
     },
     [confirm, fail, id, settle]
@@ -165,7 +157,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
 
   const pickUp = useCallback(
     async (who: Address, attempt: Attempt) => {
-      if (attempt.kind === "own" || (await settle(who, attempt)) !== true) await proceed(who, attempt);
+      if (attempt.kind === "own" || !(await settle(who, attempt))) await proceed(who, attempt);
     },
     [proceed, settle]
   );
@@ -179,7 +171,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
         const attempt = keptAttempt(id, who);
         if (attempt) return pickUp(who, attempt);
         // Another tab has dealt with it, and has said so if it failed.
-        if (!known || (await settle(who, known).catch(() => null)) !== true) setStep({ name: "ready" });
+        if (!known || !(await settle(who, known).catch(() => false))) setStep({ name: "ready" });
       });
     },
     [id, pickUp, settle]
@@ -278,7 +270,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     await exclusively(id, buyer, true, async () => {
       const attempt = keptAttempt(id, buyer);
       if (attempt?.kind !== "signed") return setStep({ name: "ready" });
-      if ((await settle(buyer, attempt)) === true) return;
+      if (await settle(buyer, attempt)) return;
       setStep({ name: "wallet", says: "Confirm in your wallet" });
       try {
         const data = encodeFunctionData({ abi: raffleAbi, functionName: "buyFor", args: [attempt.order, attempt.signature] });

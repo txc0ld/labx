@@ -22,20 +22,15 @@ const REFUND_BATCHES = 10;
 const NEW_LISTING_SECONDS = 15 * 60;
 /** Chainlink usually answers within three minutes. */
 const SLOW_ANSWER_SECONDS = 60 * 60;
-/** One failed run is usually a node's hiccup. What is still wrong after this long needs a person. */
+/** One failed run is usually a node's hiccup. What is still wrong after ten minutes, or fifty blocks, needs a person. */
 const OVERDUE_SECONDS = 10 * 60;
+const OVERDUE_BLOCKS = 50n;
 
 /** A run stops starting new steps after this, well before Vercel would cut it off. The next one carries on. */
 const BUDGET_MS = 40_000;
 
 export type Outcome = { id: string; step: NextStep; result: "sent" | "waiting" | "failed" | "books-wrong"; reason?: string };
 export type Report = { result: "done" | "low-funds" | "out-of-time"; raffles: number; unread: number; outcomes: Outcome[] };
-
-/**
- * Since when this server has seen each trouble that was still there in its last run. Only mails depend on it, never a raffle, so
- * a new server that knows nothing yet does no harm.
- */
-let troubles = new Map<string, number>();
 
 /** Raffles that are over for good. They never change again, so there is no need to read them every minute. */
 const over = new Set<string>();
@@ -61,55 +56,33 @@ export async function runRaffles(): Promise<Report> {
   const started = Date.now();
   const [{ raffles, now, unread }, balance] = await Promise.all([unfinished(), chain().getBalance({ address: keeper().address })]);
   const report: Report = { result: "done", raffles: raffles.length, unread: unread.length, outcomes: [] };
-  const still = new Map<string, number>();
-  const lasting = (trouble: string) => {
-    still.set(trouble, troubles.get(trouble) ?? now);
-    return now - still.get(trouble)! > OVERDUE_SECONDS;
-  };
-  for (const id of unread)
-    if (lasting(`unread/${id}`))
-      await warn(`unread/${id}`, `Raffle ${id} can't be read`, ["Nothing is done for it until it can.", link(id)]);
+  // Mails go out on the side, so that no raffle waits for one.
+  const mails = unread.map(tellOfUnread);
 
   const refill = `Send ETH to ${keeper().address} on ${chain().chain?.name}. It then carries on by itself.`;
   if (balance < LOW_FUNDS) {
     report.result = "low-funds";
-    await warn("out-of-funds", "The draw runner is out of ETH", [
-      `The draw runner has ${formatEther(balance)} ETH left and has stopped.`,
-      refill
-    ]);
+    const says = `The draw runner has ${formatEther(balance)} ETH left and has stopped.`;
+    mails.push(warn("out-of-funds", "The draw runner is out of ETH", [says, refill]));
   } else {
-    if (balance < RESERVE)
-      await warn("low-funds", "The draw runner is low on ETH", [
-        `The draw runner has ${formatEther(balance)} ETH left. It no longer pays for purchases, and it stops below ${formatEther(LOW_FUNDS)}.`,
-        refill
-      ]);
+    if (balance < RESERVE) {
+      const says = `The draw runner has ${formatEther(balance)} ETH left. It no longer pays for purchases, and it stops below ${formatEther(LOW_FUNDS)}.`;
+      mails.push(warn("low-funds", "The draw runner is low on ETH", [says, refill]));
+    }
     // One at a time, because they all go out from one wallet, and whoever has waited longest first.
     for (const raffle of [...raffles].sort((a, b) => dueSince(a) - dueSince(b) || Number(a.id - b.id))) {
       if (Date.now() - started > BUDGET_MS) {
         report.result = "out-of-time";
         break;
       }
-      const step = nextStep(raffle, now);
-      const id = raffle.id.toString();
-      const outcome = await advance(raffle, now).catch(error => ({ result: "failed", reason: kindOf(error) }) as const);
-      if (!outcome) continue;
-      report.outcomes.push({ id, step, ...outcome });
-      const { result, reason } = outcome;
-      if (result === "books-wrong")
-        await warn(`books-wrong/${id}`, `Raffle ${id} does not add up`, [`It will not be drawn. What is wrong: ${reason}.`, link(id)]);
-      if (result === "waiting") await warn(`waiting/${id}/${step}`, `Raffle ${id} is stuck`, [`${reason}`, link(id)]);
-      // A step that is sent is gone the next time, unless what LABx sends never reaches a block.
-      const since = raffle.phase === "cancelled" || result !== "failed" ? null : dueSince(raffle);
-      const late = lasting(`${step}/${id}`) || (since !== null && now - since > OVERDUE_SECONDS);
-      if (late && (result === "failed" || result === "sent")) {
-        const why = result === "failed" ? `keeps failing (${reason})` : "is sent every time but does not take effect";
-        await warn(`failed/${id}/${step}`, `Raffle ${id} is not moving`, [`The step "${step}" ${why}.`, link(id)]);
-      }
+      const result = await advance(raffle, now).catch(error => ({ result: "failed", reason: kindOf(error) }) as const);
+      if (!result) continue;
+      const outcome = { id: raffle.id.toString(), step: nextStep(raffle, now), ...result };
+      report.outcomes.push(outcome);
+      mails.push(tellOf(outcome, raffle, now));
     }
   }
-  // What this run did not get to is as it was.
-  troubles = report.result === "done" ? still : new Map([...troubles, ...still]);
-  await Promise.all(raffles.filter(({ listedAt }) => now - listedAt < NEW_LISTING_SECONDS).map(announce));
+  await Promise.all([...mails, ...raffles.filter(({ listedAt }) => now - listedAt < NEW_LISTING_SECONDS).map(announce)]);
   log("runner", report);
   return report;
 }
@@ -188,6 +161,40 @@ async function refund(raffle: Raffle): Promise<Result> {
 }
 
 const link = (id: bigint | string) => `${publicSiteUrl()}/raffle/${id}`;
+
+/**
+ * A raffle as it was ten minutes ago, null when it did not exist yet, or undefined when that cannot be read. The chain knows
+ * how long something has lasted, so a server that has just started does, too.
+ */
+async function earlier(id: bigint): Promise<Raffle | null | undefined> {
+  try {
+    const block = (await chain().getBlockNumber()) - OVERDUE_BLOCKS;
+    return block > 0n ? await readRaffle(chain(), deployment(), id, block) : null;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Tells LABx about a raffle that could not be read, unless the node can still tell what it was like ten minutes ago. */
+async function tellOfUnread(id: bigint): Promise<void> {
+  if ((await earlier(id)) !== undefined) return;
+  await warn(`unread/${id}`, `Raffle ${id} can't be read`, ["Nothing is done for it until it can.", link(id)]);
+}
+
+/** Tells LABx about a raffle that is stuck, or that has needed the same step for over ten minutes. */
+async function tellOf({ id, step, result, reason }: Outcome, raffle: Raffle, now: number): Promise<void> {
+  if (result === "books-wrong")
+    return warn(`books-wrong/${id}`, `Raffle ${id} does not add up`, [`It will not be drawn. What is wrong: ${reason}.`, link(id)]);
+  if (result === "waiting") return warn(`waiting/${id}/${step}`, `Raffle ${id} is stuck`, [`${reason}`, link(id)]);
+  // The contract does not say when a raffle was called off.
+  const late = raffle.phase === "cancelled" ? (await earlier(raffle.id))?.phase === "cancelled" : now - dueSince(raffle) > OVERDUE_SECONDS;
+  if (!late) return;
+  const says =
+    result === "failed"
+      ? `It failed again just now (${reason}), and LABx tries again every minute.`
+      : "LABx has just sent it. If the raffle still doesn't move, what LABx sends isn't reaching the chain.";
+  await warn(`late/${id}/${step}`, `Raffle ${id} is late`, [`It has needed the step "${step}" for over ten minutes. ${says}`, link(id)]);
+}
 
 /** At most one mail a day about the same trouble. */
 export async function warn(what: string, subject: string, lines: string[]): Promise<void> {

@@ -70,6 +70,8 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     vi.resetModules();
     return (await import("@/lib/server/runner")).runRaffles;
   }
+  /** Fifty blocks, as many as a network makes in this time. */
+  const tenMinutesPass = () => chain.rpc("anvil_mine", [toHex(50), toHex(12)]);
 
   const terms = async (changes: Partial<ListingTerms> = {}): Promise<ListingTerms> => ({
     endsAt: (await chain.now()) + 3600,
@@ -158,16 +160,19 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     await chain.warp(3600);
     const real = globalThis.fetch;
     const unreadable = encodeFunctionData({ abi: raffleAbi, functionName: "getRaffle", args: [second] });
-    // The node answers every question but the one about the second raffle.
+    // The node answers every question but the one about the second raffle. A hiccup only touches the latest block.
+    let hiccup = true;
+    await tenMinutesPass();
     vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const response = await real(input, init);
       if (!String(init?.body).includes(unreadable.slice(2))) return response;
-      const asked = [JSON.parse(String(init?.body))].flat() as { id: number; method: string; params: [{ data: Hex }] }[];
+      const asked = [JSON.parse(String(init?.body))].flat() as { id: number; method: string; params: [{ data: Hex }, string] }[];
       const answers = [await response.json()].flat() as { id: number; result: Hex }[];
       return Response.json(
         answers.map(answer => {
           const question = asked.find(({ id }) => id === answer.id)!;
           if (question.method !== "eth_call" || !question.params[0].data.includes(unreadable.slice(2))) return answer;
+          if (hiccup && question.params[1] !== "latest") return answer;
           const [calls] = decodeFunctionData({ abi: multicall3Abi, data: question.params[0].data }).args as unknown as [
             { callData: Hex }[]
           ];
@@ -182,14 +187,13 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     // Each draw also takes most of a run's time.
     wrongBooks.slow = 30_000;
     expect(await tick()).toEqual({ [first.toString()]: "draw sent", [third.toString()]: "draw sent" });
-    // Nobody is told about one hiccup, but LABx is when it lasts.
+    // Nobody is told about one hiccup, but LABx is when it lasts, also by a server that has only just started.
     const unread = () => mails.filter(({ key }) => key.includes(`unread/${second}`)).map(({ subject }) => subject);
     expect(unread()).toEqual([]);
-    for (let minute = 0; minute < 12; minute++) {
-      await chain.warp(60);
-      await run();
-    }
-    expect(new Set(unread())).toEqual(new Set([`LABx: Raffle ${second} can't be read`]));
+    hiccup = false;
+    run = await anotherServer();
+    await tick();
+    expect(unread()).toEqual([`LABx: Raffle ${second} can't be read`]);
     vi.stubGlobal("fetch", real);
     await chain.rpc("evm_revert", [snapshot]);
     snapshot = (await chain.rpc("evm_snapshot")) as string;
@@ -275,13 +279,39 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
       [broken.toString()]: "draw failed",
       [first.toString()]: "draw sent"
     });
-    expect(mails.filter(({ key }) => key.includes("failed"))).toEqual([]);
+    expect(mails.filter(({ key }) => key.includes("late"))).toEqual([]);
     await chain.warp(11 * 60);
     expect(await tick()).toEqual({ [broken.toString()]: "draw failed" });
-    expect(mails.find(({ key }) => key.includes(`failed/${broken}/draw`))?.subject).toBe(`LABx: Raffle ${broken} is not moving`);
+    const mail = mails.find(({ key }) => key.includes(`late/${broken}/draw`));
+    expect(mail?.subject).toBe(`LABx: Raffle ${broken} is late`);
+    expect(mail?.text).toContain("It failed again just now (TypeError)");
     wrongBooks.crash = false;
     wrongBooks.id = 0n;
     expect(await tick()).toEqual({ [broken.toString()]: "draw sent" });
+  });
+
+  it("lets no raffle wait for a mail", async () => {
+    const { alice, bob } = chain.people;
+    const [bad, good] = [await list(), await list()];
+    for (const id of [bad, good]) await buy(id, alice, bob);
+    wrongBooks.id = bad;
+    await chain.warp(3600);
+    const stubbed = globalThis.fetch;
+    let deliver = () => {};
+    const slow = new Promise<void>(done => (deliver = done));
+    vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (String(input).startsWith("https://api.resend.com/")) await slow;
+      return stubbed(input, init);
+    });
+    const running = run();
+    // The first one that is due causes a mail, and nobody takes that mail for now.
+    for (let i = 0; i < 40 && (await chain.read(good)).phase === "open"; i++) await new Promise(done => setTimeout(done, 100));
+    const { phase } = await chain.read(good);
+    deliver();
+    await running;
+    vi.stubGlobal("fetch", stubbed);
+    expect(phase).toBe("drawing");
+    expect(mails.some(({ key }) => key.includes(`books-wrong/${bad}`))).toBe(true);
   });
 
   it("stops and asks for ETH when it has too little", async () => {
@@ -304,12 +334,12 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     afterEach(() => void vi.stubGlobal("fetch", stubbed));
     let stubbed = real;
     beforeEach(() => void (stubbed = globalThis.fetch));
-    /** Runs once a minute for a while. The chain's clock goes along. */
+    /** Runs once a minute for a while, each time on a server that has just started. The chain's clock goes along. */
     async function minutes(count: number) {
       for (let minute = 0; minute < count; minute++) {
-        await chain.warp(60);
+        await chain.rpc("anvil_mine", [toHex(5), toHex(12)]);
         vi.setSystemTime(Date.now() + 60_000);
-        await run().catch(() => {});
+        await (await anotherServer())().catch(() => {});
       }
     }
     const about = (id: bigint) =>
@@ -326,7 +356,7 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
       await minutes(3);
       expect(about(id)).toEqual([]);
       await minutes(10);
-      expect(new Set(about(id))).toEqual(new Set([`LABx: Raffle ${id} is not moving`]));
+      expect(new Set(about(id))).toEqual(new Set([`LABx: Raffle ${id} is late`]));
     }, 30_000);
 
     it("when what it sends never reaches a block", async () => {
@@ -343,9 +373,11 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
           .map(question => ({ jsonrpc: "2.0", id: question.id, result: keccak256(toHex(Math.random().toString())) }));
         return Response.json(Array.isArray(asked) ? taken : taken[0]);
       });
-      await minutes(13);
+      await minutes(8);
+      expect(about(id)).toEqual([]);
+      await minutes(4);
       expect((await chain.read(id)).phase).toBe("open");
-      expect(mails.find(({ key }) => key.includes(`failed/${id}/draw`))?.text).toContain("does not take effect");
+      expect(mails.find(({ key }) => key.includes(`late/${id}/draw`))?.text).toContain("isn't reaching the chain");
     }, 30_000);
   });
 
