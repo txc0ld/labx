@@ -87,6 +87,23 @@ describe.runIf(runBrowser)("buying a package", () => {
     await visit.context.close();
   }, 60_000);
 
+  it("starts nothing in a browser that cannot remember it, because then it could be paid twice", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    await agree(visit.page);
+    await visit.page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      };
+    });
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await sees(visit.page, /doesn't let LABx remember a purchase.*Nothing was sent\./);
+    expect(visit.wallet.asks()).toEqual([]);
+    expect((await at.chain.read(id)).purchaseCount).toBe(0);
+    await visit.context.close();
+  }, 60_000);
+
   it("never leaves a buyer waiting for nothing, whatever breaks", async () => {
     const [who, other] = [await buyer(), await seller()];
     const visit = await open(who, `/raffle/${await listed(other)}`);

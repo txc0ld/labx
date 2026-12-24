@@ -115,7 +115,7 @@ main { padding-block: var(--gap) calc(2 * var(--part)); outline: none; }
 .reading { max-width: 44rem; margin-inline: auto; }
 .stack { display: grid; gap: 1rem; }
 .stack.tight { gap: 0.5rem; }
-.stack > *, .panel > *, .pages > *, .narrow > *, .reading > * { min-width: 0; }
+.stack > *, .panel > *, .pages > *, .narrow > *, .reading > *, .field > *, .hero-words > * { min-width: 0; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 .apart { justify-content: space-between; }
 .icon { flex: none; width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -156,7 +156,8 @@ main { padding-block: var(--gap) calc(2 * var(--part)); outline: none; }
 .slide { --thumb: 5rem; position: relative; height: var(--h-track); border-radius: var(--r-round); background: var(--track); box-shadow: var(--cut); cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .slide:active { cursor: grabbing; }
 .slide[data-disabled="true"] { cursor: not-allowed; }
-/* Fingers move the raised part. The range below it is for the keyboard and for screen readers. */
+/* Fingers move the raised part. The range below it is for the keyboard and for screen readers. Slide.tsx reads the least width of
+   the raised part from here, so that has to be a plain length. */
 .slide input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
 .slide-thumb { position: absolute; inset: 4px auto 4px 4px; min-width: var(--thumb); width: calc(var(--thumb) + (100% - 8px - var(--thumb)) * var(--at)); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding-inline: 1.25rem; overflow: hidden; border-radius: var(--r-round); background: var(--raised); box-shadow: var(--lift); color: var(--ink); white-space: nowrap; }
 .slide-end { position: absolute; inset: 0 1.25rem 0 auto; display: grid; place-items: center; color: #8d8c94; transition: opacity 0.2s; }
@@ -229,7 +230,7 @@ details[open] > summary .plus::after { transform: translate(-50%, -50%); }
 input:not([type="checkbox"], [type="radio"], [type="range"]) { width: 100%; min-height: var(--h-track); padding: 0.5rem 1.25rem; border: 0; border-radius: var(--r-round); background: #e4e3e8; box-shadow: var(--cut); color: var(--ink); }
 input::placeholder { color: #6e6d75; opacity: 1; }
 input[aria-invalid="true"] { box-shadow: var(--cut), inset 0 0 0 2px var(--red); }
-.row > input[type="datetime-local"] { flex: 1 1 14rem; width: auto; }
+.row > input[type="datetime-local"] { flex: 1 1 14rem; width: auto; min-width: 0; }
 @media (pointer: coarse) { input { font-size: var(--t-finger); } }
 .money { position: relative; }
 .money input { min-height: var(--h-main); padding-inline-end: 4.5rem; font: 900 var(--d-huge)/1 var(--dots); }
@@ -358,21 +359,24 @@ dialog .apart { flex-wrap: nowrap; }
 
 /* What there is to choose lies in a tray, and the chosen one is raised. */
 .packs, .nfts { display: grid; gap: 2px; padding: 4px; border-radius: var(--r-sheet); background: var(--track); box-shadow: var(--cut); }
-.packs { container-type: inline-size; }
+/* All packages share the columns of their tray, so that the numbers stand under each other whatever they are. */
+.packs { container-type: inline-size; grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 1rem; }
 .pack, .nft { position: relative; display: grid; min-width: 0; border-radius: calc(var(--r-sheet) - 4px); color: var(--text); cursor: pointer; transition: background 0.25s; }
 .pack:hover, .nft:hover { background: rgba(248, 247, 250, 0.4); }
 .pack:has(input:checked), .nft:has(input:checked) { background: var(--raised); box-shadow: var(--lift); }
 .pack:has(input:focus-visible), .nft:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
-.pack { grid-template: "pips name price" auto "pips about price" auto / auto minmax(0, 1fr) auto; align-items: center; column-gap: 1rem; padding: 0.5rem 1.25rem; }
+.pack { grid-column: 1 / -1; grid-template-areas: "pips name name price" "pips entries left price"; grid-template-columns: subgrid; align-items: center; padding: 0.5rem 1.25rem; }
 .pack:has(input:disabled) { cursor: not-allowed; }
 .pack:has(input:disabled:not(:checked)) { color: #77767e; background: none; }
 .pips { grid-area: pips; width: 1.25rem; height: 1.25rem; fill: currentColor; color: #55545b; }
 .pack:has(input:checked) .pips { color: var(--red); }
 .pack-name { grid-area: name; color: var(--ink); }
-.pack-about { grid-area: about; display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
-.pack-about > :first-child { min-width: 4.25rem; }
-.pack-price { grid-area: price; font: 900 var(--d-large)/1 var(--dots); color: var(--ink); }
-@container (max-width: 20em) { .pack { grid-template-areas: "pips name price" "pips about about"; } }
+.pack-entries { grid-area: entries; }
+.pack-left { grid-area: left; }
+.pack-price { grid-area: price; justify-self: end; text-align: right; font: 900 var(--d-large)/1 var(--dots); color: var(--ink); overflow-wrap: anywhere; }
+/* On a phone the second line needs the room below the price, and with large text everything has a line of its own. */
+@container (max-width: 28em) { .pack { grid-template-areas: "pips name name price" "pips entries left left"; } }
+@container (max-width: 14em) { .pack { grid-template-areas: "pips name name name" "pips entries entries entries" "pips left left left" "pips price price price"; } .pack-price { justify-self: start; text-align: left; } }
 .pack-price small { font: 400 var(--t-label)/1 var(--font-sans), sans-serif; letter-spacing: 0.07em; color: var(--soft); }
 .pack:has(input:disabled:not(:checked)) :is(.pack-name, .pack-price) { color: #77767e; }
 
@@ -512,10 +516,24 @@ dialog .apart { flex-wrap: nowrap; }
   .money::after { position: static; display: block; margin: 0.5rem 0 0; transform: none; }
   .header { display: flex; flex-wrap: wrap; justify-content: space-between; }
   .header nav, .header-test { order: 1; }
-  .header-test { letter-spacing: 0; }
+  .header-test { margin-inline: auto; letter-spacing: 0; }
   .header nav { flex-basis: 100%; }
   .list > li { grid-template-columns: 3rem minmax(0, 1fr); }
   .list .end { grid-column: 2; justify-items: start; text-align: left; }
+}
+
+/* Text so large that hardly a word fits beside another. */
+@media (max-width: 14em) {
+  :root { --pad: 0.5rem; }
+  .header nav .choice { grid-template-columns: minmax(0, 1fr); border-radius: var(--r-sheet); }
+  .go > span { gap: 0.25rem; margin-inline-end: 0; padding-inline: 0.5rem; }
+  .go > .icon, .slide-thumb .icon { display: none; }
+  .slide { --thumb: 3rem; }
+  .machine .slide { --thumb: 7rem; }
+  .slide-thumb { justify-content: center; padding-inline: 0.5rem; }
+  .list > li { grid-template-columns: minmax(0, 1fr); }
+  .list .end { grid-column: 1; }
+  .list .art { width: 3rem; }
 }
 
 /* --- high contrast --- */

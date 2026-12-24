@@ -248,6 +248,7 @@ export function notConnected(error: unknown): string {
   if (saidNo(error) || says(error, /connection request reset/i)) return "Cancelled. Nothing was shared.";
   // An earlier question, whose window was closed or got lost behind the page.
   if (codeOf(error) === -32002) return "Your wallet is already waiting for your answer. Open it to confirm.";
+  if (codeOf(error) === 4100) return "Unlock your wallet, let it show LABx an address, and try again.";
   return words(error);
 }
 

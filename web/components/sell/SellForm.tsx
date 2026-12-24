@@ -1,8 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import type { Address } from "viem";
+import { useEffect, useState } from "react";
 import { callApi, type NftView } from "@/lib/raffle/api";
 import type { Deployment } from "@/lib/raffle/contract";
 import { listingTransaction, MAX_DURATION, type ListingTerms } from "@/lib/raffle/listing";
@@ -62,19 +61,23 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
   const now = useChainTime(snapshot?.now ?? 0);
   const feeBps = snapshot?.data.feeBps ?? 500;
   const paused = snapshot?.data.paused ?? false;
-  // Another account does not own the same NFT.
-  const [choice, setChoice] = useState<{ seller: Address; nft: NftView } | null>(null);
-  const nft = choice && choice.seller === address ? choice.nft : null;
+  /** What each account has chosen. Another one does not own the same NFT, and an answer can come after the wallet has turned to it. */
+  const [choices, setChoices] = useState<Record<string, NftView>>({});
+  const nft = (address && choices[address]) || null;
   const [least, setLeast] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dated, setDated] = useState(true);
-  const [chosenDate, setDate] = useState<string | null>(null);
-  const date = chosenDate ?? (snapshot ? inAWeek(snapshot.now) : "");
+  /** Suggested once, as soon as the chain's time is known. After that only the seller changes it. */
+  const [date, setDate] = useState<string | null>(null);
+  const time = snapshot?.now;
+  useEffect(() => {
+    if (time) setDate(seen => seen ?? inAWeek(time));
+  }, [time]);
   const { task, run, clear, busy: doing } = useTask<"list">();
   const busy = doing("list");
 
   const wanted = parseUsdc(least) || null;
-  const terms = draft && termsOf(draft, dated ? Math.floor(Date.parse(date) / 1000) || 0 : null, feeBps);
+  const terms = draft && termsOf(draft, dated ? Math.floor(Date.parse(date ?? "") / 1000) || 0 : null, feeBps);
   const wrong = terms && now > 0 ? termsProblem(terms, now, feeBps) : null;
   const atLeast = terms && !wrong ? leastYouReceive(terms) : null;
   const below = atLeast !== null && wanted !== null && atLeast < wanted;
@@ -149,7 +152,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
             <span className="knob">1</span> Your NFT
           </h2>
           {address ? (
-            <NftPicker key={address} seller={address} chosen={nft} onChoose={mine => setChoice({ seller: address, nft: mine })} />
+            <NftPicker key={address} seller={address} chosen={nft} onChoose={mine => setChoices(all => ({ ...all, [address]: mine }))} />
           ) : (
             <div>
               <Connect />
@@ -307,7 +310,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                     <input
                       type="datetime-local"
                       aria-label="End date and time"
-                      value={date}
+                      value={date ?? ""}
                       onChange={event => setDate(event.target.value)}
                     />
                   )}

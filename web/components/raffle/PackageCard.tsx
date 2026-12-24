@@ -32,9 +32,8 @@ export function PackageCard({
         {usdc(offer.price)}
         <small> USDC</small>
       </span>{" "}
-      <span className="pack-about small soft numbers">
-        <span>{entries(offer.entries)}</span> <span>{stock()}</span>
-      </span>
+      <span className="pack-entries small soft numbers">{entries(offer.entries)}</span>{" "}
+      <span className="pack-left small soft numbers">{stock()}</span>
     </label>
   );
 }

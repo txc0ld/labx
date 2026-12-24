@@ -50,11 +50,29 @@ export function fateOf(attempt: Attempt, seen: Seen): Fate {
 
 const keyOf = (id: bigint, buyer: Address) => `labx.purchase.${network.deployment?.raffle}.${id}.${buyer}`;
 
-export function keepAttempt(id: bigint, buyer: Address, attempt: Attempt): void {
+/**
+ * Keeps a purchase, and tells whether it did. A browser can refuse to store anything. Then nothing may be sent, because nobody
+ * could tell that purchase from the next one, and the buyer could pay for both.
+ */
+export function keepAttempt(id: bigint, buyer: Address, attempt: Attempt): boolean {
   try {
     localStorage.setItem(keyOf(id, buyer), stringify(attempt));
+    return true;
   } catch {
-    // A browser that stores nothing forgets the purchase on a reload. The chain does not.
+    return false;
+  }
+}
+
+/** Whether this browser can keep a purchase at all. Asked before the wallet is, so that nobody confirms something for nothing. */
+export function canKeep(): boolean {
+  const key = "labx.room";
+  try {
+    // A purchase takes about half of this.
+    localStorage.setItem(key, "0".repeat(2000));
+    localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
   }
 }
 

@@ -23,7 +23,7 @@ type Shot = {
   screen?: boolean;
 };
 
-/** Takes pictures of every page in every state. LOOK is the folder for them, ONLY picks widths and NAMES picks pictures. */
+/** Takes pictures of every page in every state. LOOK is the folder for them, ONLY picks widths, NAMES picks pictures, and LARGE doubles the text. */
 it.runIf(out)(
   "takes pictures of every page in every state",
   async () => {
@@ -188,13 +188,16 @@ it.runIf(out)(
           if (names && !names.includes(name)) continue;
           const wallet = testWallet(chain, who ?? carol);
           const { page, context, troubles } = await visitor(browser, site, wallet, { width, height, sharpness });
+          if (process.env.LARGE) await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 32 } });
           try {
             await page.goto(path);
             if (who) await connect(page);
             await first?.(page, wallet);
             await page.waitForTimeout(700);
             if (!screen) await page.evaluate(() => window.scrollTo(0, 0));
-            await page.screenshot({ path: `${out}/${name}-${size}.png`, fullPage: !screen });
+            // A picture of the whole page would bring the text back to its usual size.
+            if (process.env.LARGE) await page.setViewportSize({ width, height: 4000 });
+            await page.screenshot({ path: `${out}/${name}-${size}.png`, fullPage: !screen && !process.env.LARGE });
             const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
             if (wide > 0 || troubles.length) console.log(name, size, { wide, troubles });
             for (const line of await misaligned(page)) console.log(`${name}-${size}: ${line}`);

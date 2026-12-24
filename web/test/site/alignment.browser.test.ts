@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "playwright";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { PrivateKeyAccount } from "viem";
@@ -12,7 +13,7 @@ describe.runIf(runBrowser)("everything on a page lines up", () => {
     { price: 15n * USDC, entries: 4, supply: 20 },
     { price: 25n * USDC, entries: 7, supply: 12 },
     { price: 50n * USDC, entries: 15, supply: 6 },
-    { price: 1000n * USDC, entries: 320, supply: 1 }
+    { price: 12_345_670_000n, entries: 3200, supply: 1 }
   ];
   let [entrant, owner] = [{} as PrivateKeyAccount, {} as PrivateKeyAccount];
 
@@ -97,6 +98,56 @@ describe.runIf(runBrowser)("everything on a page lines up", () => {
     },
     60_000
   );
+
+  it.each([390, 1440])("and prices stand flush right at %i, however long they are", async width => {
+    const { page, context } = await visitor(at.browser, at.site, undefined, { width });
+    await page.goto("/raffle/2");
+    const prices = page.locator(".pack-price");
+    await prices.first().waitFor();
+    const ends = await prices.evaluateAll(all => all.map(price => Math.round(price.getBoundingClientRect().right)));
+    expect(ends).toHaveLength(5);
+    expect(new Set(ends).size).toBe(1);
+    await context.close();
+  });
+
+  it("and the browser understands every line of the style sheet", async () => {
+    // It skips what it does not understand, without a word.
+    const css = readFileSync("app/globals.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const lines = [...css.matchAll(/(?<=[{;]\s*)([a-z-]+):\s*([^;{}]+)(?=[;}])/g)].map(([, name, value]) => [name, value.trim()] as const);
+    expect(lines.length).toBeGreaterThan(900);
+    const page = await at.browser.newPage();
+    const unknown = await page.evaluate(
+      all => all.filter(([name, value]) => !CSS.supports(name, value)).map(line => line.join(": ")),
+      lines
+    );
+    // For Safari, Firefox and phones, which Chromium leaves to them.
+    expect(unknown.filter(line => !/^(-webkit-text-size-adjust|-webkit-font-smoothing|text-size-adjust)/.test(line))).toEqual([]);
+    await page.close();
+  });
+
+  it("and nothing sticks out on the smallest screen with text twice as large", async () => {
+    const found: Record<string, string[]> = {};
+    const visit = async (who: PrivateKeyAccount | undefined, paths: string[]) => {
+      const { page, context } = await visitor(at.browser, at.site, who && testWallet(at.chain, who), { width: 320 });
+      await page.goto("/");
+      if (who) await connect(page);
+      // As someone sets it in their browser. It also counts for the widths at which the layout changes.
+      await (await context.newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: 32 } });
+      for (const path of paths) {
+        await page.goto(path);
+        await page.waitForLoadState("networkidle");
+        if (path === "/sell") await page.getByLabel("What's the least you'd accept?").fill("12345");
+        const lines = (await misaligned(page)).filter(line => /sticks out|too small/.test(line));
+        if (lines.length > 0) found[`${path} for ${who ? "a seller" : "a visitor"}`] = lines;
+      }
+      await context.close();
+    };
+    await Promise.all([
+      visit(undefined, ["/", "/raffle/1", "/raffle/2", "/how-it-works", "/discounts"]),
+      visit(owner, ["/raffle/2", "/raffle/3", "/my", "/sell"])
+    ]);
+    expect(found).toEqual({});
+  }, 60_000);
 
   it("and it is noticed when something does not", async () => {
     const { page, context } = await visitor(at.browser, at.site, undefined, { width: 1440 });

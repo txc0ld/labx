@@ -54,6 +54,7 @@ describe("what a wallet's error means", () => {
     expect(notConnected(said(-32002, "Request of type 'wallet_requestPermissions' already pending."))).toMatch(
       /already waiting for your answer/
     );
+    expect(notConnected(said(4100, "Please unlock your wallet and try again."))).toMatch(/^Unlock your wallet/);
     expect(notConnected(new Trouble("That wallet isn't there any more."))).toBe("That wallet isn't there any more.");
     expect(notConnected(said(-32603, "Internal JSON-RPC error."))).toBe("That didn't work. Try again.");
   });

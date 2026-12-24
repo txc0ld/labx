@@ -42,6 +42,7 @@ export function MyRaffles({ deployment }: { deployment: Deployment }) {
     );
   }
   const { funds, positions } = account.snapshot.data;
+  /** Money that has left a raffle. Whether it reached the wallet is another question, which only what is waiting above answers. */
   const paidOut = (where: string) => (funds.owed > 0n ? "See above" : where);
   const bought = ({ paid, entries: held }: Position): Share => ({
     much: entries(held),
@@ -56,7 +57,7 @@ export function MyRaffles({ deployment }: { deployment: Deployment }) {
       case "drawing":
         return { much, where: "Not paid out yet" };
       case "won":
-        return { much, where: stands.delivered ? paidOut("Paid to you") : "Not paid out yet" };
+        return { much, where: stands.delivered ? paidOut("Paid out") : "Not paid out yet" };
       case "called-off":
         return { much: null, where: raffle.nftHeld ? "NFT on its way back" : "NFT returned" };
     }

@@ -31,6 +31,8 @@ export function WalletWindow() {
   }, [task]);
 
   const connect = (id: string, says: string, ask: () => Promise<boolean>) =>
+    // A second question to the same wallet would take the place of the first, and then its yes would be lost.
+    busy(id) === null &&
     run({
       what: id,
       says,

@@ -9,7 +9,7 @@ import { ORDER_SECONDS, orderHash, paymentTypedData, type Order } from "@/lib/ra
 import type { RafflePackage } from "@/lib/raffle/raffle";
 import { words } from "@/lib/trouble";
 import { problemOf, sendTransaction, signTypedData } from "@/lib/wallet/wallet";
-import { dropAttempt, exclusively, fateOf, keepAttempt, keptAttempt, mostEntries, type Attempt } from "./attempts";
+import { canKeep, dropAttempt, exclusively, fateOf, keepAttempt, keptAttempt, mostEntries, type Attempt } from "./attempts";
 import { until, wentThrough, whatHappened } from "./live";
 
 /** What a buyer can do when a purchase has stopped. */
@@ -31,6 +31,8 @@ const UNKNOWN =
   "Your wallet's answer didn't arrive. If you confirmed the purchase there, your entries can still show up. Look in your wallet before you buy again.";
 const UNREACHABLE = "LABx can't be reached right now. Try again in a moment.";
 const UNEXPECTED = "That didn't work. Look at your entries before you try again.";
+const FORGETFUL =
+  "Your browser doesn't let LABx remember a purchase, and that is what keeps you from paying twice. Allow this site to store data, or use another browser. Nothing was sent.";
 /** A purchase that ended without entries. */
 const OVER = {
   closed: "This payment is closed and can't be charged again. Look at your entries before you buy more.",
@@ -138,7 +140,10 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
       }
       say("Sending your purchase");
       // Remembered before LABx is asked, because this page may be gone when it answers.
-      keepAttempt(id, who, { ...attempt, asked: true });
+      if (!attempt.asked && !keepAttempt(id, who, { ...attempt, asked: true })) {
+        dropAttempt(id, who);
+        return fail(FORGETFUL);
+      }
       try {
         const { order, signature } = attempt;
         const { data } = await callApi("POST /api/raffles/purchase", "/api/raffles/purchase", { order, signature });
@@ -205,6 +210,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     const started = await alone(buyer, false, async () => {
       const earlier = keptAttempt(id, buyer);
       if (earlier) return pickUp(buyer, earlier);
+      if (!canKeep()) return fail(FORGETFUL);
       const held = await look(buyer);
       if (!held) return fail(UNREACHABLE);
       await run(buyer, held);
@@ -253,7 +259,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
         const args = [id, BigInt(offer.id), quantity, RULES_HASH] as const;
         const attempt: Attempt = { kind: "own", hash: null, before: held.entries, adds: BigInt(offer.entries) * BigInt(quantity) };
         // Remembered before the wallet is asked, because this page may be gone when it answers.
-        keepAttempt(id, who, attempt);
+        if (!keepAttempt(id, who, attempt)) return fail(FORGETFUL);
         paying = true;
         const data = encodeFunctionData({ abi: raffleAbi, functionName: "buy", args });
         const sent: Attempt = { ...attempt, hash: await sendTransaction(who, { to: deployment.raffle, data }) };

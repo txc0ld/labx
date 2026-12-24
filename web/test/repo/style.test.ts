@@ -81,13 +81,28 @@ describe("the look", () => {
 
   it("has no class that nothing uses, and no page uses one that is not there", () => {
     const written = new Set(css.replace(/url\([^)]*\)|"[^"]*"/g, "").match(/(?<=\.)[a-z][\w-]*(?=[^{}]*\{)/g));
+    /** The texts that an expression can turn into. A condition only decides between them. */
+    const texts = (node: ts.Node | undefined): string[] => {
+      if (!node) return [];
+      if (ts.isStringLiteralLike(node)) return [node.text];
+      if (ts.isConditionalExpression(node)) return [...texts(node.whenTrue), ...texts(node.whenFalse)];
+      if (ts.isBinaryExpression(node)) {
+        const either = [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(node.operatorToken.kind);
+        return [...(either ? texts(node.left) : []), ...texts(node.right)];
+      }
+      if (ts.isTemplateExpression(node))
+        return [node.head.text, ...node.templateSpans.flatMap(({ expression, literal }) => [...texts(expression), literal.text])];
+      if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node)) return texts(node.expression);
+      return [];
+    };
     const used = new Set<string>();
     for (const file of sourceFiles().filter(name => name.endsWith(".tsx"))) {
-      const visit = (node: ts.Node, inClass: boolean): void => {
-        if (inClass && ts.isStringLiteralLike(node)) for (const name of node.text.split(/\s+/).filter(Boolean)) used.add(name);
-        ts.forEachChild(node, child => visit(child, inClass || (ts.isJsxAttribute(node) && node.name.getText() === "className")));
+      const visit = (node: ts.Node): void => {
+        if (ts.isJsxAttribute(node) && node.name.getText() === "className")
+          for (const name of texts(node.initializer).join(" ").split(/\s+/).filter(Boolean)) used.add(name);
+        ts.forEachChild(node, visit);
       };
-      visit(ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true), false);
+      visit(ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true));
     }
     expect(used.size).toBeGreaterThan(80);
     expect({ unused: [...written].filter(name => !used.has(name)), missing: [...used].filter(name => !written.has(name)) }).toEqual({
