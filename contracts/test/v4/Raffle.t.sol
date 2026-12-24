@@ -4,7 +4,7 @@ pragma solidity 0.8.24;
 import {LabxRaffleV4} from "../../src/LabxRaffleV4.sol";
 import {RaffleFixture} from "./Fixture.sol";
 
-/// @dev One raffle from the first sale to its end, by the rules in docs/build/raffle-v4-20261224.md.
+/// @dev One raffle from the first sale to its end.
 contract RaffleTest is RaffleFixture {
     // --- buying ---
 

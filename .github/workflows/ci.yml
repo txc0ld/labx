@@ -11,17 +11,13 @@ permissions:
 # that gets another name here has to get it in that rule as well.
 jobs:
   contract-checks:
-    name: contracts, ${{ matrix.check }}
+    name: contracts, part ${{ matrix.check }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # Ethereum's gas rules, Sepolia's (storage costs five times as much there), and deliberate faults.
-        check: [ethereum, sepolia, faults]
-    defaults:
-      run:
-        working-directory: contracts
+        check: [contracts, sepolia, faults]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -29,12 +25,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1
         with:
           version: v1.8.5
-      - if: matrix.check == 'ethereum'
-        run: forge fmt --check src script test && forge build --sizes && forge test --no-match-contract ForkTest
-      - if: matrix.check == 'sepolia'
-        run: forge test --no-match-contract ForkTest --hardfork amsterdam
-      - if: matrix.check == 'faults'
-        run: python3 test/v4/mutate.py 4
+      - run: ./check ${{ matrix.check }}
 
   # One answer for all three. It also runs when one of them has failed, because a check that is skipped counts as passed.
   contracts:
@@ -49,9 +40,6 @@ jobs:
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: web
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -61,12 +49,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - run: npm run format:check
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - run: npm --prefix web ci
+      - run: ./check web
+      - run: npm --prefix web run build
 
   # The server, and whole raffles in a real browser, against the compiled contract on a local chain.
   raffles:
@@ -77,12 +62,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: chain-integration, run: test:chain }
-          - { name: browser-acceptance (1), run: test:browser -- --shard=1/2, browser: true }
-          - { name: browser-acceptance (2), run: test:browser -- --shard=2/2, browser: true }
-    defaults:
-      run:
-        working-directory: web
+          - { name: chain-integration, check: chain }
+          - { name: browser-acceptance (1), check: browser 1 }
+          - { name: browser-acceptance (2), check: browser 2 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -95,8 +77,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1
         with:
           version: v1.8.5
-      - run: npm ci
-      - run: forge build --root ../contracts
-      - if: matrix.browser
-        run: npx playwright install --with-deps chromium
-      - run: npm run ${{ matrix.run }}
+      - run: npm --prefix web ci
+      - if: startsWith(matrix.check, 'browser')
+        run: cd web && npx playwright install --with-deps chromium
+      - run: ./check ${{ matrix.check }}

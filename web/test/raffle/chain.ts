@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { resolve } from "node:path";
 import {
   createPublicClient,
@@ -41,16 +40,25 @@ export function artifact(file: string, name: string): Artifact {
   return JSON.parse(readFileSync(resolve(process.cwd(), `../contracts/out/${file}/${name}.json`), "utf8"));
 }
 
-async function freePort(): Promise<number> {
-  return new Promise((done, reject) => {
-    const server = createServer();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const at = server.address();
-      if (!at || typeof at === "string") return reject(new Error("No free port."));
-      server.close(() => done(at.port));
-    });
+/**
+ * The port a program says it listens on. It chooses one itself, with port 0: one that was free a moment ago may be taken by
+ * now, and then two tests share a chain or a site.
+ */
+export async function portOf(program: ChildProcess): Promise<number> {
+  let said = "";
+  const port = await new Promise<number>((done, reject) => {
+    for (const stream of [program.stdout, program.stderr])
+      stream?.on("data", chunk => {
+        said += String(chunk);
+        const found = said.match(/127\.0\.0\.1:(\d+)\D/);
+        if (found) done(Number(found[1]));
+      });
+    program.on("error", reject);
+    program.on("exit", () => reject(new Error(`It did not start:\n${said.slice(-2000)}`)));
   });
+  // Whatever else it says is read and forgotten.
+  for (const stream of [program.stdout, program.stderr]) stream?.removeAllListeners("data").resume();
+  return port;
 }
 
 export const testKey = (name: string): Hex => keccak256(toHex(`LABx test account: ${name}`));
@@ -58,22 +66,9 @@ const key = (name: string) => privateKeyToAccount(testKey(name));
 
 /** A local chain with the raffle contract, test USDC, a test collection and a stand-in for Chainlink. */
 export async function raffleChain() {
-  const port = await freePort();
-  const url = `http://127.0.0.1:${port}`;
-  const node: ChildProcess = spawn("anvil", ["--host", "127.0.0.1", "--port", String(port), "--silent"], { stdio: "ignore" });
+  const node = spawn("anvil", ["--host", "127.0.0.1", "--port", "0"], { stdio: ["ignore", "pipe", "pipe"] });
+  const url = `http://127.0.0.1:${await portOf(node)}`;
   const client = createPublicClient({ chain: foundry, transport: http(url), pollingInterval: 20, cacheTime: 0 });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await client.getBlockNumber();
-      break;
-    } catch (error) {
-      if (attempt > 200) {
-        node.kill();
-        throw error;
-      }
-      await new Promise(done => setTimeout(done, 25));
-    }
-  }
   const rpc = (method: string, params: unknown[] = []) => client.request({ method, params } as never);
   await rpc("anvil_setCode", [MULTICALL3, MULTICALL3_CODE]);
 
@@ -86,16 +81,27 @@ export async function raffleChain() {
   const deployer = mnemonicToAccount("test test test test test test test test test test test junk");
   const wallet = (account: PrivateKeyAccount | typeof deployer) => createWalletClient({ account, chain: foundry, transport: http(url) });
 
+  /**
+   * Waits until a transaction is in a block. Viem's own way overlooks a block that comes at the wrong moment, about once in 800
+   * on a busy machine. On this chain no other block follows, so the test would hang.
+   */
+  async function receipt(hash: Hex) {
+    for (;;) {
+      const found = await client.getTransactionReceipt({ hash }).catch(() => null);
+      if (found) return found;
+      await new Promise(done => setTimeout(done, 20));
+    }
+  }
   async function mined(hash: Hex) {
-    const receipt = await client.waitForTransactionReceipt({ hash });
-    if (receipt.status !== "success") throw new Error(`Transaction ${hash} failed.`);
-    return receipt;
+    const found = await receipt(hash);
+    if (found.status !== "success") throw new Error(`Transaction ${hash} failed.`);
+    return found;
   }
   async function deploy(file: string, name: string, args: readonly unknown[] = []): Promise<Address> {
     const { abi, bytecode } = artifact(file, name);
-    const receipt = await mined(await wallet(deployer).deployContract({ abi, bytecode: bytecode.object, args } as never));
-    if (!receipt.contractAddress) throw new Error(`${name} was not created.`);
-    return getAddress(receipt.contractAddress);
+    const { contractAddress } = await mined(await wallet(deployer).deployContract({ abi, bytecode: bytecode.object, args } as never));
+    if (!contractAddress) throw new Error(`${name} was not created.`);
+    return getAddress(contractAddress);
   }
 
   const usdc = await deploy("Fixture.sol", "TestUsdc");
@@ -121,6 +127,7 @@ export async function raffleChain() {
     verifier,
     owner,
     wallet,
+    receipt,
     mined,
     now,
     rpc,

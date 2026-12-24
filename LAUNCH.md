@@ -8,7 +8,7 @@ Raffles run on Sepolia, a test network. Nothing here is done yet unless it says 
 4. **New keys for the server.** A listing key and a runner's wallet made for Ethereum only, stored in the `labx-mainnet` project on Vercel, with ETH for the runner. Never reuse the ones from Sepolia.
 5. **A node of its own.** `LABX_RPC_URL`, from any provider. Public nodes refuse requests when they are busy.
 6. **Deploy the contract.** Write the script for Ethereum next to `contracts/script/DeployV4.s.sol`, with USDC at `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`, Chainlink's VRF wrapper at `0x02aae1A04f9828517b3007f83f6181900CaD910c`, and the Safe as owner and treasury. The contract's tests already run whole raffles on a copy of Ethereum with these two. It starts paused. Compare its code and settings with the build, verify its source, and add it to `web/lib/raffle/deployments.ts`.
-7. **Run one small raffle for real**, with an NFT of LABx's own, before opening it to anyone.
+7. **Run one small raffle for real**, with an NFT of LABx's own, before opening it to anyone. Buy in it from a phone, too: so far only a stand-in for one has bought on labx.art.
 8. **Open.** The Safe calls `setPaused(false)`.
 
 ## What it costs to run

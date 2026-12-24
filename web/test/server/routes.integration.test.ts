@@ -270,7 +270,7 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
         if (!answer.ok) throw new Error(answer.error);
         return answer.data.hash;
       });
-      await Promise.all(hashes.map(hash => hash && chain.client.waitForTransactionReceipt({ hash })));
+      await Promise.all(hashes.map(hash => hash && chain.receipt(hash)));
       expect(await chain.read(id)).toMatchObject({ entrants: 3, totalEntries: 3n, purchaseCount: 3 });
     });
 
@@ -296,7 +296,7 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
         if (!answer.ok) throw new Error(answer.error);
         return answer.data.hash;
       });
-      await Promise.all(hashes.map(hash => hash && chain.client.waitForTransactionReceipt({ hash })));
+      await Promise.all(hashes.map(hash => hash && chain.receipt(hash)));
       expect(await chain.read(id)).toMatchObject({ purchaseCount: 1, balance: 10n * USDC });
       expect(await chain.balance(alice.address)).toBe(before - 10n * USDC);
     });

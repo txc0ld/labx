@@ -11,8 +11,8 @@ indent_size = 2
 [*.{sol,py}]
 indent_size = 4
 
-# Verified contract source, vendored libraries, deployment records and installed skills keep their recorded bytes.
-[{contracts/src,contracts/lib,deployments,web/.claude,web/.agents}/**]
+# Verified contract source, vendored libraries and deployment records keep their recorded bytes.
+[{contracts/src,contracts/lib,deployments}/**]
 charset = unset
 end_of_line = unset
 insert_final_newline = unset
@@ -23,7 +23,3 @@ indent_size = unset
 # Two trailing spaces end a Markdown line with a break.
 [*.md]
 trim_trailing_whitespace = false
-
-# This review has no final newline, and its bytes stay as recorded.
-[SECURITY-REVIEW.md]
-insert_final_newline = unset

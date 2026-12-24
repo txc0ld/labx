@@ -1,4 +1,4 @@
-/* LABx. DESIGN.md has the rules behind these values. */
+/* LABx. What can be pressed or slid is raised, what holds something is cut in, and plain information only gets a thin edge. */
 
 :root {
   /* The page, a device on it, a sheet on the device, and what stands out of it or is cut into it. */

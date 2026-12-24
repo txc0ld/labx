@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# The checks, the same ones as in CI.
+#   ./check          what most changes need, in about a minute
+#   ./check all      everything, with whole raffles in a real browser and the contracts broken on purpose
+#   ./check <part>   one of: contracts sepolia faults web chain browser
+set -euo pipefail
+cd "$(dirname "$0")"
+PATH="$HOME/.foundry/bin:$PATH"
+
+run() {
+  echo "== $1 ${2:-}"
+  case "$1" in
+    # Ethereum's gas rules, and Sepolia's, where storage costs five times as much.
+    contracts) (cd contracts && forge fmt --check src script test && forge build --sizes && forge test --no-match-contract ForkTest) ;;
+    sepolia) (cd contracts && forge test --no-match-contract ForkTest --hardfork amsterdam) ;;
+    faults) (cd contracts && python3 test/v4/mutate.py 4) ;;
+    web) (cd web && npm run format:check && npm run lint && npm run typecheck && npm test) ;;
+    # The server, and then whole raffles in a real browser, against the compiled contract on a local chain.
+    chain) forge build --root contracts && (cd web && npm run test:chain) ;;
+    browser) forge build --root contracts && (cd web && npm run test:browser -- ${2:+--shard=$2/2}) ;;
+    *) sed -n '2,5s/^# \?//p' "$0" && exit 1 ;;
+  esac
+}
+
+case "${1:-}" in
+  "") parts="contracts web chain" ;;
+  all) parts="contracts sepolia faults web chain browser" ;;
+  *)
+    run "$@"
+    exit
+    ;;
+esac
+for part in $parts; do run "$part"; done
+echo "== all passed"
