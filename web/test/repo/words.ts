@@ -5,14 +5,16 @@ import ts from "typescript";
 export type Sentence = { file: string; line: number; text: string };
 
 const PLACES = ["app", "components", "lib"];
-/** Shown to the person who runs LABx, to nobody else, or only to a developer. */
-const NOT_SHOWN = ["lib/server/runner.ts", "lib/server/mail.ts", "app/robots.ts", "app/sitemap.ts"];
+/** For search engines. */
+const NOT_SHOWN = ["app/robots.ts", "app/sitemap.ts"];
+/** Whatever sends mail to LABx, and what the scheduler calls, speaks to the person who runs LABx and to nobody else. */
+const forLabx = (file: string) => file.startsWith("app/api/cron/") || /\bmailLabx\(/.test(readFileSync(file, "utf8"));
 
 function files(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap(entry => {
     const file = path.posix.join(folder, entry.name);
     if (entry.isDirectory()) return files(file);
-    return /\.tsx?$/.test(entry.name) && !NOT_SHOWN.includes(file) ? [file] : [];
+    return /\.tsx?$/.test(entry.name) && !NOT_SHOWN.includes(file) && !forLabx(file) ? [file] : [];
   });
 }
 
