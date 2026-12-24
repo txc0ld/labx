@@ -11,7 +11,7 @@ import { useChainTime, useLive, type Snapshot } from "@/lib/site/live";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { NotYet } from "../NotYet";
 import { Artwork, Verified } from "./Artwork";
-import { BuyPanel } from "./BuyPanel";
+import { BuyPanel, type Wish } from "./BuyPanel";
 import { CheckRaffle } from "./CheckRaffle";
 import { Lines } from "./Lines";
 import { Outcome } from "./Outcome";
@@ -19,6 +19,9 @@ import { Progress } from "./Progress";
 import { SellerPanel } from "./SellerPanel";
 import { Ends } from "./Status";
 import { WaitingMoney } from "./Waiting";
+
+/** Entries are only ever added, so of several answers the one with the most is the newest. */
+const newest = (...answers: bigint[]) => answers.reduce((a, b) => (a > b ? a : b));
 
 export function RafflePage({
   id,
@@ -52,10 +55,12 @@ export function RafflePage({
   const listed = mine.reduce((sum, { first, last }) => sum + last - first + 1n, 0n);
   /** What each account's purchases on this page have shown. */
   const [bought, setBought] = useState<Record<Address, bigint>>({});
-  /** The entries this visitor has. Nobody ever has fewer than before, so of several answers the one with the most is the newest. */
-  const held = [listed, position?.entries ?? 0n, (address && bought[address]) ?? 0n].reduce((a, b) => (a > b ? a : b));
+  /** The entries this visitor has. */
+  const held = newest(listed, position?.entries ?? 0n, (address && bought[address]) ?? 0n);
   /** Until the list has all of them, it is from before the last one. */
   const behind = listed < held;
+  /** What the visitor has filled in. It is theirs and not the account's, so it stays while they connect a wallet. */
+  const [wish, setWish] = useState<Wish>({ packageId: null, quantity: 1, agreed: false });
 
   if (at !== "ready") {
     return (
@@ -71,6 +76,9 @@ export function RafflePage({
   const stands = standing(raffle, now);
   const selling = stands.is === "selling";
   const isSeller = address === raffle.seller;
+  /** All entries sold. The raffle's own total can be from before the visitor's last ones, so everyone else's come from the list. */
+  const others = (list?.at(-1)?.entriesEnd ?? 0n) - listed;
+  const sold = list || held === 0n ? newest(raffle.totalEntries, others + held) : null;
 
   return (
     <article className="raffle device">
@@ -116,10 +124,17 @@ export function RafflePage({
             selling={selling}
             paused={item.paused}
             held={held}
+            sold={sold}
             funds={funds}
             now={now}
+            wish={wish}
+            onWish={setWish}
             onRest={purchase => {
-              if (purchase) setBought(all => ({ ...all, [purchase.buyer]: purchase.has }));
+              if (purchase) {
+                setBought(all => ({ ...all, [purchase.buyer]: purchase.has }));
+                // The next one needs another yes to the rules.
+                setWish(last => ({ ...last, agreed: false }));
+              }
               void refresh();
               void refreshAccount();
               void purchases.refresh();

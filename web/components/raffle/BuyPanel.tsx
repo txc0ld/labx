@@ -16,6 +16,15 @@ import { Machine } from "../Machine";
 import { Slide } from "../Slide";
 import { PackageCard } from "./PackageCard";
 
+/** What someone has filled in to buy. */
+export type Wish = {
+  /** Null until they have touched the form. */
+  packageId: number | null;
+  quantity: number;
+  /** To the rules, for one purchase. */
+  agreed: boolean;
+};
+
 /** Buying a package: choose, agree, confirm once in the wallet. Give it a key of the buyer's address. */
 export function BuyPanel({
   raffle,
@@ -24,8 +33,11 @@ export function BuyPanel({
   selling,
   paused,
   held,
+  sold,
   funds,
   now,
+  wish,
+  onWish,
   onRest
 }: {
   raffle: Raffle;
@@ -38,17 +50,20 @@ export function BuyPanel({
   paused: boolean;
   /** The entries this visitor holds in the raffle. */
   held: bigint;
+  /** All entries sold so far, with theirs. Null while that is not known. */
+  sold: bigint | null;
   funds: Funds | null;
   now: number;
+  wish: Wish;
+  onWish: (wish: Wish) => void;
   /** The wait for a purchase is over, so there can be something new to show. Null unless the purchase went through. */
   onRest: (bought: Bought | null) => void;
 }) {
   const { status, address } = useWallet();
   const form = useRef<HTMLFormElement>(null);
   const most = raffle.packages.map(({ id }) => mostYouCanBuy(raffle, id, held > 0n));
-  // The first one that is left is chosen to begin with. After that only the buyer changes it, even when it sells out.
-  const [chosen, setChosen] = useState(() => most.findIndex(left => left > 0));
-  const [wanted, setWanted] = useState(1);
+  // Until someone touches the form, the first one that is left is proposed. After that only they change it, even when it sells out.
+  const chosen = wish.packageId ?? most.findIndex(left => left > 0);
   /** What the buttons beside the slider have done, for those who cannot see it. The slider speaks for itself. */
   const [said, setSaid] = useState("");
   const { state, ...purchase } = usePurchase({ deployment, id: raffle.id, buyer: address, now, onRest });
@@ -77,12 +92,13 @@ export function BuyPanel({
   }
 
   const offer = most[chosen] > 0 ? raffle.packages[chosen] : null;
-  const quantity = offer ? Math.min(wanted, most[chosen]) : 0;
+  const quantity = offer ? Math.min(wish.quantity, most[chosen]) : 0;
   const cost = offer ? offer.price * BigInt(quantity) : 0n;
   const adds = offer ? BigInt(offer.entries) * BigInt(quantity) : 0n;
   const everyEntry = raffle.packages.reduce((sum, { entries: each, supply }) => sum + BigInt(each) * BigInt(supply), 0n);
   const short = status === "connected" && funds !== null && funds.usdc < cost;
 
+  const fill = (changes: Partial<Wish>) => onWish({ ...wish, packageId: offer ? offer.id : wish.packageId, ...changes });
   const packs = (amount: number) => `${count(amount, "package")}, ${usdc(offer ? offer.price * BigInt(amount) : 0n)} USDC`;
   /** What the main button does now, or what keeps it from doing it. */
   function next(): string {
@@ -91,7 +107,7 @@ export function BuyPanel({
     return status === "connected" ? `Buy for ${usdc(cost)} USDC` : "Connect wallet to enter";
   }
   function change(by: 1 | -1) {
-    setWanted(quantity + by);
+    fill({ quantity: quantity + by });
     setSaid(packs(quantity + by));
   }
 
@@ -160,7 +176,7 @@ export function BuyPanel({
               most={most[item.id]}
               kept={keptForNewEntrants(raffle)}
               chosen={item.id === offer?.id}
-              onChoose={() => setChosen(item.id)}
+              onChoose={() => fill({ packageId: item.id })}
             />
           ))}
         </div>
@@ -185,7 +201,7 @@ export function BuyPanel({
               least={1}
               most={most[chosen]}
               disabled={busy !== null}
-              onChange={setWanted}
+              onChange={amount => fill({ quantity: amount })}
             >
               <Icon name="ticket" />
               <span>{quantity.toLocaleString("en-US")}</span>
@@ -207,7 +223,7 @@ export function BuyPanel({
             </p>
             <p className="small">
               When the winner is picked, you have at least a <strong>{oneIn(held + adds, everyEntry)}</strong> chance, even if every package
-              sells. With the entries sold so far it would be {oneIn(held + adds, raffle.totalEntries + adds)}.
+              sells.{sold !== null && ` With the entries sold so far it would be ${oneIn(held + adds, sold + adds)}.`}
             </p>
           </div>
         </>
@@ -220,7 +236,13 @@ export function BuyPanel({
       )}
 
       <label className="check">
-        <input type="checkbox" required disabled={busy !== null} />
+        <input
+          type="checkbox"
+          required
+          disabled={busy !== null}
+          defaultChecked={wish.agreed}
+          onChange={event => fill({ agreed: event.target.checked })}
+        />
         <span>
           I&apos;m 18 or older and I accept the{" "}
           <Link className="link" href="/rules" target="_blank">

@@ -1,10 +1,32 @@
 import type { Page } from "playwright";
 import { describe, expect, it } from "vitest";
-import { TERMS } from "./harness";
+import { TERMS, testWallet, visitor } from "./harness";
 import { agree, choose, isIn, runBrowser, sees, USDC, world } from "./people";
 
 describe.runIf(runBrowser)("buying a package", () => {
   const { at, buyer, seller, listed, open } = world();
+
+  it("keeps what someone has filled in while they connect a wallet", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const wallet = testWallet(at.chain, who);
+    const { page, context } = await visitor(at.browser, at.site, wallet);
+    await page.goto(`/raffle/${id}`);
+    await choose(page, "Bronze");
+    await page.getByRole("button", { name: "One more" }).click();
+    await agree(page);
+    await page.getByRole("button", { name: "Connect wallet to enter" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Test Wallet" }).click();
+    await page.getByRole("button", { name: "Buy for 40 USDC" }).click({ timeout: 10_000 });
+    await isIn(page);
+    await sees(page, "10 entries added.");
+    expect(wallet.asks()).toEqual(["eth_requestAccounts", "eth_signTypedData_v4"]);
+    expect(await at.chain.balance(who.address)).toBe(60n * USDC);
+    // Every purchase needs its own yes to the rules.
+    await page.getByRole("button", { name: "Buy more" }).click();
+    expect(await page.getByRole("checkbox", { name: /18 or older/ }).isChecked()).toBe(false);
+    await context.close();
+  }, 60_000);
 
   it("charges once when the answer is lost, whatever the buyer does next", async () => {
     const [who, other] = [await buyer(), await seller()];
@@ -90,28 +112,33 @@ describe.runIf(runBrowser)("buying a package", () => {
 
   describe("for the second time", () => {
     /**
-     * Someone with one entry comes back. These answers stay as they are now, because the site remembers for a few seconds what
-     * it read, so they can be from before the next purchase.
+     * Someone with one entry comes back, and one other person is in. These answers stay as they are now, because the site
+     * remembers for a few seconds what it read, so they can be from before the next purchase.
      */
-    async function back(supply: number, ...old: ("account" | "purchases")[]) {
-      const [who, other] = [await seller(), await seller()];
-      await at.chain.mintUsdc(who.address, 100n * USDC);
+    async function back(supply: number, ...old: ("raffle" | "account" | "purchases")[]) {
+      const [who, other, before] = [await seller(), await seller(), await seller()];
+      for (const account of [who, before]) await at.chain.mintUsdc(account.address, 100n * USDC);
       const id = await listed(other, { minEntrants: 1, packages: [{ price: 5n * USDC, entries: 1, supply }] });
       /** On another device, for example. */
-      async function buyElsewhere() {
-        await at.chain.approve(who, 5n * USDC);
-        await at.chain.call(who, "buy", [id, 0n, 1, TERMS]);
+      async function buyElsewhere(account = who) {
+        await at.chain.approve(account, 5n * USDC);
+        await at.chain.call(account, "buy", [id, 0n, 1, TERMS]);
       }
+      await buyElsewhere(before);
       await buyElsewhere();
       const visit = await open(who, `/raffle/${id}`);
-      await sees(visit.page, "You have 1 entry: number 1.");
-      const paths = { account: `/api/accounts/${who.address}`, purchases: `/api/raffles/${id}/purchases` };
+      await sees(visit.page, "You have 1 entry: number 2.");
+      const paths = {
+        raffle: `/api/raffles/${id}`,
+        account: `/api/accounts/${who.address}`,
+        purchases: `/api/raffles/${id}/purchases`
+      };
       for (const path of old.map(answer => paths[answer])) {
         const body = await (await visit.page.request.get(path)).text();
         await visit.page.route(`**${path}`, route => route.fulfill({ contentType: "application/json", body }));
       }
       await visit.page.getByText("Check this raffle").click();
-      await sees(visit.page, "Everything adds up: 1 purchase, 1 entrant, 1 entry");
+      await sees(visit.page, "Everything adds up: 2 purchases, 2 entrants, 2 entries");
       await agree(visit.page);
       return { ...visit, who, id, paths, buyElsewhere };
     }
@@ -119,17 +146,17 @@ describe.runIf(runBrowser)("buying a package", () => {
     /** The moment it is in, nothing on the page still speaks of one entry. */
     async function isCounted(page: Page) {
       await isIn(page);
-      expect(await page.getByText(/have 1 entry|adds up: 1 purchase/).allInnerTexts()).toEqual([]);
+      expect(await page.getByText(/have 1 entry|adds up: 2 purchases/).allInnerTexts()).toEqual([]);
     }
 
     it("counts every entry at once, and those from elsewhere too", async () => {
       const { page, context, buyElsewhere } = await back(20, "account");
       await press(page);
       await isCounted(page);
-      await sees(page, "You have 2 entries: number 1, number 2.");
-      await sees(page, "Everything adds up: 2 purchases, 1 entrant, 2 entries");
+      await sees(page, "You have 2 entries: number 2, number 3.");
+      await sees(page, "Everything adds up: 3 purchases, 2 entrants, 3 entries");
       await buyElsewhere();
-      await sees(page, "You have 3 entries: number 1, number 2, number 3.");
+      await sees(page, "You have 3 entries: number 2, number 3, number 4.");
       await context.close();
     }, 60_000);
 
@@ -149,11 +176,27 @@ describe.runIf(runBrowser)("buying a package", () => {
     }, 60_000);
 
     it("counts the one that sells the raffle out", async () => {
-      const { page, context } = await back(2, "account", "purchases");
+      const { page, context } = await back(3, "account", "purchases");
       await press(page);
       await isCounted(page);
       await sees(page, "You have 2 entries in the draw.");
       await sees(page, "Loading the purchases");
+      await context.close();
+    }, 60_000);
+
+    it("promises no better chance than there is to someone who buys more at once", async () => {
+      const { page, context, paths } = await back(20, "raffle", "account", "purchases");
+      await press(page);
+      await isIn(page);
+      await page.getByRole("button", { name: "Buy more" }).click();
+      // Three of four.
+      await sees(page, "With the entries sold so far it would be 1 in 1.4.");
+      // Without the list of purchases it cannot tell.
+      await page.unroute(`**${paths.account}`);
+      await page.route(`**${paths.purchases}`, route => route.abort());
+      await page.reload();
+      await sees(page, "You have 2 entries.");
+      expect(await page.getByText("With the entries sold so far").count()).toBe(0);
       await context.close();
     }, 60_000);
 
@@ -178,7 +221,7 @@ describe.runIf(runBrowser)("buying a package", () => {
       release();
       const underWay = () => Object.keys(localStorage).filter(key => key.startsWith("labx.purchase")).length;
       await expect.poll(() => page.evaluate(underWay), { timeout: 20_000 }).toBe(0);
-      expect((await at.chain.read(id)).purchaseCount).toBe(3);
+      expect((await at.chain.read(id)).purchaseCount).toBe(4);
       await sees(page, "You have 2 entries.");
       await context.close();
     }, 60_000);
@@ -342,24 +385,30 @@ describe.runIf(runBrowser)("buying a package", () => {
   }, 60_000);
 
   it("keeps the last Entry packages for new entrants", async () => {
-    const [who, newcomer, other] = [await buyer(), await buyer(), await seller()];
+    const [who, newcomer, late, other] = [await buyer(), await buyer(), await buyer(), await seller()];
     const packages = [
       { price: 5n * USDC, entries: 1, supply: 3 },
       { price: 20n * USDC, entries: 5, supply: 4 }
     ];
     const id = await listed(other, { minEntrants: 3, packages });
-    await at.chain.rpc("anvil_setBalance", [who.address, "0x8ac7230489e80000"]);
-    await at.chain.approve(who, 5n * USDC);
-    await at.chain.call(who, "buy", [id, 0n, 1, TERMS]);
+    const enter = async (account: typeof who) => {
+      await at.chain.rpc("anvil_setBalance", [account.address, "0x8ac7230489e80000"]);
+      await at.chain.approve(account, 5n * USDC);
+      await at.chain.call(account, "buy", [id, 0n, 1, TERMS]);
+    };
+    await enter(who);
     const again = await open(who, `/raffle/${id}`);
     await sees(again.page, "The last 2 are kept for new entrants");
     expect(await again.page.getByRole("radio", { name: /Entry/ }).isDisabled()).toBe(true);
     expect(await again.page.getByRole("radio", { name: /Bronze/ }).isDisabled()).toBe(false);
     const fresh = await open(newcomer, `/raffle/${id}`);
     expect(await fresh.page.getByRole("radio", { name: /Entry/ }).isDisabled()).toBe(false);
-    // Turning to an account without entries, the page starts from what that one can buy.
+    // Whichever account the wallet turns to, the page starts from what that one can buy.
     await again.wallet.switchTo(newcomer);
     await again.page.getByRole("button", { name: "Buy for 5 USDC" }).waitFor({ timeout: 10_000 });
+    await enter(late);
+    await again.wallet.switchTo(late);
+    await again.page.getByRole("button", { name: "Buy for 20 USDC" }).waitFor({ timeout: 10_000 });
     await again.context.close();
     await fresh.context.close();
   }, 60_000);
