@@ -7,6 +7,17 @@ import { useWallet } from "@/lib/wallet/useWallet";
 import { chooseWallet, disconnect } from "@/lib/wallet/wallet";
 import { Icon } from "./Icon";
 
+/** Opens the window for choosing a wallet. It waits while LABx looks for the one that was connected before. */
+export function Connect() {
+  const starting = useWallet().status === "starting";
+  return (
+    <button type="button" className="btn" aria-busy={starting} onClick={() => chooseWallet()}>
+      {!starting && <Icon name="wallet" />}
+      Connect wallet
+    </button>
+  );
+}
+
 export function WalletButton() {
   const { status, address } = useWallet();
   const menu = useRef<HTMLDetailsElement>(null);
@@ -26,19 +37,12 @@ export function WalletButton() {
     };
   }, []);
 
-  if (status !== "connected" || !address) {
-    return (
-      <button type="button" className="btn" aria-busy={status === "starting"} onClick={() => chooseWallet()}>
-        {status !== "starting" && <Icon name="wallet" />}
-        Connect wallet
-      </button>
-    );
-  }
+  if (status !== "connected") return <Connect />;
   const shut = () => void (menu.current && (menu.current.open = false));
   return (
     <details ref={menu} className="menu">
       <summary className="btn numbers" aria-label={`Wallet ${address}`}>
-        <span className="lamp" style={{ background: "var(--green)" }} aria-hidden="true" />
+        <span className="lamp on" aria-hidden="true" />
         {short(address)}
       </summary>
       <ul>

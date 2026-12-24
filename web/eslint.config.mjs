@@ -93,6 +93,26 @@ const eslintConfig = [
     }
   },
   {
+    files: ["components/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...EVERYWHERE,
+        {
+          selector:
+            "VariableDeclarator[init.callee.name='useState'] > ArrayPattern > Identifier:first-child[name=/^(is)?(busy|loading|pending|sending|saving|asking|waiting|problem|error|failed|trouble)$/i]",
+          message:
+            "Two such states can contradict each other. useTask() in lib/site/task.ts holds idle, busy or a problem in one value, and useLive() does it for what a page reads."
+        },
+        {
+          selector: "MemberExpression[object.name=/^(error|cause|e|err)$/][property.name='message']",
+          message:
+            "An error's own text can be too technical to show. Show words(error) from lib/trouble.ts, and throw a Trouble in words for people."
+        }
+      ]
+    }
+  },
+  {
     files: ["lib/server/**", "app/api/**"],
     ignores: ["lib/server/mail.ts", "lib/server/opensea.ts"],
     rules: {

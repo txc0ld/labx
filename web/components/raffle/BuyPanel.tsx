@@ -50,17 +50,18 @@ export function BuyPanel({
   const [wanted, setWanted] = useState(1);
   /** What the buttons beside the slider have done, for those who cannot see it. The slider speaks for itself. */
   const [said, setSaid] = useState("");
-  const { step, problem, ...purchase } = usePurchase({ deployment, id: raffle.id, buyer: address, now });
-  const busy = step.name === "wallet" || step.name === "working";
+  const { state, ...purchase } = usePurchase({ deployment, id: raffle.id, buyer: address, now });
+  /** What is said about a purchase that is under way. */
+  const busy = state.at === "busy" ? state.says : null;
 
-  if (step.name === "done") {
+  if (state.at === "done") {
     // Once there is a result, that is all that counts.
     if (raffle.phase !== "open" && raffle.phase !== "drawing") return null;
     return (
       <section className="panel" aria-live="polite">
         <h2>You&apos;re in.</h2>
         <p>
-          {entries(step.adds)} added. You now have {entries(held > step.adds ? held : step.adds)} in this raffle.
+          {entries(state.adds)} added. You now have {entries(held > state.adds ? held : state.adds)} in this raffle.
         </p>
         <p className="soft">If you win, the NFT is sent to your wallet by itself. There&apos;s nothing to claim.</p>
         {selling && (
@@ -91,6 +92,12 @@ export function BuyPanel({
   const short = status === "connected" && funds !== null && funds.usdc < cost;
 
   const packs = (amount: number) => `${count(amount, "package")}, ${usdc(offer ? offer.price * BigInt(amount) : 0n)} USDC`;
+  /** What the main button does now, or what keeps it from doing it. */
+  function next(): string {
+    if (paused) return "Purchases are paused";
+    if (!offer) return "Choose a package";
+    return status === "connected" ? `Buy for ${usdc(cost)} USDC` : "Connect wallet to enter";
+  }
   function change(by: 1 | -1) {
     setWanted(quantity + by);
     setSaid(packs(quantity + by));
@@ -103,21 +110,22 @@ export function BuyPanel({
     const done = way === "signature" ? purchase.buy(offer, quantity) : purchase.buyInTwoSteps(offer, quantity);
     void done.then(onDone);
   }
+  const offered = state.at === "problem" ? state.offers : [];
   const ways: Record<Offer, { label: string; act: () => void }> = {
-    again: { label: problem?.offers.includes("stop") ? "Look again" : "Try again", act: purchase.again },
+    again: { label: offered.includes("stop") ? "Look again" : "Try again", act: purchase.again },
     "own-wallet": { label: "Send it from my wallet", act: () => void purchase.sendItMyself().then(onDone) },
     "two-steps": { label: "Pay in two steps instead", act: () => pay("two-steps") },
     stop: { label: "I didn't confirm it, or cancelled it", act: purchase.stop }
   };
   // Nobody pays the network for a purchase that the contract will refuse.
-  const offers = problem?.offers.filter(way => (selling && !paused) || way === "again" || way === "stop") ?? [];
-  const trouble = problem && (
+  const offers = offered.filter(way => (selling && !paused) || way === "again" || way === "stop");
+  const trouble = state.at === "problem" && (
     <div className="notice">
-      <p>{problem.says}</p>
+      <p>{state.says}</p>
       {offers.length > 0 && (
         <div className="row">
           {offers.map(way => (
-            <button key={way} type="button" className="btn compact" onClick={ways[way].act}>
+            <button key={way} type="button" className="btn" onClick={ways[way].act}>
               {ways[way].label}
             </button>
           ))}
@@ -134,7 +142,7 @@ export function BuyPanel({
     return (
       <section className="panel" aria-live="polite">
         <h2>Your purchase</h2>
-        {busy ? <p className="waiting">{step.says}</p> : trouble}
+        {busy ? <p className="waiting">{busy}</p> : trouble}
       </section>
     );
   }
@@ -148,21 +156,12 @@ export function BuyPanel({
         pay("signature");
       }}
     >
-      <fieldset className="stack" disabled={busy}>
+      <fieldset className="stack" disabled={busy !== null}>
         <legend className="sr">Choose a package</legend>
-        <div className="stack" style={{ gap: "0.35rem" }}>
-          <h2 className="label" aria-hidden="true">
-            Choose a package
-          </h2>
-          {offer && (
-            <p className="display" aria-hidden="true">
-              {offer.tier}
-              <i />
-              {usdc(offer.price)} USDC
-            </p>
-          )}
-        </div>
-        <div className="packs" data-count={raffle.packages.length}>
+        <h2 className="label" aria-hidden="true">
+          Choose a package
+        </h2>
+        <div className="packs">
           {raffle.packages.map(item => (
             <PackageCard
               key={item.id}
@@ -179,7 +178,13 @@ export function BuyPanel({
       {offer ? (
         <>
           <div className="amount" role="group" aria-label="How many">
-            <button type="button" className="btn round" aria-label="One fewer" disabled={busy || quantity <= 1} onClick={() => change(-1)}>
+            <button
+              type="button"
+              className="btn round"
+              aria-label="One fewer"
+              disabled={busy !== null || quantity <= 1}
+              onClick={() => change(-1)}
+            >
               <Icon name="minus" />
             </button>
             <Slide
@@ -188,7 +193,7 @@ export function BuyPanel({
               says={packs(quantity)}
               least={1}
               most={most[chosen]}
-              disabled={busy}
+              disabled={busy !== null}
               onChange={setWanted}
             >
               <Icon name="ticket" />
@@ -198,7 +203,7 @@ export function BuyPanel({
               type="button"
               className="btn round"
               aria-label="One more"
-              disabled={busy || quantity >= most[chosen]}
+              disabled={busy !== null || quantity >= most[chosen]}
               onClick={() => change(1)}
             >
               <Icon name="plus" />
@@ -224,7 +229,7 @@ export function BuyPanel({
       )}
 
       <label className="check">
-        <input type="checkbox" required disabled={busy} />
+        <input type="checkbox" required disabled={busy !== null} />
         <span>
           I&apos;m 18 or older and I accept the{" "}
           <Link className="link" href="/rules" target="_blank">
@@ -235,20 +240,12 @@ export function BuyPanel({
       </label>
 
       {/* While it is busy it stays where it is for the keyboard. Pressing it again does nothing. */}
-      <Go type="submit" aria-busy={busy} disabled={!busy && (!offer || short || paused)}>
-        {busy
-          ? step.says
-          : paused
-            ? "Purchases are paused"
-            : !offer
-              ? "Choose a package"
-              : status === "connected"
-                ? `Buy for ${usdc(cost)} USDC`
-                : "Connect wallet to enter"}
+      <Go type="submit" aria-busy={busy !== null} disabled={!busy && (!offer || short || paused)}>
+        {busy ?? next()}
       </Go>
 
       <p className="sr" aria-live="polite">
-        {busy ? step.says : said}
+        {busy ?? said}
       </p>
       <div aria-live="polite" className="stack">
         {short && !busy && (

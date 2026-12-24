@@ -4,17 +4,19 @@ import { useCallback, useMemo, useState } from "react";
 import type { Api } from "@/lib/raffle/api";
 import { holdings } from "@/lib/raffle/books";
 import type { Deployment } from "@/lib/raffle/contract";
+import { standing } from "@/lib/raffle/raffle";
 import { entries, short } from "@/lib/site/format";
 import { useChainTime, useLive, type Snapshot } from "@/lib/site/live";
 import { useWallet } from "@/lib/wallet/useWallet";
+import { NotYet } from "../NotYet";
 import { Artwork, Verified } from "./Artwork";
 import { BuyPanel } from "./BuyPanel";
 import { CheckRaffle } from "./CheckRaffle";
-import { Outcome } from "./Outcome";
 import { Lines } from "./Lines";
-import { Ends, Progress } from "./Progress";
-import { onSale } from "./RaffleCard";
+import { Outcome } from "./Outcome";
+import { Progress } from "./Progress";
 import { SellerPanel } from "./SellerPanel";
+import { Ends } from "./Status";
 import { WaitingMoney } from "./Waiting";
 
 export function RafflePage({
@@ -30,7 +32,7 @@ export function RafflePage({
   isNew: boolean;
 }) {
   const { address } = useWallet();
-  const { snapshot, refresh } = useLive("GET /api/raffles/[id]", `/api/raffles/${id}`, { initial, seconds: 6 });
+  const { at, snapshot, refresh } = useLive("GET /api/raffles/[id]", `/api/raffles/${id}`, { initial, seconds: 6 });
   const account = useLive("GET /api/accounts/[address]", address && `/api/accounts/${address}`, { seconds: 10 });
   const now = useChainTime(snapshot?.now ?? 0);
 
@@ -48,31 +50,27 @@ export function RafflePage({
   const list = purchases.snapshot?.data.purchases ?? null;
   const mine = useMemo(() => list && holdings(list).filter(({ buyer }) => buyer === address), [list, address]);
 
-  if (!snapshot) {
+  if (at !== "ready") {
     return (
       <div className="narrow">
-        <div className="panel" role="status">
-          <p className="waiting">Loading the raffle</p>
+        <div className="panel">
+          <NotYet what="the raffle" at={at} />
         </div>
       </div>
     );
   }
   const item = snapshot.data;
   const { raffle, nft } = item;
-  const selling = onSale(raffle, now);
+  const stands = standing(raffle, now);
+  const selling = stands.is === "selling";
   const isSeller = address === raffle.seller;
 
   return (
     <article className="raffle device">
       <div className="raffle-stage">
         <Artwork nft={nft} eager />
-        <div className="raffle-reading">
-          <p className="status" data-lamp={selling ? "on" : raffle.winner ? "red" : undefined}>
-            <Ends raffle={raffle} now={now} />
-          </p>
-          <Lines raffle={raffle} purchases={list} me={address} />
-          <Progress raffle={raffle} />
-        </div>
+        <Lines raffle={raffle} purchases={list} me={address} />
+        <Progress raffle={raffle} />
       </div>
       <div className="raffle-body">
         <header className="raffle-head">
@@ -82,8 +80,10 @@ export function RafflePage({
           </p>
           <h1>{nft.name}</h1>
           {selling && (
-            <p className="soft numbers">
-              <Ends raffle={raffle} now={now} exact />
+            <p className="lit soft numbers">
+              <span>
+                <Ends raffle={raffle} now={now} exact />
+              </span>
             </p>
           )}
         </header>
@@ -118,14 +118,14 @@ export function RafflePage({
             }}
           />
         )}
-        {!selling ? (
-          <Outcome raffle={raffle} picture={nft.image} position={position} owed={funds?.owed ?? null} now={now} />
+        {stands.is !== "selling" ? (
+          <Outcome raffle={raffle} stands={stands} picture={nft.image} position={position} owed={funds?.owed ?? null} />
         ) : (
           isSeller && <SellerPanel raffle={raffle} deployment={deployment} now={now} readRaffle={readRaffle} />
         )}
       </div>
       <div className="raffle-more">
-        <CheckRaffle item={item} purchases={list} />
+        <CheckRaffle item={item} purchases={list} reading={purchases.at} />
         <p className="small soft">
           Raffle {id}, sold by {short(raffle.seller)}. LABx keeps {raffle.feeBps / 100}% of its sales. Its terms can&apos;t change.
         </p>
@@ -135,14 +135,16 @@ export function RafflePage({
 }
 
 function Share({ name, id }: { name: string; id: string }) {
-  const [copied, setCopied] = useState(false);
+  const [says, setSays] = useState("Share the link");
   async function share() {
     const url = `${window.location.origin}/raffle/${id}`;
-    if (navigator.share) {
-      await navigator.share({ title: `Win ${name}`, url }).catch(() => {});
-      return;
-    }
-    await navigator.clipboard.writeText(url).then(() => setCopied(true));
+    if (navigator.share) return navigator.share({ title: `Win ${name}`, url }).catch(() => {});
+    // Browsers can refuse this. The page's own address leads here just as well.
+    const copy = async () => navigator.clipboard.writeText(url);
+    await copy().then(
+      () => setSays("Link copied"),
+      () => setSays("Copy this page's address instead")
+    );
   }
   return (
     <section className="panel" aria-live="polite">
@@ -150,7 +152,7 @@ function Share({ name, id }: { name: string; id: string }) {
       <p>Anyone can enter now. Send the link to people who&apos;d love to win it.</p>
       <div>
         <button type="button" className="btn" onClick={() => void share()}>
-          {copied ? "Link copied" : "Share the link"}
+          {says}
         </button>
       </div>
     </section>

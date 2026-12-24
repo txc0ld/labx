@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "About", description: "Who runs LABx 
 export default function AboutPage() {
   const contract = network.deployment && explorerLink("address", network.deployment.raffle);
   return (
-    <div className="reading stack" style={{ gap: "1.75rem" }}>
+    <div className="reading">
       <Title>About LABx</Title>
       <p className="lede">LABx is where people raffle NFTs, and where anyone can win one.</p>
       <div className="panel text">

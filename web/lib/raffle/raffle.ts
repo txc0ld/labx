@@ -123,6 +123,30 @@ export function nextStep(raffle: Raffle, now: number): NextStep {
   }
 }
 
+/** How a raffle stands, for whoever looks at it. Every page tells it from this one answer, so that no two can disagree. */
+export type Standing =
+  | { is: "selling" }
+  /** Sales are over and the winner is being picked. */
+  | { is: "drawing" }
+  | { is: "won"; winner: Address; delivered: boolean }
+  /** Called off, or certain to be. `tooFew`: it ended below its minimum. Once it is called off, the contract no longer says why. */
+  | { is: "called-off"; refunded: boolean; tooFew: boolean };
+/** How one stands that no longer sells. */
+export type Over = Exclude<Standing, { is: "selling" }>;
+
+/** @param now Unix seconds, from the chain. */
+export function standing(raffle: Raffle, now: number): Standing {
+  const step = nextStep(raffle, now);
+  if (step === "sell") return { is: "selling" };
+  if (raffle.winner) return { is: "won", winner: raffle.winner, delivered: raffle.phase === "settled" };
+  const calledOff = raffle.phase === "cancelled";
+  if (calledOff || step === "cancel")
+    return { is: "called-off", refunded: calledOff && raffle.balance === 0n, tooFew: raffle.phase === "open" };
+  return { is: "drawing" };
+}
+
+export const onSale = (raffle: Raffle, now: number) => nextStep(raffle, now) === "sell";
+
 /** How many of the first, cheapest package are kept for new entrants, so that the raffle can still reach its minimum. */
 export function keptForNewEntrants(raffle: Minimum): number {
   return raffle.minimumWaived ? 0 : Math.max(0, raffle.minEntrants - raffle.entrants);

@@ -87,6 +87,95 @@ describe.runIf(runBrowser)("buying a package", () => {
     await visit.context.close();
   }, 60_000);
 
+  it.each([
+    ["keeps nothing", "", []],
+    ["has no room left when it counts", "labx.purchase", ["eth_signTypedData_v4"]]
+  ])(
+    "sends nothing from a browser that %s, because then it could be paid twice",
+    async (_, refuses, asks) => {
+      const [who, other] = [await buyer(), await seller()];
+      const id = await listed(other);
+      const visit = await open(who, `/raffle/${id}`);
+      await agree(visit.page);
+      await visit.page.evaluate(start => {
+        const keep = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key: string, value: string) {
+          if (key.startsWith(start)) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+          keep.call(this, key, value);
+        };
+      }, refuses);
+      await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+      await sees(visit.page, /doesn't let LABx remember a purchase.*This one was not sent\./);
+      expect(visit.wallet.asks()).toEqual(asks);
+      expect((await at.chain.read(id)).purchaseCount).toBe(0);
+      await visit.context.close();
+    },
+    60_000
+  );
+
+  it("carries on with the same purchase in a browser that stops storing in the middle of it", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const visit = await open(who, `/raffle/${id}`);
+    let sent = 0;
+    // The first try gets lost on its way to LABx.
+    await visit.page.route("**/api/raffles/purchase", route => (++sent === 1 ? route.abort() : route.continue()));
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await sees(visit.page, "LABx can't be reached right now.");
+    await visit.page.evaluate(() => {
+      const refuse = () => {
+        throw new DOMException("Access is denied.", "SecurityError");
+      };
+      Object.assign(Storage.prototype, { getItem: refuse, setItem: refuse, removeItem: refuse });
+    });
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await isIn(visit.page);
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4"]);
+    expect(await at.chain.balance(who.address)).toBe(95n * USDC);
+    await visit.context.close();
+  }, 60_000);
+
+  it("says what was sent when a payment in two steps cannot be remembered", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    await at.chain.rpc("anvil_setBalance", [who.address, "0x8ac7230489e80000"]);
+    const visit = await open(who, `/raffle/${id}`);
+    visit.wallet.failAlways("eth_signTypedData_v4", { code: -32601, message: "Method not supported" });
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    const release = visit.wallet.hold("eth_sendTransaction");
+    await visit.page.getByRole("button", { name: "Pay in two steps instead" }).click();
+    await sees(visit.page, "Step 1 of 2: allow the exact price in your wallet");
+    await visit.page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      };
+    });
+    release();
+    // The first step went out. The purchase did not.
+    await sees(visit.page, /This one was not sent\./);
+    expect(await visit.page.getByText("Nothing was sent").count()).toBe(0);
+    expect(visit.wallet.asks()).toEqual(["eth_signTypedData_v4", "eth_sendTransaction"]);
+    expect((await at.chain.read(id)).purchaseCount).toBe(0);
+    await visit.context.close();
+  }, 60_000);
+
+  it("never leaves a buyer waiting for nothing, whatever breaks", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const visit = await open(who, `/raffle/${await listed(other)}`);
+    await agree(visit.page);
+    // Browsers can refuse this in a page that is only half alive.
+    await visit.page.evaluate(
+      () => (navigator.locks.request = () => Promise.reject(new DOMException("Not allowed.", "InvalidStateError")))
+    );
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await sees(visit.page, "That didn't work. Look at your entries before you try again.");
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).waitFor();
+    expect(visit.wallet.asks()).toEqual([]);
+    await visit.context.close();
+  }, 60_000);
+
   it("goes back to where it was when the buyer says no", async () => {
     const [who, other] = [await buyer(), await seller()];
     const id = await listed(other);

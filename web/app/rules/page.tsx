@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Raffle rules", description: "What yo
 /** Shows exactly what buyers accept. Every purchase records a hash of this text. */
 export default function RulesPage() {
   return (
-    <div className="reading stack" style={{ gap: "1.75rem" }}>
+    <div className="reading">
       <Title>Raffle rules</Title>
       <div className="panel text">
         {RULES.map(({ heading, text }) => (

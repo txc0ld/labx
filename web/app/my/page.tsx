@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "My raffles" };
 
 export default function MyPage() {
   return (
-    <div className="narrow stack" style={{ gap: "clamp(1.5rem, 3vw, 2.5rem)" }}>
+    <div className="narrow">
       <Title>My raffles</Title>
       {network.deployment ? <MyRaffles deployment={network.deployment} /> : <NotOpen />}
     </div>

@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Raffle your NFT", description: "List
 
 export default function SellPage() {
   return (
-    <div className="narrow stack" style={{ gap: "clamp(1.5rem, 3vw, 2.5rem)" }}>
+    <div className="narrow">
       <div className="stack">
         <Title>Raffle your NFT</Title>
         <p className="lede">Say what you want for it, and list it with one confirmation. You&apos;re paid in USDC when it&apos;s drawn.</p>

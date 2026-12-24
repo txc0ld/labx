@@ -37,8 +37,7 @@ describe("what people read", () => {
     expect(wrong).toEqual([]);
   });
 
-  it("is a whole sentence when something was refused, and short enough to be shown", () => {
-    // Longer ones are replaced by a general sentence: see words() in lib/site/live.ts.
+  it("is a whole sentence when something was refused, and a short one", () => {
     const refusals = all.filter(({ file, text }) => file.startsWith("lib/server/") && /^[A-Z].* /.test(text));
     expect(refusals.length).toBeGreaterThan(30);
     expect(refusals.filter(({ text }) => text.length >= 200 || !/[.!?]$/.test(text))).toEqual([]);

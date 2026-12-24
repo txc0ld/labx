@@ -1,4 +1,5 @@
 import type { Address, Hex } from "viem";
+import { Trouble } from "@/lib/trouble";
 import type { ListingPermit, ListingTerms } from "./listing";
 import { parse, stringify } from "./json";
 import type { Purchase } from "./books";
@@ -58,7 +59,8 @@ export type Api = {
 type Route = keyof Api;
 type Body<R extends Route> = Api[R] extends { body: infer B } ? B : undefined;
 
-export class ApiError extends Error {
+/** LABx's own no, or no answer from LABx. */
+export class ApiError extends Trouble {
   constructor(
     message: string,
     /** Whether LABx could not answer. Otherwise the answer was a clear no. */
@@ -70,7 +72,7 @@ export class ApiError extends Error {
   }
 }
 
-/** Calls the site's own API. Throws an ApiError whose message can be shown as it is. */
+/** Calls the site's own API. Throws an ApiError when there is no yes. */
 export async function callApi<R extends Route>(
   route: R,
   path: string,

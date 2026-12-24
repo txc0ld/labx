@@ -77,9 +77,17 @@ export function testWallet(chain: RaffleChain, first: PrivateKeyAccount, name = 
   const id = name.toLowerCase().replace(/\s/g, ".");
   let home: BrowserContext | undefined;
 
+  let asking = false;
+
   async function answer({ method, params }: WalletRequest): Promise<unknown> {
     requests.push({ method, params });
-    await waiting.get(method);
+    if (method === "eth_requestAccounts") {
+      // As MetaMask answers whoever asks again before the person has.
+      if (asking) throw { code: -32002, message: "Already processing eth_requestAccounts. Please wait." };
+      asking = true;
+      await waiting.get(method);
+      asking = false;
+    } else await waiting.get(method);
     if (refuse.delete(method)) throw { code: 4001, message: "User rejected the request." };
     const failure = fail.get(method);
     if (failure) throw failure;

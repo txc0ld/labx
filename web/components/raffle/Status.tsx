@@ -1,0 +1,56 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { Address } from "viem";
+import { standing, type Over, type Raffle } from "@/lib/raffle/raffle";
+import { short, timeLeft } from "@/lib/site/format";
+
+/** How a raffle stands, on the small plate by its picture. */
+export function Status({ raffle, now }: { raffle: Raffle; now: number }) {
+  const { is } = standing(raffle, now);
+  const lamp = { selling: "on", drawing: undefined, won: "red", "called-off": undefined }[is];
+  const over = { drawing: "Ended", won: "Won", "called-off": "Called off" };
+  return (
+    <p className="status" data-lamp={lamp}>
+      {is === "selling" ? <Ends raffle={raffle} now={now} /> : over[is]}
+    </p>
+  );
+}
+
+/** How a raffle ended, or what it is waiting for, in a few words. */
+export function result(raffle: Over, me: Address | null = null): string {
+  switch (raffle.is) {
+    case "drawing":
+      return "Picking the winner";
+    case "won":
+      return raffle.winner === me ? "You won!" : `Won by ${short(raffle.winner)}`;
+    case "called-off":
+      if (raffle.refunded) return "Called off and refunded";
+      return raffle.tooFew ? "Not enough entrants, refunding everyone" : "Called off, refunds on their way";
+  }
+}
+
+/** When sales stop, for a raffle that sells. */
+export function Ends({ raffle, now, exact = false }: { raffle: Raffle; now: number; exact?: boolean }) {
+  if (raffle.openEnded) return <>{exact ? "No end date. It ends when it sells out or when the seller ends it." : "No end date"}</>;
+  return (
+    <>
+      Ends in {timeLeft(raffle.endsAt - now)}
+      {exact && (
+        <>
+          , <LocalTime at={raffle.endsAt} />, or when it sells out
+        </>
+      )}
+    </>
+  );
+}
+
+/** A moment in the visitor's own time zone. The server does not know that zone, so this appears once the page runs. */
+export function LocalTime({ at }: { at: number }) {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const options: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
+    setText(new Date(at * 1000).toLocaleString(undefined, options));
+  }, [at]);
+  return <time dateTime={new Date(at * 1000).toISOString()}>{text}</time>;
+}

@@ -21,14 +21,22 @@ function settled(open: number) {
   return balls;
 }
 
+/**
+ * "resting": it closes by itself, and a visitor can open it again. "numbered": it stays open, because its parts are pointed
+ * out. "tumbling": its balls tumble, as they do while a winner is picked.
+ */
+type State = "resting" | "numbered" | "tumbling";
+
 /** What moves the machine. The page changes it, and the drawing follows. */
 type Hands = { open: number; spin: boolean; wake: () => void };
 
 /**
  * LABx's machine. It puts itself together once when the page opens, tips towards a mouse or a finger, and opens with the slider
- * below it. With `spin` the balls tumble, as they do while a winner is picked.
+ * below it.
  */
-export function Machine({ picture, spin = false, numbered = false }: { picture?: string | null; spin?: boolean; numbered?: boolean }) {
+export function Machine({ picture, state = "resting" }: { picture?: string | null; state?: State }) {
+  const spin = state === "tumbling";
+  const numbered = state === "numbered";
   const [open, setOpen] = useState(1);
   const hands = useRef<Hands>({ open: 1, spin, wake: () => {} });
   const gliding = useRef(0);

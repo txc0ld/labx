@@ -5,7 +5,7 @@ import { NotOpen } from "@/components/NotOpen";
 import { Raffles } from "@/components/raffle/Raffles";
 import { Title } from "@/components/Title";
 import { network } from "@/lib/raffle/deployments";
-import { nextStep } from "@/lib/raffle/raffle";
+import { onSale } from "@/lib/raffle/raffle";
 import { listRaffles } from "@/lib/server/raffles";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export default async function HomePage() {
   // When the chain cannot be read now, the page keeps trying from the browser.
   const initial = network.deployment ? await listRaffles().catch(() => undefined) : undefined;
   // With nothing to win yet, the main button is for those who can change that.
-  const open = !initial || initial.data.raffles.some(({ raffle }) => nextStep(raffle, initial.now) === "sell");
+  const open = !initial || initial.data.raffles.some(({ raffle }) => onSale(raffle, initial.now));
   return (
     <div className="pages">
       <section className="hero device">

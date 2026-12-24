@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Privacy", description: "What LABx st
 
 export default function PrivacyPage() {
   return (
-    <div className="reading stack" style={{ gap: "1.75rem" }}>
+    <div className="reading">
       <Title>Your data</Title>
       <p className="lede">LABx has no accounts, asks for no name or email address, and keeps no database of its visitors.</p>
       <div className="panel text">

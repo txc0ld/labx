@@ -9,27 +9,42 @@ import { termsProblem } from "@/lib/raffle/rules";
 import { TIERS } from "@/lib/raffle/raffle";
 import { entrantsFor, leastYouReceive, mostYouReceive, suggestPackage, suggestTerms } from "@/lib/raffle/suggest";
 import { parseUsdc, usdc } from "@/lib/site/format";
-import { until, useChainTime, useLive, wentThrough, whatHappened } from "@/lib/site/live";
+import { untilSeen, useChainTime, useLive, whatHappened } from "@/lib/site/live";
+import { useTask } from "@/lib/site/task";
+import { Trouble } from "@/lib/trouble";
 import { useWallet } from "@/lib/wallet/useWallet";
-import { chooseWallet, sendTransaction } from "@/lib/wallet/wallet";
+import { sendTransaction } from "@/lib/wallet/wallet";
 import { Go } from "../Go";
 import { Icon, Pips } from "../Icon";
+import { Connect } from "../WalletButton";
 import { NftPicker } from "./NftPicker";
 
-/** The fields as the seller typed them. */
+/** The fields as they were typed. Once the seller has changed one, their numbers stay until they ask for a suggestion. */
 type Offer = { price: string; entries: string; supply: string };
-type Draft = { minimum: string; packages: Offer[] };
+type Draft = { by: "labx" | "seller"; minimum: string; packages: Offer[] };
 
 const typed = ({ price, entries, supply }: ListingTerms["packages"][number]): Offer => ({
   price: usdc(price).replace(/,/g, ""),
   entries: String(entries),
   supply: String(supply)
 });
-const draftOf = (terms: { minEntrants: number; packages: ListingTerms["packages"] }): Draft => ({
-  minimum: String(terms.minEntrants),
-  packages: terms.packages.map(typed)
-});
+function suggested(least: bigint, feeBps: number): Draft {
+  const { minEntrants, packages } = suggestTerms(least, feeBps);
+  return { by: "labx", minimum: String(minEntrants), packages: packages.map(typed) };
+}
 const whole = (text: string) => (/^\d{1,10}$/.test(text.trim()) ? Number(text) : null);
+
+/** What was typed, in numbers. Where there is none it is zero, and the rules say in words what is missing. */
+const termsOf = ({ minimum, packages }: Draft, endsAt: number | null, feeBps: number): ListingTerms => ({
+  endsAt,
+  minEntrants: whole(minimum) ?? 0,
+  feeBps,
+  packages: packages.map(({ price, entries, supply }) => ({
+    price: parseUsdc(price) ?? 0n,
+    entries: whole(entries) ?? 0,
+    supply: whole(supply) ?? 0
+  }))
+});
 
 /** A week from now on the hour, as a date field wants it. By the chain's clock, because that is the one that counts. */
 function inAWeek(now: number): string {
@@ -41,89 +56,86 @@ function inAWeek(now: number): string {
 /** Listing a raffle on one page. The least the seller would accept stays in this component and goes nowhere else. */
 export function SellForm({ deployment }: { deployment: Deployment }) {
   const router = useRouter();
-  const { status, address } = useWallet();
+  const { address } = useWallet();
   const { snapshot } = useLive("GET /api/raffles", "/api/raffles", { seconds: 60 });
   const now = useChainTime(snapshot?.now ?? 0);
   const feeBps = snapshot?.data.feeBps ?? 500;
   const paused = snapshot?.data.paused ?? false;
-  const [nft, setNft] = useState<NftView | null>(null);
+  /** What each account has chosen. Another one does not own the same NFT, and an answer can come after the wallet has turned to it. */
+  const [choices, setChoices] = useState<Record<string, NftView>>({});
+  const nft = (address && choices[address]) || null;
   const [least, setLeast] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
-  /** Once the seller changes a number, their numbers stay until they ask for a suggestion. */
-  const [own, setOwn] = useState(false);
   const [dated, setDated] = useState(true);
-  const [date, setDate] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  /** Suggested once, as soon as the chain's time is known. After that only the seller changes it. */
+  const [date, setDate] = useState<string | null>(null);
   const time = snapshot?.now;
   useEffect(() => {
-    if (time) setDate(chosen => chosen || inAWeek(time));
+    if (time) setDate(seen => seen ?? inAWeek(time));
   }, [time]);
-  // Another wallet does not own the same NFT.
-  useEffect(() => setNft(null), [address]);
+  const { task, run, clear, busy: doing } = useTask<"list">();
+  const busy = doing("list");
 
-  const reserve = parseUsdc(least);
-  const wanted = reserve !== null && reserve > 0n ? reserve : null;
-
-  function setReserve(text: string) {
-    setLeast(text);
-    const amount = parseUsdc(text);
-    if (amount && !own) setDraft(draftOf(suggestTerms(amount, feeBps)));
-  }
-  function change(next: Draft) {
-    setOwn(true);
-    setProblem(null);
-    setDraft(next);
-  }
-  const changeOffer = (index: number, field: keyof Offer, value: string) =>
-    draft && change({ ...draft, packages: draft.packages.map((offer, i) => (i === index ? { ...offer, [field]: value } : offer)) });
-
-  const packages = draft?.packages.map(({ price, entries, supply }) => ({
-    price: parseUsdc(price) ?? 0n,
-    entries: whole(entries) ?? 0,
-    supply: whole(supply) ?? 0
-  }));
-  const endsAt = dated ? Math.floor(new Date(date).getTime() / 1000) : null;
-  const terms: ListingTerms | null = packages
-    ? { endsAt: endsAt === null || Number.isNaN(endsAt) ? endsAt && 0 : endsAt, minEntrants: whole(draft!.minimum) ?? 0, feeBps, packages }
-    : null;
+  const wanted = parseUsdc(least) || null;
+  const terms = draft && termsOf(draft, dated ? Math.floor(Date.parse(date ?? "") / 1000) || 0 : null, feeBps);
   const wrong = terms && now > 0 ? termsProblem(terms, now, feeBps) : null;
   const atLeast = terms && !wrong ? leastYouReceive(terms) : null;
   const below = atLeast !== null && wanted !== null && atLeast < wanted;
 
+  function setReserve(text: string) {
+    setLeast(text);
+    const amount = parseUsdc(text);
+    if (amount && draft?.by !== "seller") setDraft(suggested(amount, feeBps));
+  }
+  function change(next: Omit<Draft, "by">) {
+    clear();
+    setDraft({ ...next, by: "seller" });
+  }
+  const changeOffer = (index: number, field: keyof Offer, value: string) =>
+    draft && change({ ...draft, packages: draft.packages.map((offer, i) => (i === index ? { ...offer, [field]: value } : offer)) });
+
   /** Raises the minimum until it covers the seller's price, and Entry with it when there are too few. */
   function repair() {
-    if (!draft || !packages || !wanted) return;
-    const minimum = entrantsFor(wanted, packages[0].price, feeBps);
+    if (!draft || !terms || !wanted) return;
+    const [{ price, supply }] = terms.packages;
+    const minimum = entrantsFor(wanted, price, feeBps);
     const [entry, ...others] = draft.packages;
-    change({ minimum: String(minimum), packages: [{ ...entry, supply: String(Math.max(packages[0].supply, minimum)) }, ...others] });
+    change({ minimum: String(minimum), packages: [{ ...entry, supply: String(Math.max(supply, minimum)) }, ...others] });
   }
 
+  /** What the main button does, or what it still waits for. */
+  function next(): string {
+    if (paused) return "Listing is paused";
+    if (!address) return "Connect your wallet first";
+    if (!nft) return "Choose your NFT first";
+    return terms ? "List raffle" : "Set your price first";
+  }
   async function list() {
-    if (busy !== null || !address || !nft || !terms || wrong) return;
-    setProblem(null);
+    if (!address || !nft || !terms || wrong) return;
     const what = { seller: address, nft: nft.contract, tokenId: nft.tokenId, terms };
-    try {
-      setBusy("Checking your NFT");
-      const { data } = await callApi("POST /api/raffles/permit", "/api/raffles/permit", what);
-      setBusy("Confirm in your wallet");
-      const hash = await sendTransaction(address, listingTransaction({ raffle: deployment.raffle, ...what, permit: data.permit }));
-      setBusy("Listing your raffle");
-      const listed = await until(async () => {
-        const all = await callApi("GET /api/raffles", "/api/raffles").catch(() => null);
-        const live = all?.data.raffles.find(
-          ({ raffle }) => raffle.nftHeld && raffle.seller === address && raffle.nft === nft.contract && raffle.tokenId === nft.tokenId
-        );
-        if (live) return live;
-        await wentThrough(hash);
-        return null;
-      }, 240);
-      if (listed) return router.push(`/raffle/${listed.raffle.id}?new=1`);
-      setProblem("This is taking longer than usual. Look under My raffles in a few minutes to see whether it was listed.");
-    } catch (error) {
-      setProblem(whatHappened(error, "Your NFT didn't move.", "Look under My raffles in a minute to see whether it was listed."));
-    }
-    setBusy(null);
+    await run({
+      what: "list",
+      says: "Checking your NFT",
+      async work(say) {
+        const { data } = await callApi("POST /api/raffles/permit", "/api/raffles/permit", what);
+        say("Confirm in your wallet");
+        const hash = await sendTransaction(address, listingTransaction({ raffle: deployment.raffle, ...what, permit: data.permit }));
+        say("Listing your raffle");
+        const live = async () => {
+          const all = await callApi("GET /api/raffles", "/api/raffles").catch(() => null);
+          return all?.data.raffles.find(
+            ({ raffle }) => raffle.nftHeld && raffle.seller === address && raffle.nft === nft.contract && raffle.tokenId === nft.tokenId
+          );
+        };
+        const listed = await untilSeen(hash, live, 240);
+        if (!listed)
+          throw new Trouble("This is taking longer than usual. Look under My raffles in a few minutes to see whether it was listed.");
+        router.push(`/raffle/${listed.raffle.id}?new=1`);
+        // It stays busy until that page takes its place, so that nobody lists the same NFT again.
+        await new Promise(() => {});
+      },
+      explain: error => whatHappened(error, "Your NFT didn't move.", "Look under My raffles in a minute to see whether it was listed.")
+    });
   }
 
   return (
@@ -135,22 +147,20 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
       }}
     >
       <fieldset className="stack" disabled={busy !== null}>
-        <section className="panel part" aria-labelledby="part-nft">
+        <section className="panel" aria-labelledby="part-nft">
           <h2 id="part-nft">
             <span className="knob">1</span> Your NFT
           </h2>
-          {status === "connected" && address ? (
-            <NftPicker seller={address} chosen={nft} onChoose={setNft} />
+          {address ? (
+            <NftPicker key={address} seller={address} chosen={nft} onChoose={mine => setChoices(all => ({ ...all, [address]: mine }))} />
           ) : (
             <div>
-              <button type="button" className="btn" aria-busy={status === "starting"} onClick={() => chooseWallet()}>
-                Connect wallet
-              </button>
+              <Connect />
             </div>
           )}
         </section>
 
-        <section className="panel part" aria-labelledby="part-price">
+        <section className="panel" aria-labelledby="part-price">
           <h2 id="part-price">
             <span className="knob">2</span>
             Your price
@@ -188,71 +198,73 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
 
         {draft && (
           <>
-            <section className="panel part" aria-labelledby="part-packages">
+            <section className="panel" aria-labelledby="part-packages">
               <div className="row apart">
                 <h2 id="part-packages">
                   <span className="knob">3</span>
                   Packages
                 </h2>
-                {own && wanted && (
+                {draft.by === "seller" && wanted && (
                   <button
                     type="button"
-                    className="btn compact"
+                    className="btn"
                     onClick={() => {
-                      setOwn(false);
-                      setProblem(null);
-                      setDraft(draftOf(suggestTerms(wanted, feeBps)));
+                      clear();
+                      setDraft(suggested(wanted, feeBps));
                     }}
                   >
                     Use our suggestion
                   </button>
                 )}
               </div>
-              {draft.packages.map((offer, index) => {
-                const tier = TIERS[index];
-                const field = (name: keyof Offer, label: string, mode: "decimal" | "numeric") => (
-                  <div className="field">
-                    <label htmlFor={`${tier}-${name}`}>{label}</label>
-                    <input
-                      id={`${tier}-${name}`}
-                      inputMode={mode}
-                      autoComplete="off"
-                      value={offer[name]}
-                      aria-invalid={offer[name] !== "" && !(name === "price" ? parseUsdc(offer.price) : whole(offer[name]))}
-                      onChange={event => changeOffer(index, name, event.target.value)}
-                    />
-                  </div>
-                );
-                return (
-                  <div key={tier} className="offer" role="group" aria-label={`${tier} package`}>
-                    <span className="offer-name">
-                      <Pips rank={index} />
-                      {tier}
-                    </span>
-                    {field("price", "Price in USDC", "decimal")}
-                    {field("entries", "Entries", "numeric")}
-                    {field("supply", "How many", "numeric")}
-                    {draft.packages.length > 1 && index === draft.packages.length - 1 ? (
-                      <button
-                        type="button"
-                        className="btn round remove"
-                        aria-label={`Remove ${tier}`}
-                        onClick={() => change({ ...draft, packages: draft.packages.slice(0, -1) })}
-                      >
-                        <Icon name="close" />
-                      </button>
-                    ) : null}
-                  </div>
-                );
-              })}
+              <div className="offers">
+                {draft.packages.map((offer, index) => {
+                  const tier = TIERS[index];
+                  const field = (name: keyof Offer, label: string, mode: "decimal" | "numeric") => (
+                    <div className="field">
+                      <label htmlFor={`${tier}-${name}`}>{label}</label>
+                      <input
+                        id={`${tier}-${name}`}
+                        inputMode={mode}
+                        autoComplete="off"
+                        value={offer[name]}
+                        aria-invalid={offer[name] !== "" && !(name === "price" ? parseUsdc(offer.price) : whole(offer[name]))}
+                        onChange={event => changeOffer(index, name, event.target.value)}
+                      />
+                    </div>
+                  );
+                  return (
+                    <div key={tier} className="offer" role="group" aria-label={`${tier} package`}>
+                      <span className="offer-name">
+                        <Pips rank={index} />
+                        {tier}
+                      </span>
+                      {field("price", "Price in USDC", "decimal")}
+                      {field("entries", "Entries", "numeric")}
+                      {field("supply", "How many", "numeric")}
+                      {draft.packages.length > 1 && index === draft.packages.length - 1 ? (
+                        <button
+                          type="button"
+                          className="btn round remove"
+                          aria-label={`Remove ${tier}`}
+                          onClick={() => change({ ...draft, packages: draft.packages.slice(0, -1) })}
+                        >
+                          <Icon name="close" />
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
               {draft.packages.length < TIERS.length && (
                 <div>
                   <button
                     type="button"
-                    className="btn compact"
+                    className="btn"
                     onClick={() => {
-                      const next = suggestPackage(draft.packages.length, packages![0].price || 1_000_000n, whole(draft.minimum) || 10);
-                      change({ ...draft, packages: [...draft.packages, typed(next)] });
+                      const entryPrice = parseUsdc(draft.packages[0].price) || 1_000_000n;
+                      const added = suggestPackage(draft.packages.length, entryPrice, whole(draft.minimum) || 10);
+                      change({ ...draft, packages: [...draft.packages, typed(added)] });
                     }}
                   >
                     Add {TIERS[draft.packages.length]}
@@ -261,7 +273,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
               )}
             </section>
 
-            <section className="panel part" aria-labelledby="part-rules">
+            <section className="panel" aria-labelledby="part-rules">
               <h2 id="part-rules">
                 <span className="knob">4</span>
                 Rules
@@ -298,8 +310,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                     <input
                       type="datetime-local"
                       aria-label="End date and time"
-                      style={{ width: "auto", flex: "1 1 14rem" }}
-                      value={date}
+                      value={date ?? ""}
                       onChange={event => setDate(event.target.value)}
                     />
                   )}
@@ -317,7 +328,8 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
 
       <aside className="panel sell-side" aria-label="What you receive">
         <h2>You receive</h2>
-        {atLeast !== null && terms ? (
+        {!terms && <p className="soft">Type the least you&apos;d accept, and this shows what your raffle can bring in.</p>}
+        {terms && atLeast !== null && (
           <dl className="facts">
             <div>
               <dt>At least, once the minimum is met</dt>
@@ -328,8 +340,6 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
               <dd>{usdc(mostYouReceive(terms))} USDC</dd>
             </div>
           </dl>
-        ) : (
-          <p className="soft">Type the least you&apos;d accept, and this shows what your raffle can bring in.</p>
         )}
         <p className="small soft">
           After LABx&apos;s {feeBps / 100}% of sales. If the raffle is called off, you get your NFT back instead.
@@ -338,20 +348,20 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
           {busy}
         </p>
         <div aria-live="polite" className="stack">
-          {below && wanted && packages && (
+          {below && (
             <div className="notice bad">
               <p>That&apos;s less than the {usdc(wanted)} USDC you want.</p>
-              <button type="button" className="btn compact" disabled={busy !== null} onClick={repair}>
-                Ask for {entrantsFor(wanted, packages[0].price, feeBps).toLocaleString("en-US")} entrants
+              <button type="button" className="btn" disabled={busy !== null} onClick={repair}>
+                Ask for {entrantsFor(wanted, terms!.packages[0].price, feeBps).toLocaleString("en-US")} entrants
               </button>
             </div>
           )}
           {paused && <p className="notice">LABx has paused new raffles for now.</p>}
           {wrong && <p className="problem">{wrong}</p>}
-          {problem && <p className="notice">{problem}</p>}
+          {task.at === "problem" && <p className="notice">{task.says}</p>}
         </div>
         <Go type="submit" aria-busy={busy !== null} disabled={busy === null && (paused || !nft || !terms || wrong !== null)}>
-          {busy ?? (paused ? "Listing is paused" : nft ? "List raffle" : "Choose your NFT first")}
+          {busy ?? next()}
         </Go>
         <p className="small soft">
           One confirmation. Your wallet shows your NFT being sent to the LABx raffle, where it stays until the raffle ends. Your terms

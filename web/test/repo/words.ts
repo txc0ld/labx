@@ -35,7 +35,7 @@ export function sentences(): Sentence[] {
     };
     const visit = (node: ts.Node): void => {
       if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isTypeNode(node)) return;
-      // What went wrong inside the program. People see the text of a Refusal or a WalletProblem instead.
+      // What went wrong inside the program. People see the text of a Trouble or a Refusal instead.
       if (ts.isNewExpression(node) && node.expression.getText() === "Error") return;
       if (ts.isJsxText(node)) return add(node, node.text);
       if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {

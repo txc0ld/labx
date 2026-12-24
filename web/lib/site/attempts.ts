@@ -19,28 +19,85 @@ type SignedAttempt = { kind: "signed"; order: Order; signature: Hex; asked?: tru
 /** Sent from the buyer's own wallet. No hash yet means the wallet had been asked and had not answered. */
 type OwnAttempt = { kind: "own"; hash: Hex | null };
 
+/** What the chain shows of a buyer in a raffle, all of it at one moment. */
+export type Seen = {
+  entries: bigint;
+  /** Whether the payment of a signed purchase has been used. */
+  used: boolean;
+  /** Unix seconds. */
+  time: number;
+};
+
+/**
+ * What became of a purchase.
+ * - "in": its entries are there.
+ * - "closed": its payment was used, but without giving entries, so it can never be charged again. It was cancelled with USDC,
+ *   or the chain has taken back an earlier purchase.
+ * - "expired": it was not charged and never will be.
+ * - "open": it can still arrive.
+ */
+export type Fate = "in" | "closed" | "expired" | "open";
+
+export function fateOf(attempt: Attempt, seen: Seen): Fate {
+  const arrived = seen.entries >= attempt.before + attempt.adds;
+  // One from the buyer's wallet is known by its transaction, but the wallet can have replaced that with a faster one, or never
+  // have told the page. Its entries are what counts.
+  if (attempt.kind === "own") return arrived ? "in" : "open";
+  // Entries can be from another purchase. A signed one is known by its own payment, and they come in the same moment.
+  if (seen.used) return arrived ? "in" : "closed";
+  return seen.time < Number(attempt.order.validBefore) ? "open" : "expired";
+}
+
 const keyOf = (id: bigint, buyer: Address) => `labx.purchase.${network.deployment?.raffle}.${id}.${buyer}`;
 
-export function keepAttempt(id: bigint, buyer: Address, attempt: Attempt): void {
+/** What this page last knew, for a browser that stops storing while a purchase is under way. */
+const known = new Map<string, Attempt | null>();
+
+/**
+ * Keeps a purchase, and tells whether it did. A browser can refuse to store anything. Then nothing may be sent, because nobody
+ * could tell that purchase from the next one, and the buyer could pay for both.
+ */
+export function keepAttempt(id: bigint, buyer: Address, attempt: Attempt): boolean {
+  const key = keyOf(id, buyer);
   try {
-    localStorage.setItem(keyOf(id, buyer), stringify(attempt));
+    localStorage.setItem(key, stringify(attempt));
+    known.set(key, attempt);
+    return true;
   } catch {
-    // A browser that stores nothing forgets the purchase on a reload. The chain does not.
+    return false;
+  }
+}
+
+/** Whether this browser can keep a purchase at all. Asked before the wallet is, so that nobody confirms something for nothing. */
+export function canKeep(): boolean {
+  const key = "labx.room";
+  try {
+    // A purchase takes about half of this.
+    localStorage.setItem(key, "0".repeat(2000));
+    localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
   }
 }
 
 export function keptAttempt(id: bigint, buyer: Address): Attempt | null {
+  const key = keyOf(id, buyer);
   try {
-    const text = localStorage.getItem(keyOf(id, buyer));
-    return text ? parse<Attempt>(text) : null;
+    // Another tab can have changed it, so what is stored comes first.
+    const text = localStorage.getItem(key);
+    known.set(key, text ? parse<Attempt>(text) : null);
   } catch {
-    return null;
+    // Then what this page knows has to do.
   }
+  return known.get(key) ?? null;
 }
 
 export function dropAttempt(id: bigint, buyer: Address): void {
+  const key = keyOf(id, buyer);
+  known.delete(key);
   try {
-    localStorage.removeItem(keyOf(id, buyer));
+    localStorage.removeItem(key);
   } catch {
     // Then there was nothing to remove.
   }

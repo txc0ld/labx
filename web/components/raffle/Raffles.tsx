@@ -2,19 +2,21 @@
 
 import Link from "next/link";
 import type { Api } from "@/lib/raffle/api";
+import { onSale } from "@/lib/raffle/raffle";
 import { count } from "@/lib/site/format";
 import { useChainTime, useLive, type Snapshot } from "@/lib/site/live";
-import { onSale, RaffleCard } from "./RaffleCard";
+import { NotYet } from "../NotYet";
+import { RaffleCard } from "./RaffleCard";
 
 /** Every raffle: the ones on sale first, the soonest to end on top, then the finished ones. */
 export function Raffles({ initial }: { initial?: Snapshot<Api["GET /api/raffles"]["data"]> }) {
-  const { snapshot, failed } = useLive("GET /api/raffles", "/api/raffles", { initial, seconds: 12 });
+  const { at, snapshot } = useLive("GET /api/raffles", "/api/raffles", { initial, seconds: 12 });
   const now = useChainTime(snapshot?.now ?? 0);
 
-  if (!snapshot) {
+  if (at !== "ready") {
     return (
-      <div className="panel" role="status">
-        {failed ? <p>The raffles can&apos;t be loaded right now. Trying again.</p> : <p className="waiting">Loading raffles</p>}
+      <div className="panel">
+        <NotYet what="the raffles" at={at} />
       </div>
     );
   }

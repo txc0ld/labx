@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { sourceFiles } from "./words";
 
@@ -47,6 +48,67 @@ describe("the look", () => {
         .map(value => `app/globals.css:${at + 1} ${value}`)
     );
     expect(fonts).toEqual([]);
+  });
+
+  it("takes every size from the list at its top, so that things line up", () => {
+    const [list] = css.match(/:root \{[\s\S]*?\n\}/)!;
+    const rest = css.replace(list, list.replace(/[^\n]/g, " "));
+    const wrong = (property: RegExp, fine: (value: string) => boolean, instead: string) =>
+      [...rest.matchAll(property)]
+        .filter(([, value]) => !fine(value.trim()))
+        .map(({ 0: written, index }) => `app/globals.css:${lineOf(index)} "${written.trim()}" ${instead}`);
+    const steps = (value: string) => [...value.matchAll(/(?<![\w.])(\d*\.?\d+)rem/g)].every(([, rem]) => Number.isInteger(Number(rem) * 4));
+
+    expect([
+      // The numbers in the drawing are as large as its own units say.
+      ...wrong(
+        /(?<![-\w])font(?:-size)?:([^;}]+)/g,
+        value => /^(inherit|900 21px\/1 var\(--dots\))$|(^|\s)var\(--[td]-\w+\)/.test(value),
+        "needs a size from the list: var(--t-…), or var(--d-…) in dots."
+      ),
+      ...wrong(
+        /border-radius:([^;}]+)/g,
+        value => value.split(/\s+(?![^(]*\))/).every(one => /^(0|50%|[1-8]px|calc\(var\(--r-.*|var\(--r-\w+\))$/.test(one)),
+        "needs a corner from the list: var(--r-…)."
+      ),
+      ...wrong(
+        /(?<![-\w])(?:gap|column-gap|padding(?:-\w+)*|margin(?:-\w+)*):([^;}]+)/g,
+        value => value.includes("clamp(") || steps(value),
+        "is no step of 0.25rem."
+      )
+    ]).toEqual([]);
+  });
+
+  it("has no class that nothing uses, and no page uses one that is not there", () => {
+    const written = new Set(css.replace(/url\([^)]*\)|"[^"]*"/g, "").match(/(?<=\.)[a-z][\w-]*(?=[^{}]*\{)/g));
+    /** The texts that an expression can turn into. A condition only decides between them. */
+    const texts = (node: ts.Node | undefined): string[] => {
+      if (!node) return [];
+      if (ts.isStringLiteralLike(node)) return [node.text];
+      if (ts.isConditionalExpression(node)) return [...texts(node.whenTrue), ...texts(node.whenFalse)];
+      if (ts.isBinaryExpression(node)) {
+        const either = [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(node.operatorToken.kind);
+        return [...(either ? texts(node.left) : []), ...texts(node.right)];
+      }
+      if (ts.isTemplateExpression(node))
+        return [node.head.text, ...node.templateSpans.flatMap(({ expression, literal }) => [...texts(expression), literal.text])];
+      if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node)) return texts(node.expression);
+      return [];
+    };
+    const used = new Set<string>();
+    for (const file of sourceFiles().filter(name => name.endsWith(".tsx"))) {
+      const visit = (node: ts.Node): void => {
+        if (ts.isJsxAttribute(node) && node.name.getText() === "className")
+          for (const name of texts(node.initializer).join(" ").split(/\s+/).filter(Boolean)) used.add(name);
+        ts.forEachChild(node, visit);
+      };
+      visit(ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true));
+    }
+    expect(used.size).toBeGreaterThan(80);
+    expect({ unused: [...written].filter(name => !used.has(name)), missing: [...used].filter(name => !written.has(name)) }).toEqual({
+      unused: [],
+      missing: []
+    });
   });
 
   it("measures screens in the size of their text, so that large text gets the simple layout", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { closedWindow, problemOf } from "@/lib/wallet/wallet";
+import { Trouble } from "@/lib/trouble";
+import { notConnected, problemOf } from "@/lib/wallet/wallet";
 
 const said = (code: number | undefined, message: string) => Object.assign(new Error(message), code === undefined ? {} : { code });
 /** What WalletConnect says when someone closes its window. A phone can still have passed a payment on by then. */
@@ -46,9 +47,15 @@ describe("what a wallet's error means", () => {
     expect(problemOf(technical).cause).toBe(technical);
   });
 
-  it("is no trouble worth a message when someone closes the phone wallet's window", () => {
-    expect(closedWindow(new Error(RESET))).toBe(true);
-    expect(closedWindow(said(4001, "User rejected the request."))).toBe(true);
-    expect(closedWindow(new Error("That wallet isn't there any more."))).toBe(false);
+  it("tells why a wallet was not connected", () => {
+    const cancelled = "Cancelled. Nothing was shared.";
+    expect(notConnected(new Error(RESET))).toBe(cancelled);
+    expect(notConnected(said(4001, "User rejected the request."))).toBe(cancelled);
+    expect(notConnected(said(-32002, "Request of type 'wallet_requestPermissions' already pending."))).toMatch(
+      /already waiting for your answer/
+    );
+    expect(notConnected(said(4100, "Please unlock your wallet and try again."))).toMatch(/^Unlock your wallet/);
+    expect(notConnected(new Trouble("That wallet isn't there any more."))).toBe("That wallet isn't there any more.");
+    expect(notConnected(said(-32603, "Internal JSON-RPC error."))).toBe("That didn't work. Try again.");
   });
 });

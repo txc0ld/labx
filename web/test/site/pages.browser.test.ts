@@ -166,6 +166,17 @@ describe.runIf(runBrowser)("every page", () => {
     for (const path of ["/raffle/999", "/raffle/abc", "/nothing"]) expect((await fetch(`${at.site.url}${path}`)).status).toBe(404);
   });
 
+  it("says so when the purchases of a raffle cannot be read, and goes on by itself", async () => {
+    const { page, context } = await visitor(at.browser, at.site);
+    await page.route("**/api/raffles/2/purchases", route => route.abort());
+    await page.goto("/raffle/2");
+    await page.getByText("Check this raffle").click();
+    await sees(page, "The purchases can't be loaded right now. Trying again.");
+    await page.unroute("**/api/raffles/2/purchases");
+    await sees(page, "Everything adds up: 1 purchase, 1 entrant, 1 entry, 5 USDC.");
+    await context.close();
+  }, 60_000);
+
   it("cannot be put inside another site", async () => {
     const { headers } = await fetch(at.site.url);
     expect(headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
@@ -184,7 +195,7 @@ describe.runIf(runBrowser)("every page", () => {
       await page.goto("/");
       await sees(page, "The raffles can't be loaded right now. Trying again.");
       await page.goto("/raffle/1");
-      await sees(page, "Loading the raffle");
+      await sees(page, "The raffle can't be loaded right now. Trying again.");
       await page.goto("/rules");
       await sees(page, "Purchases are final");
       await context.close();
