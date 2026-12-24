@@ -90,9 +90,9 @@ export default function HowItWorksPage() {
         <section>
           <h3>What are my chances?</h3>
           <p>
-            Your entries out of all entries. If a raffle has a limited number of packages, its page shows your chance with every one of them
-            sold, and it&apos;s never worse than that. If there&apos;s no limit, your chance gets smaller with every package sold, and the
-            page shows how it stands.
+            Your entries out of all entries. A seller can limit how many there are of each package. If all of them have a limit, the page
+            shows your chance with every one sold, and it&apos;s never worse than that. If not, your chance gets smaller with every package
+            sold, and the page shows how it stands.
           </p>
         </section>
         <section>

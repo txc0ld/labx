@@ -244,7 +244,7 @@ export function BuyPanel({
                     With the entries sold so far, your chance would be <strong>{oneIn(held + adds, sold + adds)}</strong>.{" "}
                   </>
                 )}
-                There&apos;s no limit on packages, so {sold === null ? "your chance" : "it"} gets smaller as more are sold.
+                There&apos;s no limit on entries, so {sold === null ? "your chance" : "it"} gets smaller as more are sold.
               </p>
             )}
           </div>

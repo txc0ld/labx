@@ -35,7 +35,7 @@ What protects a raffle, who can do what, and what remains. This is not a formal 
 ## What remains
 
 - A collection can stop its tokens from moving, lie about who owns them, or take one back later. Only listing verified collections helps against that.
-- One person can use several wallets, and a seller can buy from their own raffle with another one, for LABx's 5%. No contract can prevent that. The site states a buyer's chance as if every package sells. A raffle without a limit on its packages has no such worst case, so its page says that the chance gets smaller as more are sold.
+- One person can use several wallets, and a seller can buy from their own raffle with another one, for LABx's 5%. No contract can prevent that. The site states a buyer's chance as if every package sells. A raffle in which a package has no limit has no such worst case, so its page says that the chance gets smaller as more are sold.
 - A buyer's money is held while the raffle sells, for at most 180 days. After that anyone can end every wait: at once if the raffle is below its minimum, and after three days if nobody draws, Chainlink does not answer or the NFT cannot be delivered.
 - A wallet that is a contract receives the NFT it wins, whether or not it can move it on.
 - An NFT sent to the contract without a listing starts no raffle. The Safe can send it back with `returnStrayNft`.

@@ -426,6 +426,8 @@ dialog .apart { flex-wrap: nowrap; }
 .offer:first-child { padding-top: 0; border-top: 0; }
 .offer-name { display: flex; align-items: center; gap: 0.75rem; min-height: var(--h-track); color: var(--ink); }
 .offer label { color: var(--soft); font-size: var(--t-small); }
+/* The sign for no limit. It is small in this font and sits high, so it is moved to the middle of the numbers beside it. */
+.offer input::placeholder { font-size: var(--d-large); line-height: 1; transform: translateY(0.15em); }
 .offer .remove { margin-bottom: calc((var(--h-track) - var(--h-button)) / 2); }
 
 /* --- lists, steps and long text --- */

@@ -186,6 +186,24 @@ run("the site's raffle code against the real contract", () => {
     expect((await chain.read(id)).phase).toBe("settled");
   });
 
+  it("goes on selling when a package with a limit is gone and another has none", async () => {
+    const { alice } = chain.people;
+    const packages = [
+      { price: USDC, entries: 1, supply: UNLIMITED },
+      { price: 3n * USDC, entries: 4, supply: 1 }
+    ];
+    const id = await chain.list(9n, await terms({ endsAt: null, packages }));
+    await chain.mintUsdc(alice.address, 7n * USDC);
+    await chain.approve(alice, 7n * USDC);
+    await chain.call(alice, "buy", [id, 1n, 1, TERMS]);
+    const raffle = await chain.read(id);
+    expect([mostYouCanBuy(raffle, 0, true) > 1_000_000, mostYouCanBuy(raffle, 1, true)]).toEqual([true, 0]);
+    expect([canSellOut(raffle), nextStep(raffle, await chain.now())]).toEqual([false, "sell"]);
+    expect(refusal(await chain.call(alice, "buy", [id, 1n, 1, TERMS]).catch((error: unknown) => error))).toBe("NotEnoughLeft");
+    await chain.call(alice, "buy", [id, 0n, 4, TERMS]);
+    expect((await chain.read(id)).totalEntries).toBe(8n);
+  });
+
   it("knows exactly how many packages a wallet can still buy", async () => {
     const { alice, bob } = chain.people;
     const packages = [

@@ -19,7 +19,7 @@ export const RULES: readonly { heading: string; text: string }[] = [
   },
   {
     heading: "What you buy",
-    text: "A package gives you a number of entries in one raffle. A raffle sells a limited number of packages, or as many as people buy until it ends. Its page says which. The more entries are sold, the smaller your chance. A package's price in USDC is all you pay, unless you send the purchase from your own wallet, which also costs the network's fee. LABx's share comes out of the price and is shown on every raffle."
+    text: "A package gives you a number of entries in one raffle. A seller can limit how many of each package are for sale, and the raffle's page shows how many of those are left. A package without a limit sells until the raffle ends. The more entries are sold, the smaller your chance. A package's price in USDC is all you pay, unless you send the purchase from your own wallet, which also costs the network's fee. LABx's share comes out of the price and is shown on every raffle."
   },
   {
     heading: "Purchases are final",

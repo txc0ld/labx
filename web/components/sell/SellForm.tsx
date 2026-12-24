@@ -6,7 +6,7 @@ import { callApi, type NftView } from "@/lib/raffle/api";
 import type { Deployment } from "@/lib/raffle/contract";
 import { listingTransaction, MAX_DURATION, type ListingTerms } from "@/lib/raffle/listing";
 import { termsProblem } from "@/lib/raffle/rules";
-import { TIERS, UNLIMITED } from "@/lib/raffle/raffle";
+import { canSellOut, TIERS, UNLIMITED } from "@/lib/raffle/raffle";
 import { entrantsFor, leastYouReceive, mostYouReceive, suggestPackage, suggestTerms } from "@/lib/raffle/suggest";
 import { parseUsdc, usdc } from "@/lib/site/format";
 import { untilSeen, useChainTime, useLive, whatHappened } from "@/lib/site/live";
@@ -34,7 +34,7 @@ function suggested(least: bigint, feeBps: number): Draft {
 }
 const whole = (text: string) => (/^\d{1,10}$/.test(text.trim()) ? Number(text) : null);
 
-/** What was typed, in numbers. Where there is none it is zero, and the rules say in words what is missing. */
+/** What was typed, in numbers. Where there is none it is zero, and the rules say in words what is missing. Only "How many" can stay empty. */
 const termsOf = ({ minimum, packages }: Draft, unlimited: boolean, endsAt: number | null, feeBps: number): ListingTerms => ({
   endsAt,
   minEntrants: whole(minimum) ?? 0,
@@ -42,7 +42,7 @@ const termsOf = ({ minimum, packages }: Draft, unlimited: boolean, endsAt: numbe
   packages: packages.map(({ price, entries, supply }) => ({
     price: parseUsdc(price) ?? 0n,
     entries: whole(entries) ?? 0,
-    supply: unlimited ? UNLIMITED : (whole(supply) ?? 0)
+    supply: unlimited || supply.trim() === "" ? UNLIMITED : (whole(supply) ?? 0)
   }))
 });
 
@@ -66,7 +66,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
   const nft = (address && choices[address]) || null;
   const [least, setLeast] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
-  /** Every package without a limit, or a number for each. */
+  /** Every package without a limit, or a number for those that have one. */
   const [unlimited, setUnlimited] = useState(true);
   const [dated, setDated] = useState(true);
   /** Suggested once, as soon as the chain's time is known. After that only the seller changes it. */
@@ -82,6 +82,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
   const terms = draft && termsOf(draft, unlimited, dated ? Math.floor(Date.parse(date ?? "") / 1000) || 0 : null, feeBps);
   const wrong = terms && now > 0 ? termsProblem(terms, now, feeBps) : null;
   const atLeast = terms && !wrong ? leastYouReceive(terms) : null;
+  const endless = terms !== null && !canSellOut(terms);
   const below = atLeast !== null && wanted !== null && atLeast < wanted;
 
   function setReserve(text: string) {
@@ -101,7 +102,8 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
     if (!draft || !terms || !wanted) return;
     const minimum = entrantsFor(wanted, terms.packages[0].price, feeBps);
     const [entry, ...others] = draft.packages;
-    change({ minimum: String(minimum), packages: [{ ...entry, supply: String(Math.max(whole(entry.supply) ?? 0, minimum)) }, ...others] });
+    const supply = entry.supply && String(Math.max(whole(entry.supply) ?? 0, minimum));
+    change({ minimum: String(minimum), packages: [{ ...entry, supply }, ...others] });
   }
 
   /** What the main button does, or what it still waits for. */
@@ -232,7 +234,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                   <span className="small soft">
                     {unlimited
                       ? "Sells as many as people buy until the raffle ends."
-                      : "You set how many there are. The raffle ends early if they all sell."}
+                      : "Set how many of each there are. Empty means no limit."}
                   </span>
                 </span>
               </label>
@@ -246,6 +248,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                         id={`${tier}-${name}`}
                         inputMode={mode}
                         autoComplete="off"
+                        placeholder={name === "supply" ? "∞" : undefined}
                         value={offer[name]}
                         aria-invalid={offer[name] !== "" && !(name === "price" ? parseUsdc(offer.price) : whole(offer[name]))}
                         onChange={event => changeOffer(index, name, event.target.value)}
@@ -336,8 +339,8 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                 </div>
                 <p className="small soft">
                   {dated
-                    ? `In your own time zone.${unlimited ? "" : " It ends sooner if everything sells."}`
-                    : `It ends when ${unlimited ? "" : "everything sells or when "}you end it, after ${MAX_DURATION / 86_400} days at the latest.`}
+                    ? `In your own time zone.${endless ? "" : " It ends sooner if everything sells."}`
+                    : `It ends when ${endless ? "" : "everything sells or when "}you end it, after ${MAX_DURATION / 86_400} days at the latest.`}
                 </p>
               </div>
             </section>
@@ -355,8 +358,8 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
               <dd>{usdc(atLeast)} USDC</dd>
             </div>
             <div>
-              <dt>{unlimited ? "At most" : "If everything sells"}</dt>
-              <dd>{unlimited ? "No limit" : `${usdc(mostYouReceive(terms))} USDC`}</dd>
+              <dt>{endless ? "At most" : "If everything sells"}</dt>
+              <dd>{endless ? "No limit" : `${usdc(mostYouReceive(terms))} USDC`}</dd>
             </div>
           </dl>
         )}

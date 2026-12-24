@@ -154,8 +154,8 @@ export function standing(raffle: Raffle, now: number): Standing {
 
 export const onSale = (raffle: Raffle, now: number) => nextStep(raffle, now) === "sell";
 
-/** Whether it can sell out, which ends it before its time. */
-export const canSellOut = ({ packages }: Pick<Raffle, "packages">) => !packages.some(isUnlimited);
+/** Whether it can sell out, which ends it before its time. One package without a limit is enough to keep it going. */
+export const canSellOut = ({ packages }: { packages: readonly { supply: number }[] }) => !packages.some(isUnlimited);
 
 /** How many of the first, cheapest package are kept for new entrants, so that the raffle can still reach its minimum. */
 export function keptForNewEntrants(raffle: Minimum): number {

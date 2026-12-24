@@ -90,6 +90,11 @@ it.runIf(out)(
       await site.runDraws();
       const endless = await list({ minEntrants: 12, endsAt: null, packages: five.map(offer => ({ ...offer, supply: UNLIMITED })) });
       for (const who of [alice, bob, carol]) await buy(endless, who, 0n, 2);
+      const mixed = await list({
+        minEntrants: 12,
+        packages: five.map((offer, tier) => (tier < 2 ? { ...offer, supply: UNLIMITED } : offer))
+      });
+      for (const who of [alice, bob]) await buy(mixed, who, 4n);
       await chain.mintArt(seller);
       await chain.mintArt(seller);
       await chain.mintUsdc(carol.address, 500n * USDC);
@@ -154,6 +159,20 @@ it.runIf(out)(
             await page.getByRole("checkbox", { name: /Unlimited/ }).uncheck();
           }
         },
+        "sell-mixed": {
+          path: "/sell",
+          who: seller,
+          first: async page => {
+            await fill(page);
+            await page.getByRole("checkbox", { name: /Unlimited/ }).uncheck();
+            for (const tier of ["Entry", "Bronze"])
+              await page
+                .getByRole("group", { name: `${tier} package` })
+                .getByLabel("How many")
+                .fill("");
+          }
+        },
+        "raffle-mixed": { path: `/raffle/${mixed}`, who: carol },
         "sell-less": {
           path: "/sell",
           who: seller,

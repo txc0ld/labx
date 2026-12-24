@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { connect, TERMS, testWallet, visitor } from "./harness";
 import { MOST_AT_ONCE } from "@/components/raffle/BuyPanel";
 import { UNLIMITED } from "@/lib/raffle/raffle";
-import { agree, chooseNft, isIn, runBrowser, sees, USDC, world } from "./people";
+import { agree, choose, chooseNft, isIn, runBrowser, sees, USDC, world } from "./people";
 
 describe.runIf(runBrowser)("the seller's page", () => {
   const { at, buyer, seller, listed, open } = world();
@@ -63,7 +63,7 @@ describe.runIf(runBrowser)("the seller's page", () => {
 
     const visit = await open(fan, `/raffle/${id}`);
     const said = await visit.page.locator("main").innerText();
-    expect(said).toContain("There's no limit on packages, so it gets smaller as more are sold.");
+    expect(said).toContain("There's no limit on entries, so it gets smaller as more are sold.");
     expect(said).not.toMatch(/sells out|every package sells|\d left/);
     expect(said).toContain("4 entries, pay for 3");
     // Far more than anyone needs at once is still one purchase, and after it they can go on.
@@ -76,6 +76,52 @@ describe.runIf(runBrowser)("the seller's page", () => {
     expect((await at.chain.read(id)).packages[0].sold).toBe(MOST_AT_ONCE);
     await visit.page.getByRole("button", { name: "Buy more" }).click();
     await visit.page.getByRole("button", { name: /^Buy for/ }).waitFor();
+    await visit.context.close();
+  }, 60_000);
+
+  it("limits only the packages that the seller gives a number", async () => {
+    const [who, fan] = [await seller(), await buyer(10_000n * USDC)];
+    await at.chain.mintArt(who);
+    const { page, context } = await open(who, "/sell");
+    await chooseNft(page);
+    await page.getByLabel("What's the least you'd accept?").fill("1000");
+    await page.getByRole("checkbox", { name: /Unlimited/ }).uncheck();
+    const howMany = (tier: string) => page.getByRole("group", { name: `${tier} package` }).getByLabel("How many");
+    await sees(page, "If everything sells");
+    await sees(page, "It ends sooner if everything sells.");
+    for (const tier of ["Entry", "Bronze", "Silver"]) await howMany(tier).fill("");
+    await howMany("Gold").fill("1");
+    // Nothing typed is no limit, and then it cannot sell out.
+    await sees(page, "No limit");
+    expect(await page.getByText("everything sells").count()).toBe(0);
+    // More people needed does not put a limit where there was none.
+    await page.getByLabel("Minimum entrants").fill("2");
+    await page.getByRole("button", { name: "Ask for 53 entrants" }).click();
+    expect(await howMany("Entry").inputValue()).toBe("");
+    await howMany("Gold").fill("0");
+    await sees(page, "Set how many Gold packages are for sale.");
+    await howMany("Gold").fill("1");
+    await page.getByRole("button", { name: "List raffle" }).click();
+    await sees(page, "Your raffle is live.");
+    const id = BigInt(new URL(page.url()).pathname.split("/")[2]);
+    const { minEntrants, packages } = await at.chain.read(id);
+    expect([minEntrants, ...packages.map(({ supply }) => supply)]).toEqual([53, UNLIMITED, UNLIMITED, UNLIMITED, 1]);
+    await context.close();
+
+    const visit = await open(fan, `/raffle/${id}`);
+    const card = (tier: string) => visit.page.locator("label.pack", { hasText: tier });
+    expect(await card("Gold").innerText()).toContain("1 left");
+    expect(await card("Entry").innerText()).not.toMatch(/left|Sold out/);
+    await sees(visit.page, "There's no limit on entries, so it gets smaller as more are sold.");
+    await choose(visit.page, "Gold");
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 200 USDC" }).click();
+    await isIn(visit.page);
+    await visit.page.getByRole("button", { name: "Buy more" }).click();
+    await card("Gold").getByText("Sold out").waitFor();
+    expect(await visit.page.locator("main").innerText()).not.toMatch(/sells out|every package sells/);
+    await choose(visit.page, "Silver");
+    await visit.page.getByRole("button", { name: "Buy for 100 USDC" }).waitFor();
     await visit.context.close();
   }, 60_000);
 

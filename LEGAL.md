@@ -4,7 +4,7 @@ Facts about the product, for legal advice. This is not legal advice, and nothing
 
 ## What it is
 
-LABx is operated by Fantom Labs Pty Ltd (ABN 56 702 056 166, ACN 702 056 166). A seller offers an NFT. Buyers pay USDC, a digital dollar, for packages that give them entries. A random number decides which entry wins the NFT. A seller can limit how many packages are for sale. Unless they do, there is no limit until the raffle ends. The seller receives the sales minus LABx's 5%. If too few people enter and the seller does not go ahead, everyone is refunded in full.
+LABx is operated by Fantom Labs Pty Ltd (ABN 56 702 056 166, ACN 702 056 166). A seller offers an NFT. Buyers pay USDC, a digital dollar, for packages that give them entries. A random number decides which entry wins the NFT. A seller can limit how many of each package are for sale. Unless they do, there is no limit until the raffle ends. The seller receives the sales minus LABx's 5%. If too few people enter and the seller does not go ahead, everyone is refunded in full.
 
 Sellers are third parties. The older versions sold memberships with bonus entries. This one does not, and has no free way to enter. How the law classes it is the first question below.
 
