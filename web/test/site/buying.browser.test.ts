@@ -97,6 +97,7 @@ describe.runIf(runBrowser)("buying a package", () => {
       const [who, other] = [await seller(), await seller()];
       await at.chain.mintUsdc(who.address, 100n * USDC);
       const id = await listed(other, { minEntrants: 1, packages: [{ price: 5n * USDC, entries: 1, supply }] });
+      /** On another device, for example. */
       async function buyElsewhere() {
         await at.chain.approve(who, 5n * USDC);
         await at.chain.call(who, "buy", [id, 0n, 1, TERMS]);
@@ -109,14 +110,16 @@ describe.runIf(runBrowser)("buying a package", () => {
         const body = await (await visit.page.request.get(path)).text();
         await visit.page.route(`**${path}`, route => route.fulfill({ contentType: "application/json", body }));
       }
+      await visit.page.getByText("Check this raffle").click();
+      await sees(visit.page, "Everything adds up: 1 purchase, 1 entrant, 1 entry");
       await agree(visit.page);
-      return { ...visit, buyElsewhere };
+      return { ...visit, who, id, paths, buyElsewhere };
     }
     const press = (page: Page) => page.getByRole("button", { name: "Buy for 5 USDC" }).click();
     /** The moment it is in, nothing on the page still speaks of one entry. */
     async function isCounted(page: Page) {
       await isIn(page);
-      expect(await page.getByText(/have 1 entry/).allInnerTexts()).toEqual([]);
+      expect(await page.getByText(/have 1 entry|adds up: 1 purchase/).allInnerTexts()).toEqual([]);
     }
 
     it("counts every entry at once, and those from elsewhere too", async () => {
@@ -124,14 +127,14 @@ describe.runIf(runBrowser)("buying a package", () => {
       await press(page);
       await isCounted(page);
       await sees(page, "You have 2 entries: number 1, number 2.");
-      await page.unrouteAll();
+      await sees(page, "Everything adds up: 2 purchases, 1 entrant, 2 entries");
       await buyElsewhere();
-      await sees(page, "You have 3 entries");
+      await sees(page, "You have 3 entries: number 1, number 2, number 3.");
       await context.close();
     }, 60_000);
 
     it("counts one that was taken up after a reload, and shows numbers only when it has them all", async () => {
-      const { page, context } = await back(20, "account", "purchases");
+      const { page, context, paths, buyElsewhere } = await back(20, "account", "purchases");
       await page.route("**/api/raffles/purchase", route => route.abort());
       await press(page);
       await sees(page, "LABx can't be reached right now.");
@@ -139,6 +142,9 @@ describe.runIf(runBrowser)("buying a package", () => {
       await page.reload();
       await isCounted(page);
       await sees(page, "You have 2 entries.");
+      await page.unroute(`**${paths.account}`);
+      await buyElsewhere();
+      await sees(page, "You have 3 entries.");
       await context.close();
     }, 60_000);
 
@@ -147,6 +153,33 @@ describe.runIf(runBrowser)("buying a package", () => {
       await press(page);
       await isCounted(page);
       await sees(page, "You have 2 entries in the draw.");
+      await sees(page, "Loading the purchases");
+      await context.close();
+    }, 60_000);
+
+    it("counts it for its own buyer, also when another account's purchase comes in later", async () => {
+      const { page, context, wallet, who, id } = await back(20, "account", "purchases");
+      const first = await seller();
+      await at.chain.mintUsdc(first.address, 5n * USDC);
+      let release = () => {};
+      const held = new Promise<void>(done => (release = done));
+      await page.route("**/api/raffles/purchase", async route => {
+        if (route.request().postData()?.includes(first.address)) await held;
+        await route.continue();
+      });
+      await wallet.switchTo(first);
+      await agree(page);
+      await press(page);
+      await sees(page, "Sending your purchase");
+      await wallet.switchTo(who);
+      await agree(page);
+      await press(page);
+      await isCounted(page);
+      release();
+      const underWay = () => Object.keys(localStorage).filter(key => key.startsWith("labx.purchase")).length;
+      await expect.poll(() => page.evaluate(underWay), { timeout: 20_000 }).toBe(0);
+      expect((await at.chain.read(id)).purchaseCount).toBe(3);
+      await sees(page, "You have 2 entries.");
       await context.close();
     }, 60_000);
   });
@@ -324,6 +357,9 @@ describe.runIf(runBrowser)("buying a package", () => {
     expect(await again.page.getByRole("radio", { name: /Bronze/ }).isDisabled()).toBe(false);
     const fresh = await open(newcomer, `/raffle/${id}`);
     expect(await fresh.page.getByRole("radio", { name: /Entry/ }).isDisabled()).toBe(false);
+    // Turning to an account without entries, the page starts from what that one can buy.
+    await again.wallet.switchTo(newcomer);
+    await again.page.getByRole("button", { name: "Buy for 5 USDC" }).waitFor({ timeout: 10_000 });
     await again.context.close();
     await fresh.context.close();
   }, 60_000);

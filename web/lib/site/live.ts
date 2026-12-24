@@ -10,6 +10,7 @@ export type Snapshot<T> = { data: T; now: number };
 
 /** What a page knows of something it keeps reading. Once there was an answer it stays "ready", also while a later read fails. */
 export type Live<T> = { at: "loading" | "failing"; snapshot: null } | { at: "ready"; snapshot: Snapshot<T> };
+const LOADING = { at: "loading", snapshot: null } as const;
 
 /**
  * Keeps what a page shows up to date: asks the site's API again every few seconds while the page is in view, and at once
@@ -29,9 +30,12 @@ export function useLive<R extends Get>(
     enough?: (data: Api[R]["data"]) => boolean;
   } = {}
 ): Live<Api[R]["data"]> & { refresh: () => Promise<Snapshot<Api[R]["data"]> | null> } {
-  const [live, setLive] = useState<Live<Api[R]["data"]>>(() =>
-    initial ? { at: "ready", snapshot: initial } : { at: "loading", snapshot: null }
-  );
+  const [known, setKnown] = useState<{ path: string | null; live: Live<Api[R]["data"]> }>(() => ({
+    path,
+    live: initial ? { at: "ready", snapshot: initial } : LOADING
+  }));
+  // Another path is another question: the last answer does not belong to it.
+  const live = known.path === path ? known.live : LOADING;
   const wanted = useRef(path);
   const done = useRef(false);
   done.current = live.at === "ready" && (enough?.(live.snapshot.data) ?? false);
@@ -41,17 +45,16 @@ export function useLive<R extends Get>(
     try {
       // Every GET route has no body, which the type of callApi cannot see through R.
       const next = await (callApi as (route: Get, path: string) => Promise<Snapshot<Api[R]["data"]>>)(route, path);
-      if (wanted.current === path) setLive({ at: "ready", snapshot: next });
+      if (wanted.current === path) setKnown({ path, live: { at: "ready", snapshot: next } });
       return next;
     } catch {
-      if (wanted.current === path) setLive(last => (last.at === "ready" ? last : { at: "failing", snapshot: null }));
+      if (wanted.current === path)
+        setKnown(last => (last.path === path && last.live.at === "ready" ? last : { path, live: { at: "failing", snapshot: null } }));
       return null;
     }
   }, [route, path]);
 
   useEffect(() => {
-    // Another path is another question: the last answer does not belong to it.
-    if (wanted.current !== path) setLive({ at: "loading", snapshot: null });
     wanted.current = path;
     if (!path) return;
     let timer: ReturnType<typeof setTimeout>;
