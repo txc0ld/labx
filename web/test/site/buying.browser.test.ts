@@ -426,6 +426,7 @@ describe.runIf(runBrowser)("buying a package", () => {
     await at.chain.approve(first, 5n * USDC);
     await at.chain.call(first, "buy", [id, 0n, 1, TERMS]);
     await sees(page, "1 entrant");
+    await sees(page, "With the entries sold so far it would be 1 in 2.");
     await keep(`/api/raffles/${id}`);
     await agree(page);
     await page.getByRole("button", { name: "Buy for 5 USDC" }).click();
