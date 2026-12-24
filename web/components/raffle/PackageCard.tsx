@@ -49,6 +49,8 @@ export function PackageCard({
       <span className="pack-entries small soft numbers">
         {entries(offer.entries)}
         {worth < offer.entries && `, pay for ${worth.toLocaleString("en-US")}`}
+        {/* Heard in one go, the number before it and the number left would sound like one. */}
+        <span className="sr">,</span>
       </span>{" "}
       <span className="pack-left small soft numbers">{stock()}</span>
     </label>

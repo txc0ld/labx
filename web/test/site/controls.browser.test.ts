@@ -63,6 +63,8 @@ describe.runIf(runBrowser)("what people touch", () => {
     expect(await more.count()).toBe(0);
     await choose(page, "Bronze");
     await sees(page, "200 entries for");
+    // What a screen reader says for it.
+    expect(await page.getByRole("radio", { name: /^Bronze 15 USDC 4 entries, pay for 3 ?, 51 left$/ }).count()).toBe(1);
     expect(await more.count()).toBe(1);
     await context.close();
   }, 60_000);
