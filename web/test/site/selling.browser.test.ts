@@ -89,7 +89,9 @@ describe.runIf(runBrowser)("the seller's page", () => {
     const howMany = (tier: string) => page.getByRole("group", { name: `${tier} package` }).getByLabel("How many");
     await sees(page, "If everything sells");
     await sees(page, "It ends sooner if everything sells.");
-    for (const tier of ["Entry", "Bronze", "Silver"]) await howMany(tier).fill("");
+    for (const tier of ["Bronze", "Silver"]) await howMany(tier).fill("");
+    // A space, as a phone's keyboard can leave behind, is nothing typed.
+    await howMany("Entry").fill(" ");
     await howMany("Gold").fill("1");
     // Nothing typed is no limit, and then it cannot sell out.
     await sees(page, "No limit");

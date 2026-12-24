@@ -42,7 +42,7 @@ const termsOf = ({ minimum, packages }: Draft, unlimited: boolean, endsAt: numbe
   packages: packages.map(({ price, entries, supply }) => ({
     price: parseUsdc(price) ?? 0n,
     entries: whole(entries) ?? 0,
-    supply: unlimited || supply.trim() === "" ? UNLIMITED : (whole(supply) ?? 0)
+    supply: unlimited || supply === "" ? UNLIMITED : (whole(supply) ?? 0)
   }))
 });
 
@@ -94,8 +94,9 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
     clear();
     setDraft({ ...next, by: "seller" });
   }
+  /** Without spaces around it, so that a field that looks empty is empty. */
   const changeOffer = (index: number, field: keyof Offer, value: string) =>
-    draft && change({ ...draft, packages: draft.packages.map((offer, i) => (i === index ? { ...offer, [field]: value } : offer)) });
+    draft && change({ ...draft, packages: draft.packages.map((offer, i) => (i === index ? { ...offer, [field]: value.trim() } : offer)) });
 
   /** Raises the minimum until it covers the seller's price, and Entry with it when there are too few. */
   function repair() {
