@@ -64,7 +64,9 @@ export function BuyPanel({
 }) {
   const { status, address } = useWallet();
   const form = useRef<HTMLFormElement>(null);
-  const most = raffle.packages.map(({ id }) => Math.min(MOST_AT_ONCE, mostYouCanBuy(raffle, id, held > 0n)));
+  /** How many of each package this visitor can still buy, and how many of them at once. */
+  const all = raffle.packages.map(({ id }) => mostYouCanBuy(raffle, id, held > 0n));
+  const most = all.map(left => Math.min(MOST_AT_ONCE, left));
   // Until someone touches the form, the first one that is left is proposed. After that only they change it, even when it sells out.
   const chosen = wish.packageId ?? most.findIndex(left => left > 0);
   /** What the buttons beside the slider have done, for those who cannot see it. The slider speaks for itself. */
@@ -222,7 +224,7 @@ export function BuyPanel({
               <Icon name="plus" />
             </button>
           </div>
-          {quantity === MOST_AT_ONCE && offer.supply - offer.sold > quantity && (
+          {quantity === MOST_AT_ONCE && all[chosen] > quantity && (
             <p className="small soft">That&apos;s the most at once. You can buy more after this.</p>
           )}
           <div className="box">
