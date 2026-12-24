@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { GoLink } from "@/components/Go";
 import { Machine } from "@/components/Machine";
 import { NotOpen } from "@/components/NotOpen";
@@ -17,7 +18,14 @@ export default async function HomePage() {
         <div className="hero-words">
           <Title>Win NFTs</Title>
           <p className="lede">Buy a package, get entries, and Chainlink picks the winner.</p>
-          <GoLink href="/sell">Raffle your NFT</GoLink>
+          {network.deployment && (
+            <div className="hero-ways">
+              <GoLink href="#open-raffles">See open raffles</GoLink>
+              <Link className="btn" href="/sell">
+                Raffle your NFT
+              </Link>
+            </div>
+          )}
         </div>
         {/* The prize in its window is a real one. */}
         <Machine picture={initial?.data.raffles.find(({ nft }) => nft.image)?.nft.image} />

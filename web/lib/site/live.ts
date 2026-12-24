@@ -14,11 +14,22 @@ export type Snapshot<T> = { data: T; now: number };
 export function useLive<R extends Get>(
   route: R,
   path: string | null,
-  { initial, seconds = 8 }: { initial?: Snapshot<Api[R]["data"]>; seconds?: number } = {}
+  {
+    initial,
+    seconds = 8,
+    enough
+  }: {
+    initial?: Snapshot<Api[R]["data"]>;
+    seconds?: number;
+    /** Nothing is asked again as long as this is true of the answer in hand. */
+    enough?: (data: Api[R]["data"]) => boolean;
+  } = {}
 ) {
   const [snapshot, setSnapshot] = useState(initial ?? null);
   const [failed, setFailed] = useState(false);
   const wanted = useRef(path);
+  const done = useRef(false);
+  done.current = snapshot !== null && (enough?.(snapshot.data) ?? false);
 
   const refresh = useCallback(async (): Promise<Snapshot<Api[R]["data"]> | null> => {
     if (!path) return null;
@@ -45,11 +56,11 @@ export function useLive<R extends Get>(
     let gone = false;
     const again = () => {
       timer = setTimeout(async () => {
-        if (!document.hidden) await refresh();
+        if (!document.hidden && !done.current) await refresh();
         if (!gone) again();
       }, seconds * 1000);
     };
-    const onShow = () => void (!document.hidden && refresh());
+    const onShow = () => void (!document.hidden && !done.current && refresh());
     void refresh();
     again();
     document.addEventListener("visibilitychange", onShow);

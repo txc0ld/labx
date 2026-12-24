@@ -13,8 +13,8 @@ const sans = localFont({
 });
 
 /**
- * Doto by Óliver Lalan, with round dots. Under the Open Font License: see fonts/doto-OFL.txt. Its full stop and colon look like
- * plus signs, so that 66.50 would read as 66+50. Those come from the text font, where they are round dots as well.
+ * Doto by Óliver Lalan, with round dots. Under the Open Font License: see fonts/doto-OFL.txt. In dots, a full stop and a colon
+ * look like plus signs and a percent sign like an X, so 66.50 would read as 66+50. Those three come from the text font.
  */
 const pixel = localFont({
   src: "./fonts/doto-round.woff2",
@@ -23,7 +23,7 @@ const pixel = localFont({
   display: "swap",
   variable: "--font-pixel",
   adjustFontFallback: false,
-  declarations: [{ prop: "unicode-range", value: "U+0-2D, U+2F-39, U+3C-10FFFF" }]
+  declarations: [{ prop: "unicode-range", value: "U+0-24, U+26-2D, U+2F-39, U+3C-10FFFF" }]
 });
 
 const description = "Win NFTs. Buy a package, get entries, and Chainlink picks the winner.";

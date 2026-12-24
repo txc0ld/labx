@@ -65,9 +65,9 @@ The raffle that has waited longest goes first. A run stops starting steps after 
 
 ## Pages
 
-[`DESIGN.md`](../../DESIGN.md) has the words, the brand and the layout.
+[`DESIGN.md`](../../DESIGN.md) has the words, the look and the layout.
 
-**`/`** Open raffles, the soonest to end first, then past ones. A card shows the picture, name, lowest price, end, and progress towards the minimum.
+**`/`** What LABx is, in one sentence and one drawing. Then open raffles, the soonest to end first, and past ones. A card shows the picture, name, lowest price, end, and progress towards the minimum.
 
 **`/raffle/[id]`** One panel says what is happening, to whoever is looking:
 
@@ -78,7 +78,7 @@ The raffle that has waited longest goes first. A run stops starting steps after 
 | Won | "You won!", or who won | "Sold", and what they receive |
 | Called off | Whether their money is on its way or back | Whether the NFT is on its way or back |
 
-"Check this raffle" shows who holds the NFT, who vouches for it, every entrant with their entry numbers, whether it all adds up, and how the winner follows from Chainlink's number. All of it is worked out in the visitor's browser.
+"Check this raffle" shows who holds the NFT, who vouches for it, every entrant with their entry numbers, whether it all adds up, and how the winner follows from Chainlink's number. All of it is worked out in the visitor's browser, once someone opens it. The list of purchases is read once and again only when somebody has bought.
 
 **Buying** (`usePurchase.ts`, `attempts.ts`). One signature. What keeps anyone from paying twice:
 
@@ -108,9 +108,9 @@ A package that sells out is never replaced by another one without the buyer choo
 
 - `npm test`: the pure parts, such as amounts, chances, suggestions and rules.
 - `npm run test:chain`: the server's routes and the runner against the compiled contract on a local chain, with nodes that fail, two servers at once, raffles that get stuck, and every unclear answer from OpenSea.
-- `npm run test:browser`: whole raffles in Chromium with a test wallet. Every request to the wallet is counted. Reloads, lost answers, two tabs, two accounts and two wallets are in there, and every page at 320, 390, 768 and 1440.
+- `npm run test:browser`: whole raffles in Chromium with a test wallet. Every request to the wallet is counted. Reloads, lost answers, two tabs, two accounts and two wallets are in there, and every page at 320, 390, 768 and 1440. So are the slider, the keyboard's place while a purchase is paid, and that the machine comes to rest.
 
-68 deliberate faults in the server and the pages, one at a time, are each noticed by a test. The test chain bundles its reads through Multicall3, as the public networks do.
+88 deliberate faults in the server and the pages, one at a time, are each noticed by a test. The test chain bundles its reads through Multicall3, as the public networks do.
 
 Not covered: a real phone through WalletConnect, and OpenSea's real service, which needs a key.
 
@@ -124,6 +124,8 @@ Not covered: a real phone through WalletConnect, and OpenSea's real service, whi
 - **Each payment by itself, 24 Dec, Codex (gpt-6.2-astra, high), at `754b83d`: NOT READY.** Accepted and fixed: an older number of entries after a reload, a no to a repeated purchase while the first try may still be on its way, two buyers' trials that shared one call, an account's answer that could miss the newest raffle, and messages to sellers that promised what was not certain. Not done: reading USDC's events to tell a collected payment from a cancelled one. It would make every purchase depend on a node's logs, for the sake of someone who cancels a payment by hand while they buy the same on another device and a node is behind. They would lose no money.
 - **The same again, 24 Dec, Codex (gpt-6.2-astra, high), at `839aa7b`: NOT READY.** All accepted and fixed: a purchase confirmed by its receipt did not raise the number of entries the browser remembers, "nothing was charged" after 45 seconds in which nothing could be read, a payment called cancelled when the chain had taken back an earlier one, and a wrong reason when two tabs collect the same money.
 - **The whole product, seen for the first time, 24 Dec, Claude (Opus 5.6, high), at `839aa7b`: READY WITH FIXES.** The owner's requests are met, and there is no way to take a prize or USDC. All accepted and fixed: a contract wallet could make LABx pay for up to 15 million gas for each purchase, trouble that lasted without a mail to LABx, a buyer who confirmed after the end was not told what happened, a pause that nobody could see, no link to test ETH, and two sentences missing in the rules.
+- **The fixes, 24 Dec, Codex (gpt-6.2-astra, high), at `d1c4946`: NOT READY.** All nine accepted and fixed. The one that mattered: 45 seconds after a lost answer a refusal was believed, although the first try could arrive for 15 minutes, so a buyer could be charged after reading that nothing was. A refusal now settles such a purchase only if it can never change. The others: time and refusal came from two calls, purchases on their way could use up what draws need, the margin was not part of the most LABx pays for, how long trouble had lasted was forgotten with the server, slow mails held up raffles, a way to pay was still offered during a pause, one untrue message, and a refund the rules promised that is only possible.
+- **The new look, 24 Dec, Claude (Opus 5.6, high), at `c10b8e0`: READY WITH FIXES.** It matches the owner's picture closely. All twelve faults fixed: pressing the slider changed the order, the keyboard lost its place while a purchase was paid, high contrast hid the controls, long lists of purchases were read and drawn again and again, the machine never came to rest, large text was cut off, and the first page led buyers to selling.
 
 ## Live on Sepolia
 

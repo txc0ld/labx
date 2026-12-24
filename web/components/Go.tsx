@@ -16,7 +16,7 @@ export function GoLink({ href, children }: { href: string; children: ReactNode }
   return (
     <Link className="go" href={href}>
       <span>{children}</span>
-      <Icon name="arrow" />
+      <Icon name={href.startsWith("#") ? "down" : "arrow"} />
     </Link>
   );
 }

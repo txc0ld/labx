@@ -33,7 +33,7 @@ describe.runIf(runBrowser)("a purchase from the buyer's own wallet, when its fat
     await sees(visit.page, "Your wallet's answer didn't arrive.");
     late = false;
     await press(visit.page, "Look again");
-    await visit.page.getByText("Confirming your entries").waitFor();
+    await sees(visit.page, "Confirming your entries");
     await visit.page.getByText("Your wallet's answer didn't arrive.").waitFor({ timeout: 40_000 });
     expect(await visit.page.getByRole("heading", { name: "You're in." }).count()).toBe(0);
     expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1 });

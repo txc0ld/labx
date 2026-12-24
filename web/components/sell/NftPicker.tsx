@@ -49,6 +49,7 @@ export function NftPicker({
   }
 
   async function mint(collection: Address) {
+    if (busy) return;
     setBusy("mint");
     setProblem(null);
     try {
@@ -123,7 +124,7 @@ export function NftPicker({
             type="button"
             className="btn compact"
             aria-busy={busy === "mint"}
-            disabled={busy !== null}
+            disabled={busy === "check"}
             onClick={() => void mint(network.testArt!)}
           >
             {busy === "mint" ? "Making your test NFT" : "Get a free test NFT"}

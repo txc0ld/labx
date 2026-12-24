@@ -16,8 +16,8 @@ LABx looks like a small, well-made device: pale plastic lit from above, type mad
 
 - **Surfaces** are four greys, a step apart: the page `#efeff1`, a device on it `#e8e7ea`, a sheet on the device `#f1f1f3`, and what stands out `#f8f7fa`. What can be pressed or slid is raised. What holds something is cut in, `#dbdadf`. Plain information only gets a thin edge. Shadows are a little violet and fall downwards.
 - **Red `#e5222b` is the one accent.** It marks what matters now: the page you are on, the package you chose, your own line, the lamp on the main button, the ball that won, a warning. It is also the dot of the logo. Green `#36c15b` only says that something is on or has been reached. A problem with a field is told in `#b5121b`.
-- **Type.** Doto with round dots for headings, results and amounts. Basetica for everything else, in one weight. Small labels are capitals, spaced wide. Doto's full stop looks like a plus sign, so the full stop and the colon come from Basetica. Otherwise 66.50 reads as 66+50.
-- **Controls.** The main button is a raised part that leaves room to move on its track. How many packages is a slider, like a volume. Tabs, switches and packages lie in a tray, and the chosen one is raised. It stays raised while it is being paid for.
+- **Type.** Doto with round dots for headings, results and amounts. Basetica for everything else, in one weight. Small labels are capitals, spaced wide. The full stop, the colon and the percent sign always come from Basetica, because in dots 66.50 reads as 66+50 and 5% as 5X.
+- **Controls.** The main button is a raised part that leaves room to move on its track. How many packages is a slider, like a volume. A slider moves exactly as far as the finger that holds it, and pressing it changes nothing. Tabs, switches and packages lie in a tray, and the chosen one is raised. It stays raised while it is being paid for.
 - **Packages** show their rank like a die: one dot for Entry, two for Bronze, three for Silver, four for Gold, five for Platinum. The order never changes.
 - **Entrants** are lines, each as tall as the entries they hold. Short grey ones stand for the people who are still needed.
 
@@ -27,7 +27,7 @@ LABx looks like a small, well-made device: pale plastic lit from above, type mad
 
 It is geometry, not a picture and not a 3D library. `web/lib/drawing` works out every line from solid shapes, hides what lies behind something, and lets the balls roll and push each other. All of it is about 6 KB.
 
-It puts itself together once when a page opens, tips towards the pointer, and comes apart with the slider below it. It only appears where it says something:
+It puts itself together once when a page opens, tips towards the pointer, and opens and closes with the slider below it or a tap on that. Once nothing moves, nothing is drawn. It only appears where it says something:
 
 | Where | What it shows |
 | --- | --- |
@@ -47,6 +47,7 @@ The page always says the same in words.
 - All text has a contrast of at least 4.5 to 1 with what is behind it, and large type at least 3 to 1.
 - Pages arrive with their content and with the machine already drawn. Nothing important waits for a script or an animation.
 - For people who prefer less motion the machine does not move by itself, and the winning ball is simply there.
+- Every width is given in the size of the text, so large text on a small screen gets the simplest layout. In high-contrast mode, edges do what shadows cannot.
 - An NFT's picture is shown whole. Only the machine's small window crops it.
 
 `web/app/globals.css` holds all of it. The icon is the machine reduced to its drum and the red ball. `web/public/social.png`, which goes along with a shared link, is the first page's machine at 1200 by 630.

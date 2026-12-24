@@ -74,7 +74,7 @@ export function Outcome({
     const history = explorerNft(raffle.nft, raffle.tokenId);
     const entry = winningEntry(raffle);
     return (
-      <section className={won ? "panel won" : "panel"} aria-live="polite">
+      <section className="panel" aria-live="polite">
         <h2>{won ? "You won!" : isSeller ? "Sold" : `${short(raffle.winner)} won`}</h2>
         {entry !== null && (
           <p className="winning">

@@ -360,20 +360,16 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       const fair = await buyFrom(30_000n);
       if (!fair.ok) throw new Error(fair.error);
       await settled(fair.data.hash);
+      const { gas } = await chain.client.getTransaction({ hash: fair.data.hash! });
       const before = await spent();
       expect(await buyFrom(5_000_000n)).toMatchObject({
         ok: false,
         status: 503,
         error: "LABx can't pay for this one. Send it from your own wallet."
       });
+      // LABx signs for a quarter more than a purchase needs. That counts, too: this one needs about 720,000.
+      expect(await buyFrom(720_000n - ((gas * 4n) / 5n - 30_000n))).toMatchObject({ ok: false, status: 503 });
       expect(await spent()).toBe(before);
-      // What LABx signs, with all it adds to be safe, never goes beyond the most it wants to pay for.
-      for (const cost of [250_000n, 350_000n, 420_000n, 480_000n]) {
-        const answer = await buyFrom(cost);
-        if (!answer.ok) continue;
-        await settled(answer.data.hash);
-        expect((await chain.client.getTransaction({ hash: answer.data.hash! })).gas).toBeLessThanOrEqual(800_000n);
-      }
     });
 
     it("keeps enough for draws and refunds before it pays for purchases", async () => {

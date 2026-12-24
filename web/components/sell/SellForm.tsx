@@ -100,7 +100,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
   }
 
   async function list() {
-    if (!address || !nft || !terms || wrong) return;
+    if (busy !== null || !address || !nft || !terms || wrong) return;
     setProblem(null);
     const what = { seller: address, nft: nft.contract, tokenId: nft.tokenId, terms };
     try {
@@ -335,6 +335,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
           After LABx&apos;s {feeBps / 100}% of sales. If the raffle is called off, you get your NFT back instead.
         </p>
         <div aria-live="polite" className="stack">
+          {busy && <p className="sr">{busy}</p>}
           {below && wanted && packages && (
             <div className="notice bad">
               <p>That&apos;s less than the {usdc(wanted)} USDC you want.</p>
@@ -347,7 +348,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
           {wrong && <p className="problem">{wrong}</p>}
           {problem && <p className="notice">{problem}</p>}
         </div>
-        <Go type="submit" aria-busy={busy !== null} disabled={busy !== null || paused || !nft || !terms || wrong !== null}>
+        <Go type="submit" aria-busy={busy !== null} disabled={busy === null && (paused || !nft || !terms || wrong !== null)}>
           {busy ?? (paused ? "Listing is paused" : nft ? "List raffle" : "Choose your NFT first")}
         </Go>
         <p className="small soft">

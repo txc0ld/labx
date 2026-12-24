@@ -31,6 +31,7 @@ export function SellerPanel({
   const people = count(raffle.entrants, "entrant");
 
   async function act(call: "goAhead" | "cancel") {
+    if (busy) return;
     setProblem(null);
     setBusy({ call, says: "Confirm in your wallet" });
     try {
@@ -53,8 +54,9 @@ export function SellerPanel({
   }
 
   const asked = (call: "goAhead" | "cancel") => ({
+    // The one that was pressed keeps the keyboard's focus.
     "aria-busy": busy?.call === call,
-    disabled: busy !== null,
+    disabled: busy !== null && busy.call !== call,
     onClick: () => void act(call)
   });
 

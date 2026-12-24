@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { Api } from "@/lib/raffle/api";
 import { holdings } from "@/lib/raffle/books";
 import type { Deployment } from "@/lib/raffle/contract";
@@ -40,7 +40,13 @@ export function RafflePage({
   const funds = account.snapshot?.data.funds ?? null;
   const position = account.snapshot?.data.positions.find(entry => entry.id === BigInt(id))?.position ?? null;
   const held = position?.entries ?? 0n;
-  const purchases = useLive("GET /api/raffles/[id]/purchases", `/api/raffles/${id}/purchases`, { seconds: 15 });
+  const purchaseCount = snapshot?.data.raffle.purchaseCount ?? 0;
+  const purchases = useLive("GET /api/raffles/[id]/purchases", `/api/raffles/${id}/purchases`, {
+    seconds: 10,
+    enough: data => data.purchases.length >= purchaseCount
+  });
+  const list = purchases.snapshot?.data.purchases ?? null;
+  const mine = useMemo(() => list && holdings(list).filter(({ buyer }) => buyer === address), [list, address]);
 
   if (!snapshot) {
     return (
@@ -55,8 +61,6 @@ export function RafflePage({
   const { raffle, nft } = item;
   const selling = onSale(raffle, now);
   const isSeller = address === raffle.seller;
-  const list = purchases.snapshot?.data.purchases ?? null;
-  const mine = list && holdings(list).filter(({ buyer }) => buyer === address);
 
   return (
     <article className="raffle device">

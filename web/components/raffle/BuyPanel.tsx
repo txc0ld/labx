@@ -6,7 +6,7 @@ import { network } from "@/lib/raffle/deployments";
 import type { Deployment } from "@/lib/raffle/contract";
 import { goesAhead, keptForNewEntrants, mostYouCanBuy, type Raffle } from "@/lib/raffle/raffle";
 import type { Funds } from "@/lib/raffle/read";
-import { entries, oneIn, usdc } from "@/lib/site/format";
+import { count, entries, oneIn, usdc } from "@/lib/site/format";
 import { usePurchase, type Offer } from "@/lib/site/usePurchase";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { chooseWallet } from "@/lib/wallet/wallet";
@@ -48,6 +48,8 @@ export function BuyPanel({
   // The first one that is left is chosen to begin with. After that only the buyer changes it, even when it sells out.
   const [chosen, setChosen] = useState(() => most.findIndex(left => left > 0));
   const [wanted, setWanted] = useState(1);
+  /** What the buttons beside the slider have done, for those who cannot see it. The slider speaks for itself. */
+  const [said, setSaid] = useState("");
   const { step, problem, ...purchase } = usePurchase({ deployment, id: raffle.id, buyer: address, now });
   const busy = step.name === "wallet" || step.name === "working";
 
@@ -85,6 +87,12 @@ export function BuyPanel({
   const adds = offer ? BigInt(offer.entries) * BigInt(quantity) : 0n;
   const everyEntry = raffle.packages.reduce((sum, { entries: each, supply }) => sum + BigInt(each) * BigInt(supply), 0n);
   const short = status === "connected" && funds !== null && funds.usdc < cost;
+
+  const packs = (amount: number) => `${count(amount, "package")}, ${usdc(offer ? offer.price * BigInt(amount) : 0n)} USDC`;
+  function change(by: 1 | -1) {
+    setWanted(quantity + by);
+    setSaid(packs(quantity + by));
+  }
 
   /** Every way to buy needs a package, enough USDC and the rules accepted. */
   function pay(way: "signature" | "two-steps") {
@@ -169,25 +177,30 @@ export function BuyPanel({
       {offer ? (
         <>
           <div className="amount" role="group" aria-label="How many">
-            <button
-              type="button"
-              className="btn round"
-              aria-label="One fewer"
-              disabled={busy || quantity <= 1}
-              onClick={() => setWanted(quantity - 1)}
-            >
+            <button type="button" className="btn round" aria-label="One fewer" disabled={busy || quantity <= 1} onClick={() => change(-1)}>
               <Icon name="minus" />
             </button>
-            <Slide label="How many" value={quantity} least={1} most={most[chosen]} disabled={busy} onChange={setWanted}>
+            <Slide
+              label="How many"
+              value={quantity}
+              says={packs(quantity)}
+              least={1}
+              most={most[chosen]}
+              disabled={busy}
+              onChange={setWanted}
+            >
               <Icon name="ticket" />
-              <output aria-live="polite">{quantity}</output>
+              <span>{quantity.toLocaleString("en-US")}</span>
             </Slide>
+            <span className="sr" aria-live="polite">
+              {said}
+            </span>
             <button
               type="button"
               className="btn round"
               aria-label="One more"
               disabled={busy || quantity >= most[chosen]}
-              onClick={() => setWanted(quantity + 1)}
+              onClick={() => change(1)}
             >
               <Icon name="plus" />
             </button>
@@ -222,8 +235,9 @@ export function BuyPanel({
         </span>
       </label>
 
-      <Go type="submit" aria-busy={busy} disabled={busy || !offer || short || paused}>
-        {step.name === "wallet" || step.name === "working"
+      {/* While it is busy it stays where it is for the keyboard. Pressing it again does nothing. */}
+      <Go type="submit" aria-busy={busy} disabled={!busy && (!offer || short || paused)}>
+        {busy
           ? step.says
           : paused
             ? "Purchases are paused"
@@ -235,6 +249,7 @@ export function BuyPanel({
       </Go>
 
       <div aria-live="polite" className="stack">
+        {busy && <p className="sr">{step.says}</p>}
         {short && !busy && (
           <p className="notice">
             <span>

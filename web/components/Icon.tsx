@@ -1,6 +1,7 @@
 /** Line icons in one weight. They only go along with words, so they are hidden from those who hear the page. */
 const DRAWN = {
   arrow: "M4.5 12h15M13 5.5l6.5 6.5-6.5 6.5",
+  down: "M12 4.5v15M5.5 13l6.5 6.5 6.5-6.5",
   close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
   minus: "M6 12h12",
   plus: "M6 12h12M12 6v12",

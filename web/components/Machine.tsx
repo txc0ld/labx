@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import { atRest, roll } from "@/lib/drawing/balls";
 import { drawMachine, INSIDE, type Frame } from "@/lib/drawing/machine";
 import { Slide } from "./Slide";
@@ -31,33 +31,41 @@ type Hands = { open: number; spin: boolean; wake: () => void };
 export function Machine({ picture, spin = false, numbered = false }: { picture?: string | null; spin?: boolean; numbered?: boolean }) {
   const [open, setOpen] = useState(1);
   const hands = useRef<Hands>({ open: 1, spin, wake: () => {} });
+  const gliding = useRef(0);
 
-  function slideTo(next: number) {
+  const slideTo = useCallback((next: number) => {
     setOpen(next);
     hands.current.open = next;
     hands.current.wake();
-  }
-  // The slider moves along while the machine puts itself together, which shows what it does.
+  }, []);
+  const stop = useCallback(() => cancelAnimationFrame(gliding.current), []);
+  /** Opens or closes by itself. The slider moves along, which shows what it does. */
+  const glide = useCallback(
+    (to: 0 | 1, ms: number) => {
+      stop();
+      if (still()) return slideTo(to);
+      const from = hands.current.open;
+      let begin = 0;
+      const move = (now: number) => {
+        begin ||= now;
+        const t = Math.min(1, (now - begin) / ms);
+        slideTo(t < 1 ? to + (from - to) * (1 - t) ** 3 : to);
+        if (t < 1) gliding.current = requestAnimationFrame(move);
+      };
+      gliding.current = requestAnimationFrame(move);
+    },
+    [slideTo, stop]
+  );
   useEffect(() => {
-    // With its parts numbered it stays open, because that is what the numbers are for.
+    // With its parts numbered it stays open, because that is what the numbers are for. So it does for those who prefer less
+    // motion, unless the balls are to tumble.
     if (numbered || (still() && !spin)) return;
-    let frame = 0;
-    let begin = 0;
-    const close = (now: number) => {
-      begin ||= now;
-      const t = Math.min(1, (now - begin) / 1500);
-      const next = 1 - (1 - (1 - t) ** 3);
-      setOpen(next);
-      hands.current.open = next;
-      hands.current.wake();
-      if (t < 1) frame = requestAnimationFrame(close);
-    };
-    const wait = setTimeout(() => (frame = requestAnimationFrame(close)), 650);
+    const wait = setTimeout(() => glide(0, 1500), still() ? 0 : 650);
     return () => {
       clearTimeout(wait);
-      cancelAnimationFrame(frame);
+      stop();
     };
-  }, [numbered, spin]);
+  }, [glide, numbered, spin, stop]);
 
   return (
     <div className="machine">
@@ -68,10 +76,15 @@ export function Machine({ picture, spin = false, numbered = false }: { picture?:
           value={Math.round(open * 100)}
           most={100}
           says={open > 0.99 ? "Open" : open < 0.01 ? "Closed" : `${Math.round(open * 100)}% open`}
-          onChange={value => slideTo(value / 100)}
+          onGrab={stop}
+          onTap={() => glide(open > 0.5 ? 0 : 1, 900)}
+          onChange={value => {
+            stop();
+            slideTo(value / 100);
+          }}
           end={<span className="slide-parts" />}
         >
-          <span className="label">{open > 0.99 ? "Open" : "Slide to open"}</span>
+          <span className="label">{open > 0.99 ? "Slide to close" : "Slide to open"}</span>
         </Slide>
       )}
     </div>
@@ -115,19 +128,19 @@ const Drawing = memo(function Drawing({
       now.up += (wanted.up - now.up) * follow * 0.6;
       const drawn = show();
       const turn = time / 240;
-      const pull = spin ? [2.4 * Math.cos(turn), 2.4 * Math.sin(turn)] : drawn.pull;
+      const pull = spin && !quiet ? [2.4 * Math.cos(turn), 2.4 * Math.sin(turn)] : drawn.pull;
       let speed = 0;
       for (let i = 0; i < (quiet ? 60 : 1); i++) speed = roll(balls, INSIDE, [pull[0] * PULL, pull[1] * PULL], quiet ? 0.05 : seconds);
       const moving = Math.abs(open - now.open) + Math.abs(wanted.across - now.across) + Math.abs(wanted.up - now.up) > 0.002;
       if (quiet) show();
-      frame = visible && !quiet && (moving || spin || speed > 6) ? requestAnimationFrame(move) : 0;
+      frame = visible && !quiet && (moving || spin || speed > 1) ? requestAnimationFrame(move) : 0;
       if (!frame) last = 0;
     }
     const wake = () => void (frame ||= requestAnimationFrame(move));
     hands.current.wake = wake;
 
     function tip({ clientX, clientY }: PointerEvent) {
-      if (still()) return;
+      if (!visible || still()) return;
       const { left, top, width, height } = svg.getBoundingClientRect();
       const side = (value: number) => Math.max(-1, Math.min(1, value));
       wanted.across = TIP * side(((clientX - left) / width - 0.5) * 1.6);

@@ -23,6 +23,7 @@ export function WaitingMoney({
   const [problem, setProblem] = useState<string | null>(null);
 
   async function collect() {
+    if (says) return;
     setProblem(null);
     setSays("Confirm in your wallet");
     try {
@@ -49,7 +50,7 @@ export function WaitingMoney({
         ETH for this.
       </p>
       <div>
-        <button type="button" className="btn" aria-busy={says !== null} disabled={says !== null} onClick={collect}>
+        <button type="button" className="btn" aria-busy={says !== null} onClick={collect}>
           {says ?? "Send it to my wallet"}
         </button>
       </div>

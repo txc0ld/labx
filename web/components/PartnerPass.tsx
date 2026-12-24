@@ -12,7 +12,7 @@ export function PartnerPass({ offer, linked = true }: { offer: PartnerOffer; lin
           <span className="status">{fantom ? "Studio perk" : "Pro perk"}</span>
         </div>
         <p className="partner-value">
-          5%<small> off</small>
+          5<small>% off</small>
         </p>
       </div>
       <div className="partner-sheet">

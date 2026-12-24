@@ -24,12 +24,14 @@ describe("the balls in the drum", () => {
     }
   });
 
-  it("come to rest on the side to which the drum leans", () => {
+  it.each([0, 0.3, 0.6, 1])("come to rest, however far the machine is open (%d), so that nothing is drawn for nothing", open => {
+    const { pull } = drawMachine(open, []);
     const balls = atRest(COUNT, INSIDE);
     let speed = Infinity;
-    for (let frame = 0; frame < 60 * 12; frame++) speed = roll(balls, INSIDE, [0, 1000], 1 / 60);
-    expect(speed).toBeLessThan(30);
-    expect(balls.reduce((sum, { y }) => sum + y, 0) / COUNT).toBeGreaterThan(10);
+    for (let frame = 0; frame < 60 * 12; frame++) speed = roll(balls, INSIDE, [pull[0] * 1100, pull[1] * 1100], 1 / 60);
+    expect(speed).toBeLessThan(1);
+    // On the side to which the drum leans, and beside each other.
+    expect(balls.reduce((sum, { x, y }) => sum + x * pull[0] + y * pull[1], 0) / COUNT).toBeGreaterThan(0);
     expect(measure(balls).closest).toBeGreaterThan(BALL * 1.8);
   });
 

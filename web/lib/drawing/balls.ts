@@ -5,10 +5,10 @@ export type Ball = { x: number; y: number; vx: number; vy: number };
 export const BALL = 14.5;
 const STEP = 1 / 120;
 
-/** Moves the balls on by `seconds`. `pull` is the slope they roll down. Returns how fast the fastest one still is. */
+/** Moves the balls on by `seconds`. `pull` is the slope they roll down. Returns how fast the fastest one has moved. */
 export function roll(balls: Ball[], inside: number, pull: readonly [number, number], seconds: number): number {
   const room = inside - BALL;
-  let fastest = 0;
+  const before = balls.map(({ x, y }) => [x, y]);
   for (let left = Math.min(seconds, 0.05); left > 0; left -= STEP) {
     for (const ball of balls) {
       ball.vx = (ball.vx + pull[0] * STEP) * 0.992;
@@ -33,8 +33,9 @@ export function roll(balls: Ball[], inside: number, pull: readonly [number, numb
       }
     }
   }
-  for (const { vx, vy } of balls) fastest = Math.max(fastest, Math.hypot(vx, vy));
-  return fastest;
+  // Balls that lie on each other still push, so their speed never falls to zero. What counts is where they are.
+  const farthest = Math.max(...balls.map(({ x, y }, i) => Math.hypot(x - before[i][0], y - before[i][1])));
+  return farthest / Math.max(STEP, Math.min(seconds, 0.05));
 }
 
 function bump(one: Ball, other: Ball): void {

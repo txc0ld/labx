@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { Address } from "viem";
 import type { Purchase } from "@/lib/raffle/books";
 import { goesAhead, type Raffle } from "@/lib/raffle/raffle";
@@ -8,7 +9,7 @@ const MOST = 56;
  * Everyone in a raffle as a line, in the order in which they came, as tall as the entries they hold. Your own is red, and once
  * someone has won, theirs is. A short grey line stands for each entrant who is still needed.
  */
-export function Lines({ raffle, purchases, me }: { raffle: Raffle; purchases: Purchase[] | null; me: Address | null }) {
+export const Lines = memo(function Lines({ raffle, purchases, me }: { raffle: Raffle; purchases: Purchase[] | null; me: Address | null }) {
   const red = raffle.winner ?? me;
   const held = new Map<Address, number>();
   let before = 0n;
@@ -40,4 +41,4 @@ export function Lines({ raffle, purchases, me }: { raffle: Raffle; purchases: Pu
       ))}
     </div>
   );
-}
+});
