@@ -246,7 +246,7 @@ input[aria-invalid="true"] { box-shadow: var(--cut), inset 0 0 0 2px var(--red);
 
 .menu { position: relative; }
 .menu > summary { min-height: var(--h-button); }
-.menu ul { position: absolute; right: 0; top: calc(100% + 0.5rem); z-index: 5; min-width: 13rem; padding: 0.5rem; border-radius: var(--r-sheet); background: var(--sheet); box-shadow: var(--device); }
+.menu ul { position: absolute; right: 0; top: calc(100% + 0.5rem); z-index: 5; width: min(13rem, 100vw - 2 * var(--pad)); padding: 0.5rem; border-radius: var(--r-sheet); background: var(--sheet); box-shadow: var(--device); }
 .menu li > * { display: flex; align-items: center; width: 100%; min-height: var(--h-button); padding: 0 1rem; border: 0; border-radius: var(--r-round); background: none; color: var(--ink); font-size: var(--t-control); text-decoration: none; cursor: pointer; }
 .menu li > *:hover { background: #e6e5e9; }
 dialog { width: min(25rem, 100vw - 1.5rem); max-height: calc(100dvh - 2rem); padding: 0; border: 0; border-radius: var(--r-device); background: var(--body); color: inherit; box-shadow: inset 0 0 0 2px #f4f4f6, 0 40px 90px -20px rgba(50, 44, 76, 0.6); }
@@ -533,6 +533,8 @@ dialog .apart { flex-wrap: nowrap; }
   .slide-thumb { justify-content: center; padding-inline: 0.5rem; }
   .list > li { grid-template-columns: minmax(0, 1fr); }
   .list .end { grid-column: 1; }
+  .entrants li { grid-template-columns: minmax(0, 1fr); }
+  .entrants span:nth-child(even) { text-align: left; }
   .list .art { width: 3rem; }
 }
 

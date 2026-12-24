@@ -3,7 +3,7 @@ import type { Page } from "playwright";
 /**
  * What stands a little out of line on a page. A wide gap is a decision, and a gap of three pixels is a mistake. It compares, as
  * they are drawn: the edges of what is in the same box, rows and columns that repeat, headings beside each other, and words with
- * the button, the dot or the icon they belong to. It also finds what does not fit into its box.
+ * the button, the dot or the icon they belong to. It also finds what does not fit into its box, and what lies over words.
  */
 export function misaligned(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
@@ -25,9 +25,8 @@ export function misaligned(page: Page): Promise<string[]> {
 
     const shown = (element: Element) => {
       const { width, height } = element.getBoundingClientRect();
-      if (width < 2 || height < 2 || element.closest(".sr, .skip, dialog:not([open])")) return false;
-      const { visibility, opacity } = getComputedStyle(element);
-      return visibility !== "hidden" && opacity !== "0";
+      if (width < 2 || height < 2 || element.closest(".sr, .skip")) return false;
+      return element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     };
     const all = [...document.querySelectorAll("body *")].filter(shown);
 
@@ -58,7 +57,7 @@ export function misaligned(page: Page): Promise<string[]> {
     };
 
     // --- text: what stands in one block, as it is drawn ---
-    type Text = { block: Element; left: number; right: number; lines: number; level: number };
+    type Text = { block: Element; rects: DOMRect[]; left: number; right: number; lines: number; level: number };
     const pen = document.createElement("canvas").getContext("2d")!;
     const nodesOf = new Map<Element, Text2D[]>();
     type Text2D = { node: Node; rects: DOMRect[] };
@@ -90,6 +89,7 @@ export function misaligned(page: Page): Promise<string[]> {
       const baseline = first.top + (first.height - up - down) / 2 + up;
       return {
         block,
+        rects,
         left: Math.min(...rects.map(({ left }) => left)),
         right: Math.max(...rects.map(({ right }) => right)),
         lines,
@@ -236,6 +236,26 @@ export function misaligned(page: Page): Promise<string[]> {
       if (left < from - 0.5 || right > to + 0.5) found.add(`${say(block)} sticks out of ${name(box)}`);
       if (getComputedStyle(block).overflowX === "hidden" && block.scrollWidth > block.clientWidth + 1)
         found.add(`${say(block)} is cut off`);
+    }
+    // Only what opens over a page may cover it, and a sheet covers what it lies on.
+    const layer = (element: Element) => element.closest("dialog, .menu ul");
+    const things = all
+      .filter(element => element.matches(".art, .btn, .knob, .plus, input:not(.sr)"))
+      .map(of => {
+        const { left, right, top, bottom } = of.getBoundingClientRect();
+        // What has been scrolled out of its tray is not there.
+        const tray = of.closest(".nfts, .entrants")?.getBoundingClientRect();
+        return { of, left, right, top: Math.max(top, tray?.top ?? top), bottom: Math.min(bottom, tray?.bottom ?? bottom) };
+      });
+    for (const { block, rects } of texts) {
+      if (block.closest(PLATES)) continue;
+      for (const { of, ...at } of things) {
+        if (of.contains(block) || block.contains(of) || layer(of) !== layer(block) || !boxOf(block).contains(of)) continue;
+        const over = (rect: DOMRect) =>
+          Math.min(rect.right, at.right) - Math.max(rect.left, at.left) > 2 &&
+          Math.min(rect.bottom, at.bottom) - Math.max(rect.top, at.top) > 2;
+        if (rects.some(over)) found.add(`${name(of)} lies over ${say(block)}`);
+      }
     }
     for (const field of document.querySelectorAll<HTMLInputElement>("input[placeholder]")) {
       const { font, paddingLeft, paddingRight } = getComputedStyle(field);
