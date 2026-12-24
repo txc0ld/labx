@@ -13,7 +13,7 @@ import {
 } from "viem";
 import { raffleAbi } from "@/lib/raffle/contract";
 import type { ListingTerms } from "@/lib/raffle/listing";
-import { RECOVERY_DELAY, sellerShare } from "@/lib/raffle/raffle";
+import { RECOVERY_DELAY, sellerShare, UNLIMITED } from "@/lib/raffle/raffle";
 import { raffleChain, type RaffleChain } from "../raffle/chain";
 import { catchMail, runChain, serveFrom, type Mail } from "./setup";
 
@@ -388,7 +388,13 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
     const listed = mails.filter(({ subject }) => subject.startsWith("LABx: new raffle"));
     expect(new Set(listed.map(({ key }) => key))).toEqual(new Set([`${chain.deployment.raffle}/listed/${id}`]));
     expect(listed[0].text).toContain("Entry: 10 USDC, 1 entries, 100 for sale");
+    expect(listed[0].text).toContain("If everything sells: 1000 USDC");
     expect(listed[0].text).toContain("No end date");
+    const endless = await list({ packages: [{ price: 10n * USDC, entries: 1, supply: UNLIMITED }] });
+    await run();
+    const text = mails.find(({ key }) => key.endsWith(`/listed/${endless}`))?.text;
+    expect(text).toContain("Entry: 10 USDC, 1 entries, no limit");
+    expect(text).not.toContain("If everything sells");
     await chain.warp(16 * 60);
     mails.length = 0;
     await run();

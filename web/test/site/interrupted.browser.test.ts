@@ -135,7 +135,9 @@ describe.runIf(runBrowser)("a purchase in a hurry, or halfway elsewhere", () => 
     // And they are nobody else's.
     await visit.wallet.switchTo(await seller());
     await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).waitFor();
-    expect(await visit.page.getByText(/You have \d/).count()).toBe(0);
+    // Its own page is complete once it says that this one has no USDC.
+    await sees(visit.page, "You have 0 USDC and need 5.");
+    expect(await visit.page.getByText(/You have \d+ entr/).count()).toBe(0);
     await visit.context.close();
   }, 60_000);
 

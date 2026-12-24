@@ -7,6 +7,13 @@ export type Tier = (typeof TIERS)[number];
 const PHASES = ["none", "open", "drawing", "drawn", "settled", "cancelled"] as const;
 export type Phase = Exclude<(typeof PHASES)[number], "none">;
 
+/**
+ * How many of a package are for sale when there is no limit. The contract counts all packages of a raffle together up to
+ * 2^32 - 1, so each gets its share of that. Nobody can ever buy so many.
+ */
+export const UNLIMITED = Math.floor((2 ** 32 - 1) / TIERS.length);
+export const isUnlimited = ({ supply }: { supply: number }) => supply >= UNLIMITED;
+
 export type RafflePackage = { id: number; tier: Tier; price: bigint; entries: number; supply: number; sold: number };
 
 export type Raffle = {
@@ -147,6 +154,9 @@ export function standing(raffle: Raffle, now: number): Standing {
 
 export const onSale = (raffle: Raffle, now: number) => nextStep(raffle, now) === "sell";
 
+/** Whether it can sell out, which ends it before its time. One package without a limit is enough to keep it going. */
+export const canSellOut = ({ packages }: { packages: readonly { supply: number }[] }) => !packages.some(isUnlimited);
+
 /** How many of the first, cheapest package are kept for new entrants, so that the raffle can still reach its minimum. */
 export function keptForNewEntrants(raffle: Minimum): number {
   return raffle.minimumWaived ? 0 : Math.max(0, raffle.minEntrants - raffle.entrants);
@@ -159,6 +169,11 @@ export function mostYouCanBuy(raffle: Raffle, packageId: number, alreadyEntered:
   const left = chosen.supply - chosen.sold;
   if (packageId !== 0) return left;
   return Math.max(0, left - keptForNewEntrants({ ...raffle, entrants: raffle.entrants + (alreadyEntered ? 0 : 1) }));
+}
+
+/** How many entries the price of a package buys in the first one. Rounded up, so that no package sounds better than it is. */
+export function entriesForSamePrice({ price }: Pick<RafflePackage, "price">, first: Pick<RafflePackage, "price" | "entries">): number {
+  return Number((price * BigInt(first.entries) + first.price - 1n) / first.price);
 }
 
 /** USDC taken so far. Unlike `balance`, it does not fall when a raffle is paid out or refunded. */

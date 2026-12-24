@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { connect, TERMS, testWallet, visitor } from "./harness";
-import { chooseNft, runBrowser, sees, USDC, world } from "./people";
+import { MOST_AT_ONCE } from "@/components/raffle/BuyPanel";
+import { UNLIMITED } from "@/lib/raffle/raffle";
+import { agree, choose, chooseNft, isIn, runBrowser, sees, USDC, world } from "./people";
 
 describe.runIf(runBrowser)("the seller's page", () => {
   const { at, buyer, seller, listed, open } = world();
@@ -11,7 +13,7 @@ describe.runIf(runBrowser)("the seller's page", () => {
     const { page, context } = await open(who, "/sell");
     await chooseNft(page);
     await page.getByLabel("What's the least you'd accept?").fill("1,000");
-    expect(await page.getByLabel("Minimum entrants").inputValue()).toBe("110");
+    expect(await page.getByLabel("Minimum entrants").inputValue()).toBe("55");
     await sees(page, "1,045 USDC");
     await page.getByLabel("Minimum entrants").fill("50");
     // The seller's own number stays, whatever they would accept now.
@@ -19,19 +21,110 @@ describe.runIf(runBrowser)("the seller's page", () => {
     expect(await page.getByLabel("Minimum entrants").inputValue()).toBe("50");
     await page.getByLabel("What's the least you'd accept?").fill("1,000");
     await sees(page, "That's less than the 1,000 USDC you want.");
-    await page.getByRole("button", { name: "Ask for 106 entrants" }).click();
+    await page.getByRole("button", { name: "Ask for 53 entrants" }).click();
     await sees(page, "1,007 USDC");
-    expect(await page.getByLabel("Minimum entrants").inputValue()).toBe("106");
+    expect(await page.getByLabel("Minimum entrants").inputValue()).toBe("53");
+    await page.getByRole("checkbox", { name: /Unlimited/ }).uncheck();
     await page.getByRole("group", { name: "Entry package" }).getByLabel("How many").fill("20");
-    await sees(page, "Offer at least 106 Entry packages, one for each entrant you need.");
+    await sees(page, "Offer at least 53 Entry packages, one for each entrant you need.");
     expect(await page.getByRole("button", { name: "List raffle" }).isDisabled()).toBe(true);
     await page.getByRole("button", { name: "Use our suggestion" }).click();
     await sees(page, "1,045 USDC");
-    await page.getByRole("button", { name: "Add Gold" }).click();
-    await page.getByRole("group", { name: "Gold package" }).waitFor();
-    await page.getByRole("button", { name: "Remove Gold" }).click();
-    await page.getByRole("group", { name: "Gold package" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Add Platinum" }).click();
+    await page.getByRole("group", { name: "Platinum package" }).waitFor();
+    await page.getByRole("button", { name: "Remove Platinum" }).click();
+    await page.getByRole("group", { name: "Platinum package" }).waitFor({ state: "detached" });
     await context.close();
+  }, 60_000);
+
+  it("sells without a limit unless the seller sets one, and tells buyers what that means", async () => {
+    const [who, fan] = [await seller(), await buyer(10_000n * USDC)];
+    await at.chain.mintArt(who);
+    const { page, context } = await open(who, "/sell");
+    await chooseNft(page);
+    await page.getByLabel("What's the least you'd accept?").fill("1000");
+    const unlimited = page.getByRole("checkbox", { name: /Unlimited/ });
+    expect(await unlimited.isChecked()).toBe(true);
+    expect(await page.getByLabel("How many").count()).toBe(0);
+    await sees(page, "No limit");
+    // A limit starts from numbers that fit the minimum, and the seller's price still holds.
+    await unlimited.uncheck();
+    expect(Number(await page.getByRole("group", { name: "Entry package" }).getByLabel("How many").inputValue())).toBeGreaterThan(0);
+    await sees(page, "If everything sells");
+    await sees(page, "1,045 USDC");
+    await unlimited.check();
+    await page.getByRole("button", { name: "List raffle" }).click();
+    await sees(page, "Your raffle is live.");
+    await sees(page, "Packages sold");
+    const id = BigInt(new URL(page.url()).pathname.split("/")[2]);
+    const listed = await at.chain.read(id);
+    expect(listed.packages.every(({ supply }) => supply === UNLIMITED)).toBe(true);
+    await context.close();
+
+    const visit = await open(fan, `/raffle/${id}`);
+    const said = await visit.page.locator("main").innerText();
+    expect(said).toContain("There's no limit on entries, so it gets smaller as more are sold.");
+    expect(said).not.toMatch(/sells out|every package sells|\d left/);
+    expect(said).toContain("4 entries, pay for 3");
+    // Far more than anyone needs at once is still one purchase, and after it they can go on.
+    await visit.page.getByRole("slider", { name: "How many" }).fill(String(MOST_AT_ONCE));
+    await sees(visit.page, "That's the most at once.");
+    expect(await visit.page.getByRole("button", { name: "One more" }).isDisabled()).toBe(true);
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: /^Buy for/ }).click();
+    await isIn(visit.page);
+    expect((await at.chain.read(id)).packages[0].sold).toBe(MOST_AT_ONCE);
+    await visit.page.getByRole("button", { name: "Buy more" }).click();
+    await visit.page.getByRole("button", { name: /^Buy for/ }).waitFor();
+    await visit.context.close();
+  }, 60_000);
+
+  it("limits only the packages that the seller gives a number", async () => {
+    const [who, fan] = [await seller(), await buyer(10_000n * USDC)];
+    await at.chain.mintArt(who);
+    const { page, context } = await open(who, "/sell");
+    await chooseNft(page);
+    await page.getByLabel("What's the least you'd accept?").fill("1000");
+    await page.getByRole("checkbox", { name: /Unlimited/ }).uncheck();
+    const howMany = (tier: string) => page.getByRole("group", { name: `${tier} package` }).getByLabel("How many");
+    await sees(page, "If everything sells");
+    await sees(page, "It ends sooner if everything sells.");
+    for (const tier of ["Bronze", "Silver"]) await howMany(tier).fill("");
+    // A space, as a phone's keyboard can leave behind, is nothing typed.
+    await howMany("Entry").fill(" ");
+    await howMany("Gold").fill("1");
+    // Nothing typed is no limit, and then it cannot sell out.
+    await sees(page, "No limit");
+    expect(await page.getByText("everything sells").count()).toBe(0);
+    // More people needed does not put a limit where there was none.
+    await page.getByLabel("Minimum entrants").fill("2");
+    await page.getByRole("button", { name: "Ask for 53 entrants" }).click();
+    expect(await howMany("Entry").inputValue()).toBe("");
+    await howMany("Gold").fill("0");
+    await sees(page, "Set how many Gold packages are for sale.");
+    await howMany("Gold").fill("1");
+    await page.getByRole("button", { name: "List raffle" }).click();
+    await sees(page, "Your raffle is live.");
+    const id = BigInt(new URL(page.url()).pathname.split("/")[2]);
+    const { minEntrants, packages } = await at.chain.read(id);
+    expect([minEntrants, ...packages.map(({ supply }) => supply)]).toEqual([53, UNLIMITED, UNLIMITED, UNLIMITED, 1]);
+    await context.close();
+
+    const visit = await open(fan, `/raffle/${id}`);
+    const card = (tier: string) => visit.page.locator("label.pack", { hasText: tier });
+    expect(await card("Gold").innerText()).toContain("1 left");
+    expect(await card("Entry").innerText()).not.toMatch(/left|Sold out/);
+    await sees(visit.page, "There's no limit on entries, so it gets smaller as more are sold.");
+    await choose(visit.page, "Gold");
+    await agree(visit.page);
+    await visit.page.getByRole("button", { name: "Buy for 200 USDC" }).click();
+    await isIn(visit.page);
+    await visit.page.getByRole("button", { name: "Buy more" }).click();
+    await card("Gold").getByText("Sold out").waitFor();
+    expect(await visit.page.locator("main").innerText()).not.toMatch(/sells out|every package sells/);
+    await choose(visit.page, "Silver");
+    await visit.page.getByRole("button", { name: "Buy for 100 USDC" }).waitFor();
+    await visit.context.close();
   }, 60_000);
 
   it("checks a pasted link at once, and says why an NFT cannot be raffled", async () => {
@@ -339,6 +432,7 @@ describe.runIf(runBrowser)("the seller's page", () => {
     const { page, wallet, context } = await open(who, "/sell");
     await chooseNft(page);
     await page.getByLabel("What's the least you'd accept?").fill("1000");
+    await page.getByRole("checkbox", { name: /Unlimited/ }).uncheck();
     await page.getByLabel("Minimum entrants").fill("50");
     let release = () => {};
     const held = new Promise<void>(done => (release = done));
@@ -354,14 +448,14 @@ describe.runIf(runBrowser)("the seller's page", () => {
     });
     await page.getByRole("button", { name: "List raffle" }).click();
     await sees(page, "Checking your NFT");
-    expect(await page.getByRole("button", { name: "Ask for 106 entrants" }).isDisabled()).toBe(true);
+    expect(await page.getByRole("button", { name: "Ask for 53 entrants" }).isDisabled()).toBe(true);
     expect(await page.getByLabel("Minimum entrants").isDisabled()).toBe(true);
     release();
     await sees(page, "Your raffle is live.");
     const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
     expect([...new Set(said)]).toEqual(["Checking your NFT", "Confirm in your wallet", "Listing your raffle"]);
     const id = BigInt(new URL(page.url()).pathname.split("/")[2]);
-    expect(await at.chain.read(id)).toMatchObject({ minEntrants: 50, packages: [{ price: 10n * USDC, supply: 140 }, {}, {}] });
+    expect(await at.chain.read(id)).toMatchObject({ minEntrants: 50, packages: [{ price: 20n * USDC, supply: 70 }, {}, {}, {}] });
     expect(wallet.asks()).toEqual(["eth_sendTransaction"]);
     await context.close();
   }, 60_000);

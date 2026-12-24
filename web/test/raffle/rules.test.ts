@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ListingTerms } from "@/lib/raffle/listing";
+import { TIERS, UNLIMITED } from "@/lib/raffle/raffle";
 import { termsProblem } from "@/lib/raffle/rules";
 
 const USDC = 1_000_000n;
@@ -20,6 +21,12 @@ describe("LABx's rules for a listing", () => {
     expect(problem({})).toBeNull();
     expect(problem({ endsAt: null })).toBeNull();
     expect(problem({ packages: [{ price: 1_990_000n, entries: 1, supply: 50 }] })).toBeNull();
+  });
+
+  it("accepts every package without a limit, as many as a raffle can have", () => {
+    const packages = TIERS.map((_, tier) => ({ price: BigInt(tier + 1) * USDC, entries: tier + 1, supply: UNLIMITED }));
+    expect(problem({ packages })).toBeNull();
+    expect(problem({ packages: [{ ...packages[0], supply: UNLIMITED + 1 }, ...packages.slice(1)] })).toBe("Offer fewer packages.");
   });
 
   it("needs a price of at least 1 USDC, in whole cents", () => {

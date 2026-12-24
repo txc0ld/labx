@@ -84,8 +84,15 @@ export default function HowItWorksPage() {
           <h3>What if too few people enter?</h3>
           <p>
             Every raffle needs a minimum number of entrants. If it ends with fewer, everyone gets a full refund and the seller gets the NFT
-            back. The seller can agree to fewer while it&apos;s still on sale. Your chance is never worse than the one you were shown for
-            every package sold.
+            back. The seller can agree to fewer while it&apos;s still on sale.
+          </p>
+        </section>
+        <section>
+          <h3>What are my chances?</h3>
+          <p>
+            Your entries out of all entries. A seller can limit how many there are of each package. If all of them have a limit, the page
+            shows your chance with every one sold, and it&apos;s never worse than that. If not, your chance gets smaller with every package
+            sold, and the page shows how it stands.
           </p>
         </section>
         <section>

@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
 import { describe, expect, it } from "vitest";
 import { visitor } from "./harness";
-import { agree, isIn, runBrowser, sees, world } from "./people";
+import { agree, choose, isIn, runBrowser, sees, USDC, world } from "./people";
 
 describe.runIf(runBrowser)("what people touch", () => {
   const { at, buyer, seller, listed, open } = world();
@@ -44,6 +44,28 @@ describe.runIf(runBrowser)("what people touch", () => {
     expect(await framed()).toBe(true);
     await page.keyboard.press("Home");
     expect(await amount(page)).toBe(1);
+    await context.close();
+  }, 60_000);
+
+  it("the slider ends at fifty, and says that there is more only when this buyer can have it", async () => {
+    // Of the 51 Entry packages one is kept for the second entrant.
+    const packages = [
+      { price: 5n * USDC, entries: 1, supply: 51 },
+      { price: 15n * USDC, entries: 4, supply: 51 }
+    ];
+    const id = await listed(await seller(), { minEntrants: 2, packages });
+    const { page, context } = await visitor(at.browser, at.site);
+    await page.goto(`/raffle/${id}`);
+    const more = page.getByText("That's the most at once. You can buy more after this.");
+    await slider(page).press("End");
+    expect(await amount(page)).toBe(50);
+    await sees(page, "50 entries for");
+    expect(await more.count()).toBe(0);
+    await choose(page, "Bronze");
+    await sees(page, "200 entries for");
+    // What a screen reader says for it.
+    expect(await page.getByRole("radio", { name: /^Bronze 15 USDC 4 entries, pay for 3 ?, 51 left$/ }).count()).toBe(1);
+    expect(await more.count()).toBe(1);
     await context.close();
   }, 60_000);
 

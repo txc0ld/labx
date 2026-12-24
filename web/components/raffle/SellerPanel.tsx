@@ -2,7 +2,7 @@
 
 import { encodeFunctionData } from "viem";
 import { raffleAbi, type Deployment } from "@/lib/raffle/contract";
-import { goesAhead, sales, sellerCanCancel, sellerCanGoAhead, sellerShare, type Raffle } from "@/lib/raffle/raffle";
+import { canSellOut, goesAhead, sales, sellerCanCancel, sellerCanGoAhead, sellerShare, type Raffle } from "@/lib/raffle/raffle";
 import { count, usdc } from "@/lib/site/format";
 import { untilSeen, whatHappened } from "@/lib/site/live";
 import { useTask } from "@/lib/site/task";
@@ -71,8 +71,10 @@ export function SellerPanel({
           <dd>{usdc(share)} USDC</dd>
         </div>
         <div>
-          <dt>Packages left</dt>
-          <dd>{raffle.packagesLeft.toLocaleString("en-US")}</dd>
+          <dt>{canSellOut(raffle) ? "Packages left" : "Packages sold"}</dt>
+          <dd>
+            {(canSellOut(raffle) ? raffle.packagesLeft : raffle.packages.reduce((sum, p) => sum + p.sold, 0)).toLocaleString("en-US")}
+          </dd>
         </div>
       </dl>
 

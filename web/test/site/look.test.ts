@@ -4,6 +4,7 @@ import { it } from "vitest";
 import { keccak256, toHex, type PrivateKeyAccount } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { ListingTerms } from "@/lib/raffle/listing";
+import { UNLIMITED } from "@/lib/raffle/raffle";
 import { suggestTerms } from "@/lib/raffle/suggest";
 import { raffleChain } from "../raffle/chain";
 import { misaligned } from "./alignment";
@@ -87,6 +88,13 @@ it.runIf(out)(
       for (const who of [alice, bob, carol]) await buy(drawing, who, 0n, 2);
       await chain.warp(2000);
       await site.runDraws();
+      const endless = await list({ minEntrants: 12, endsAt: null, packages: five.map(offer => ({ ...offer, supply: UNLIMITED })) });
+      for (const who of [alice, bob, carol]) await buy(endless, who, 0n, 2);
+      const mixed = await list({
+        minEntrants: 12,
+        packages: five.map((offer, tier) => (tier < 2 ? { ...offer, supply: UNLIMITED } : offer))
+      });
+      for (const who of [alice, bob]) await buy(mixed, who, 4n);
       await chain.mintArt(seller);
       await chain.mintArt(seller);
       await chain.mintUsdc(carol.address, 500n * USDC);
@@ -106,6 +114,9 @@ it.runIf(out)(
         "raffle-won-winner": { path: `/raffle/${won}`, who: bob, first: check },
         "raffle-won-seller": { path: `/raffle/${won}`, who: seller },
         "raffle-off-buyer": { path: `/raffle/${off}`, who: alice, first: check },
+        "raffle-unlimited": { path: `/raffle/${endless}`, who: carol },
+        "raffle-unlimited-visitor": { path: `/raffle/${endless}` },
+        "raffle-unlimited-seller": { path: `/raffle/${endless}`, who: seller },
         "buy-under-way": {
           path: `/raffle/${plenty}`,
           who: await buyer(100n * USDC),
@@ -140,6 +151,28 @@ it.runIf(out)(
         },
         sell: { path: "/sell", who: seller, first: fill },
         "sell-start": { path: "/sell" },
+        "sell-limited": {
+          path: "/sell",
+          who: seller,
+          first: async page => {
+            await fill(page);
+            await page.getByRole("checkbox", { name: /Unlimited/ }).uncheck();
+          }
+        },
+        "sell-mixed": {
+          path: "/sell",
+          who: seller,
+          first: async page => {
+            await fill(page);
+            await page.getByRole("checkbox", { name: /Unlimited/ }).uncheck();
+            for (const tier of ["Entry", "Bronze"])
+              await page
+                .getByRole("group", { name: `${tier} package` })
+                .getByLabel("How many")
+                .fill("");
+          }
+        },
+        "raffle-mixed": { path: `/raffle/${mixed}`, who: carol },
         "sell-less": {
           path: "/sell",
           who: seller,
