@@ -25,7 +25,10 @@ run() {
 case "${1:-}" in
   "") parts="contracts web chain" ;;
   all) parts="contracts sepolia faults web chain browser" ;;
-  *) run "$@" && exit ;;
+  *)
+    run "$@"
+    exit
+    ;;
 esac
 for part in $parts; do run "$part"; done
 echo "== all passed"
