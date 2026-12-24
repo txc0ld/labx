@@ -122,7 +122,7 @@ main { padding-block: clamp(1rem, 2.4vw, 2rem) clamp(3rem, 7vw, 6rem); outline: 
 .slide-thumb { position: absolute; inset: 4px auto 4px 4px; min-width: var(--thumb); width: calc(var(--thumb) + (100% - 8px - var(--thumb)) * var(--at)); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding-inline: 1.35rem; overflow: hidden; border-radius: 99px; background: var(--raised); box-shadow: var(--lift); color: var(--ink); white-space: nowrap; }
 .slide-end { position: absolute; inset: 0 1.4rem 0 auto; display: grid; place-items: center; color: #8d8c94; transition: opacity 0.2s; }
 .slide[data-full="true"] .slide-end { opacity: 0; }
-.slide:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 4px; }
+.slide:has(input:focus-visible:not([data-pressed])) { outline: 2px solid var(--ink); outline-offset: 4px; }
 
 /* --- buttons and links --- */
 

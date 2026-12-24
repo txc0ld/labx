@@ -36,9 +36,12 @@ describe.runIf(runBrowser)("what people touch", () => {
     // Beside the raised part it comes to the finger. The end of the track is all of them.
     await page.mouse.click(start.end - 4, start.y);
     expect(await amount(page)).toBe(19);
-    // The keyboard goes on from there, without another click.
+    // The keyboard goes on from there, without another click, and only then is there a frame around it.
+    const framed = () => page.locator(".amount .slide").evaluate(node => getComputedStyle(node).outlineStyle !== "none");
+    expect(await framed()).toBe(false);
     await page.keyboard.press("ArrowLeft");
     expect(await amount(page)).toBe(18);
+    expect(await framed()).toBe(true);
     await page.keyboard.press("Home");
     expect(await amount(page)).toBe(1);
     await context.close();

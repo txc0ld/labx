@@ -54,6 +54,8 @@ export function Slide({
     onGrab?.();
     event.currentTarget.setPointerCapture(event.pointerId);
     range.current!.focus({ preventScroll: true });
+    // The frame around it is for the keyboard. Browsers also draw it when a page sets the focus.
+    range.current!.dataset.pressed = "true";
     const room = event.currentTarget.clientWidth - 2 * EDGE - parseFloat(getComputedStyle(raised.current!).minWidth);
     const beside = event.clientX - raised.current!.getBoundingClientRect().right;
     const from = beside > 0 ? clamp(at + (beside + 20) / room) : at;
@@ -95,6 +97,8 @@ export function Slide({
         value={value}
         disabled={disabled}
         onChange={event => onChange(Number(event.target.value))}
+        onKeyDown={event => delete event.currentTarget.dataset.pressed}
+        onBlur={event => delete event.currentTarget.dataset.pressed}
       />
       <div className="slide-end" aria-hidden="true">
         {end}
