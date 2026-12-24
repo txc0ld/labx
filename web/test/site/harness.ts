@@ -1,10 +1,9 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { createServer } from "node:net";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import type { Hex, PrivateKeyAccount } from "viem";
 import { keccak256, toHex } from "viem";
-import { testKey, type RaffleChain } from "../raffle/chain";
+import { portOf, testKey, type RaffleChain } from "../raffle/chain";
 
 /**
  * The real built site on a local chain, seen through a real browser with a test wallet. Build it first:
@@ -12,22 +11,9 @@ import { testKey, type RaffleChain } from "../raffle/chain";
  */
 const DIST = ".next-test";
 
-async function freePort(): Promise<number> {
-  return new Promise((done, reject) => {
-    const server = createServer();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address() as { port: number };
-      server.close(() => done(port));
-    });
-  });
-}
-
 export async function startSite(chain: RaffleChain) {
   if (!existsSync(`${DIST}/BUILD_ID`)) throw new Error("Build the site for the local chain first. See test/site/harness.ts.");
-  const port = await freePort();
-  const url = `http://127.0.0.1:${port}`;
-  const server: ChildProcess = spawn("node_modules/.bin/next", ["start", "-H", "127.0.0.1", "-p", String(port)], {
+  const server = spawn("node_modules/.bin/next", ["start", "-H", "127.0.0.1", "-p", "0"], {
     stdio: ["ignore", "pipe", "pipe"],
     env: {
       ...process.env,
@@ -41,8 +27,9 @@ export async function startSite(chain: RaffleChain) {
       OPENSEA_API_KEY: ""
     }
   });
+  const url = `http://127.0.0.1:${await portOf(server)}`;
   let output = "";
-  for (const stream of [server.stdout, server.stderr]) stream?.on("data", chunk => (output += String(chunk)));
+  for (const stream of [server.stdout, server.stderr]) stream.on("data", chunk => (output += String(chunk)));
   for (let attempt = 0; ; attempt++) {
     const up = await fetch(url).then(
       response => response.ok,
