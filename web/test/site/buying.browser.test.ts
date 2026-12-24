@@ -87,6 +87,21 @@ describe.runIf(runBrowser)("buying a package", () => {
     await visit.context.close();
   }, 60_000);
 
+  it("never leaves a buyer waiting for nothing, whatever breaks", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const visit = await open(who, `/raffle/${await listed(other)}`);
+    await agree(visit.page);
+    // Browsers can refuse this in a page that is only half alive.
+    await visit.page.evaluate(
+      () => (navigator.locks.request = () => Promise.reject(new DOMException("Not allowed.", "InvalidStateError")))
+    );
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await sees(visit.page, "That didn't work. Look at your entries before you try again.");
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).waitFor();
+    expect(visit.wallet.asks()).toEqual([]);
+    await visit.context.close();
+  }, 60_000);
+
   it("goes back to where it was when the buyer says no", async () => {
     const [who, other] = [await buyer(), await seller()];
     const id = await listed(other);

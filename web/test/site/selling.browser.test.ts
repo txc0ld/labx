@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TERMS, testWallet, visitor } from "./harness";
+import { connect, TERMS, testWallet, visitor } from "./harness";
 import { chooseNft, runBrowser, sees, USDC, world } from "./people";
 
 describe.runIf(runBrowser)("the seller's page", () => {
@@ -14,6 +14,10 @@ describe.runIf(runBrowser)("the seller's page", () => {
     expect(await page.getByLabel("Minimum entrants").inputValue()).toBe("110");
     await sees(page, "1,045 USDC");
     await page.getByLabel("Minimum entrants").fill("50");
+    // The seller's own number stays, whatever they would accept now.
+    await page.getByLabel("What's the least you'd accept?").fill("900");
+    expect(await page.getByLabel("Minimum entrants").inputValue()).toBe("50");
+    await page.getByLabel("What's the least you'd accept?").fill("1,000");
     await sees(page, "That's less than the 1,000 USDC you want.");
     await page.getByRole("button", { name: "Ask for 106 entrants" }).click();
     await sees(page, "1,007 USDC");
@@ -45,6 +49,79 @@ describe.runIf(runBrowser)("the seller's page", () => {
     await link.fill(`https://etherscan.io/nft/${at.chain.art}/${mine}`);
     await page.getByText(`LABx Test Art #${mine}`).first().waitFor();
     await sees(page, "Verified by LABx");
+    await context.close();
+  }, 60_000);
+
+  it("goes by the link that stands in the field now, whichever is answered first", async () => {
+    const who = await seller();
+    const links: string[] = [];
+    for (const _ of [1, 2]) {
+      await at.chain.mintArt(who);
+      links.push(`https://opensea.io/item/ethereum/${at.chain.art}/${await at.chain.artCount()}`);
+    }
+    const { page, context } = await open(who, "/sell");
+    let release = () => {};
+    const held = new Promise<void>(done => (release = done));
+    let asked = 0;
+    await page.route("**/api/raffles/check", async route => {
+      if (++asked === 1) await held;
+      await route.continue();
+    });
+    const link = page.getByLabel(/paste a link/i);
+    const chosen = page.locator(".panel strong", { hasText: `LABx Test Art #${links[1].split("/").at(-1)}` });
+    await link.fill(links[0]);
+    await sees(page, "Checking it with a trusted source");
+    await link.fill(links[1]);
+    await chosen.waitFor();
+    const answered = page.waitForResponse("**/api/raffles/check");
+    release();
+    await answered;
+    await page.waitForTimeout(300);
+    expect(await chosen.isVisible()).toBe(true);
+    await context.close();
+  }, 60_000);
+
+  it("names the next thing that is missing, and knows whose NFT was chosen", async () => {
+    const [who, other] = [await seller(), await seller()];
+    await at.chain.mintArt(who);
+    const wallet = testWallet(at.chain, who);
+    const { page, context } = await visitor(at.browser, at.site, wallet);
+    const main = (name: string) => page.locator(".sell-side").getByRole("button", { name, exact: true });
+    await page.goto("/sell");
+    await main("Connect your wallet first").waitFor();
+    await connect(page);
+    await main("Choose your NFT first").waitFor();
+    await chooseNft(page);
+    await main("Set your price first").waitFor();
+    expect(await main("Set your price first").isDisabled()).toBe(true);
+    await page.getByLabel("What's the least you'd accept?").fill("100");
+    expect(await main("List raffle").isEnabled()).toBe(true);
+    await wallet.switchTo(other);
+    await main("Choose your NFT first").waitFor();
+    await wallet.switchTo(who);
+    await main("List raffle").waitFor();
+    await context.close();
+  }, 60_000);
+
+  it("says why a wallet was not connected, in words of LABx's own", async () => {
+    const wallet = testWallet(at.chain, await buyer());
+    const { page, context } = await visitor(at.browser, at.site, wallet);
+    await page.goto("/");
+    await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
+    const ask = () => page.getByRole("dialog").getByRole("button", { name: "Test Wallet" }).click();
+    wallet.refuseNext("eth_requestAccounts");
+    await ask();
+    await sees(page, "Cancelled. Nothing was shared.");
+    wallet.failAlways("eth_requestAccounts", { code: -32002, message: "Request of type 'wallet_requestPermissions' already pending" });
+    await ask();
+    await sees(page, "Your wallet is already waiting for your answer.");
+    wallet.failAlways("eth_requestAccounts", { code: -32603, message: "Cannot read properties of undefined" });
+    await ask();
+    await sees(page, "That didn't work. Try again.");
+    // The next visit to the window starts afresh.
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Connect wallet" }).click();
+    expect(await page.getByRole("dialog").getByRole("alert").count()).toBe(0);
     await context.close();
   }, 60_000);
 
@@ -143,12 +220,20 @@ describe.runIf(runBrowser)("the seller's page", () => {
       await held;
       await route.continue();
     });
+    // Everything that the main button says until the raffle's own page takes its place.
+    await page.evaluate(() => {
+      const said: string[] = ((window as unknown as { said: string[] }).said = []);
+      const main = document.querySelector(".sell-side .go")!;
+      new MutationObserver(() => said.push(main.textContent!)).observe(main, { childList: true, characterData: true, subtree: true });
+    });
     await page.getByRole("button", { name: "List raffle" }).click();
     await sees(page, "Checking your NFT");
     expect(await page.getByRole("button", { name: "Ask for 106 entrants" }).isDisabled()).toBe(true);
     expect(await page.getByLabel("Minimum entrants").isDisabled()).toBe(true);
     release();
     await sees(page, "Your raffle is live.");
+    const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
+    expect([...new Set(said)]).toEqual(["Checking your NFT", "Confirm in your wallet", "Listing your raffle"]);
     const id = BigInt(new URL(page.url()).pathname.split("/")[2]);
     expect(await at.chain.read(id)).toMatchObject({ minEntrants: 50, packages: [{ price: 10n * USDC, supply: 140 }, {}, {}] });
     expect(wallet.asks()).toEqual(["eth_sendTransaction"]);

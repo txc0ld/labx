@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { result } from "@/components/raffle/Status";
 import { onSale, RECOVERY_DELAY, standing, type Raffle, type Standing } from "@/lib/raffle/raffle";
 
 const NOW = 1_800_000_000;
@@ -46,5 +47,21 @@ describe("how a raffle stands", () => {
     const raffle = { ...listed, ...changes };
     expect(standing(raffle, NOW)).toEqual(stands);
     expect(onSale(raffle, NOW)).toBe(standing(raffle, NOW).is === "selling");
+  });
+
+  it("is told in one sentence that never says more than is known", () => {
+    const told = (changes: Partial<Raffle>, me?: typeof WINNER) => {
+      const stands = standing({ ...listed, ...changes }, NOW);
+      return stands.is === "selling" ? null : result(stands, me);
+    };
+    expect(told({})).toBeNull();
+    expect(told({ endsAt: NOW })).toBe("Picking the winner");
+    expect(told({ endsAt: NOW, entrants: 1 })).toBe("Not enough entrants, refunding everyone");
+    // Enough people were in. What failed is the draw.
+    expect(told({ phase: "drawing", since: NOW - RECOVERY_DELAY })).toBe("Called off, refunds on their way");
+    expect(told({ phase: "cancelled" })).toBe("Called off, refunds on their way");
+    expect(told({ phase: "cancelled", balance: 0n })).toBe("Called off and refunded");
+    expect(told({ phase: "drawn", winner: WINNER })).toBe("Won by 0x0000…00AA");
+    expect(told({ phase: "settled", winner: WINNER }, WINNER)).toBe("You won!");
   });
 });

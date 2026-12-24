@@ -7,14 +7,23 @@ import { bookProblems, holdings, winningEntry, type Holding, type Purchase } fro
 import { explorerLink, explorerNft, network } from "@/lib/raffle/deployments";
 import { sales, TIERS } from "@/lib/raffle/raffle";
 import { count, entries, short, usdc } from "@/lib/site/format";
+import type { Live } from "@/lib/site/live";
 import { useWallet } from "@/lib/wallet/useWallet";
+import { NotYet } from "../NotYet";
 import { Verified } from "./Artwork";
 
 const n = (value: bigint) => value.toLocaleString("en-US");
 const numbers = (first: bigint, last: bigint) => (first === last ? `Entry ${n(first)}` : `Entries ${n(first)} to ${n(last)}`);
 
+type Checks = {
+  item: RaffleItem;
+  purchases: Purchase[] | null;
+  /** How reading them goes. */
+  reading: Live<unknown>["at"];
+};
+
 /** Everything a visitor needs to check a raffle for themselves. A long list takes a while to draw, so it waits until it is opened. */
-export const CheckRaffle = memo(function CheckRaffle(all: { item: RaffleItem; purchases: Purchase[] | null }) {
+export const CheckRaffle = memo(function CheckRaffle(all: Checks) {
   const [open, setOpen] = useState(false);
   return (
     <details className="panel" onToggle={event => setOpen(event.currentTarget.open)}>
@@ -28,7 +37,7 @@ export const CheckRaffle = memo(function CheckRaffle(all: { item: RaffleItem; pu
 });
 
 /** All of it is worked out here, from the purchases. */
-function Checked({ item, purchases }: { item: RaffleItem; purchases: Purchase[] | null }) {
+function Checked({ item, purchases, reading }: Checks) {
   const { raffle, nft } = item;
   const { address } = useWallet();
   const won = winningEntry(raffle);
@@ -69,9 +78,7 @@ function Checked({ item, purchases }: { item: RaffleItem; purchases: Purchase[] 
         </li>
       </ul>
       {!held || !problems ? (
-        <p className="waiting" role="status">
-          Reading every purchase
-        </p>
+        <NotYet what="the purchases" at={reading === "failing" ? "failing" : "loading"} />
       ) : (
         <>
           {problems.length > 0 ? (

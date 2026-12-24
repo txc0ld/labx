@@ -13,7 +13,13 @@ export function Raffles({ initial }: { initial?: Snapshot<Api["GET /api/raffles"
   const { at, snapshot } = useLive("GET /api/raffles", "/api/raffles", { initial, seconds: 12 });
   const now = useChainTime(snapshot?.now ?? 0);
 
-  if (at !== "ready") return <NotYet what="the raffles" at={at} />;
+  if (at !== "ready") {
+    return (
+      <div className="panel">
+        <NotYet what="the raffles" at={at} />
+      </div>
+    );
+  }
   const { raffles, paused } = snapshot.data;
   const selling = raffles.filter(({ raffle }) => onSale(raffle, now)).sort((a, b) => a.raffle.endsAt - b.raffle.endsAt);
   const past = raffles.filter(({ raffle }) => !onSale(raffle, now));

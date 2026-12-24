@@ -35,7 +35,11 @@ export function MyRaffles({ deployment }: { deployment: Deployment }) {
     );
   }
   if (!raffles.snapshot || !account.snapshot) {
-    return <NotYet what="your raffles" at={raffles.at === "failing" || account.at === "failing" ? "failing" : "loading"} />;
+    return (
+      <div className="panel">
+        <NotYet what="your raffles" at={raffles.at === "failing" || account.at === "failing" ? "failing" : "loading"} />
+      </div>
+    );
   }
   const { funds, positions } = account.snapshot.data;
   const paidOut = (where: string) => (funds.owed > 0n ? "See above" : where);

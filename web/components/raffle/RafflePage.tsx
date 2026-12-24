@@ -53,7 +53,9 @@ export function RafflePage({
   if (at !== "ready") {
     return (
       <div className="narrow">
-        <NotYet what="the raffle" at={at} />
+        <div className="panel">
+          <NotYet what="the raffle" at={at} />
+        </div>
       </div>
     );
   }
@@ -123,7 +125,7 @@ export function RafflePage({
         )}
       </div>
       <div className="raffle-more">
-        <CheckRaffle item={item} purchases={list} />
+        <CheckRaffle item={item} purchases={list} reading={purchases.at} />
         <p className="small soft">
           Raffle {id}, sold by {short(raffle.seller)}. LABx keeps {raffle.feeBps / 100}% of its sales. Its terms can&apos;t change.
         </p>

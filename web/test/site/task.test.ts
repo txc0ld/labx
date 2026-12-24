@@ -54,7 +54,11 @@ describe("something a visitor has started", () => {
   it("lets a newer question take the place of an older one, whichever is answered first", async () => {
     const { now, run, clear } = shown();
     const [oldest, old, fresh] = [job(), job(), job()];
-    const answers = [oldest, old, fresh].map(({ work }, i) => run({ what: "check", says: `Question ${i}`, work, instead: true }));
+    const voices: ((says: string) => void)[] = [];
+    const answers = [oldest, old, fresh].map(({ work }, i) =>
+      run({ what: "check", says: `Question ${i}`, work: say => (voices.push(say), work()), instead: true })
+    );
+    voices[0]("The oldest one is still busy.");
     oldest.end("the oldest answer");
     old.fail(new Error("The old one failed."));
     expect(await answers[0]).toBeNull();

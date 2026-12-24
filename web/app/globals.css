@@ -134,14 +134,14 @@ main { padding-block: var(--gap) calc(2 * var(--part)); outline: none; }
 .footer a:hover, .footer a[aria-current] { color: var(--ink); text-decoration: underline; text-underline-offset: 0.35em; text-decoration-thickness: 1px; }
 
 /* A dot that says how something stands: on, important, or neither. */
-.lamp, .status::before, .lit::before, .notice::before, .points li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--soft); }
+.lamp, .status::before, .lit::before, .notice::before, .points li::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--soft); }
 .lamp.on, .status[data-lamp="on"]::before, .lit::before, .notice.good::before { background: var(--green); }
 .status[data-lamp="red"]::before, .notice.bad::before { background: var(--red); }
 /* A small oval with a lamp. */
 .status { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 1.75rem; padding: 0.25rem 0.75rem; border: 1.5px solid var(--edge); border-radius: var(--r-round); color: var(--text); font-size: var(--t-label); line-height: 1.25; letter-spacing: 0.05em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
 /* Words with a lamp. It stays beside their first line. */
-.lit, .notice, .points li { display: grid; grid-template-columns: 7px minmax(0, 1fr); gap: 0.5rem 0.75rem; }
-.lit::before, .notice::before, .points li::before { margin-top: calc((1lh - 7px) / 2); }
+.lit, .notice, .points li { display: grid; grid-template-columns: 6px minmax(0, 1fr); gap: 0.5rem 0.75rem; }
+.lit::before, .notice::before, .points li::before { margin-top: calc((1lh - 6px) / 2); }
 
 /* --- recessed tracks with a raised part: switches between a few things, sliders, the main button --- */
 
@@ -150,7 +150,7 @@ main { padding-block: var(--gap) calc(2 * var(--part)); outline: none; }
 .choice a, .choice label { position: relative; display: flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: var(--h-button); padding: 0 1.25rem; border-radius: var(--r-round); color: #403f44; font-size: var(--t-label); letter-spacing: 0.07em; text-align: center; text-decoration: none; text-transform: uppercase; white-space: nowrap; cursor: pointer; transition: color 0.2s; }
 .choice a:hover, .choice label:hover { color: var(--ink); }
 .choice a[aria-current], .choice label:has(input:checked) { background: var(--raised); box-shadow: var(--lift); color: var(--ink); }
-.choice a[aria-current]::before, .choice label:has(input:checked)::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
+.choice a[aria-current]::before, .choice label:has(input:checked)::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
 .choice label:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 3px; }
 
 .slide { --thumb: 5rem; position: relative; height: var(--h-track); border-radius: var(--r-round); background: var(--track); box-shadow: var(--cut); cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
