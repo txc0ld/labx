@@ -1,6 +1,15 @@
 # Security
 
-What protects a raffle, who can do what, and what remains. This is not a formal audit. [The contract's design](docs/build/raffle-v4-20261224.md) has the full list of rules and limits.
+What protects a raffle, who can do what, and what remains. This is not a formal audit. The tests in `contracts/test/v4` prove what is said here about the contract, with the real tokens, with hostile ones, and with the contract broken on purpose.
+
+## What always holds
+
+- A raffle ends once. Either the winner has the NFT and the seller the sales minus LABx's share, or every buyer gets back exactly what they paid and the seller gets the NFT back.
+- The contract holds the NFT and the USDC of every raffle that is not over.
+- Nothing about a raffle changes after it is listed. Nobody can buy after its end, and it cannot be drawn before its end, or below its minimum unless the seller went ahead.
+- The winner follows only from Chainlink's number and the purchases, which are final once the draw is requested. There is one request for each raffle. An answer after three days is ignored, so nobody can choose between a result and a refund.
+- Once its sales are over, anyone can bring a raffle to its end without LABx. A pause stops no draw, payout or refund.
+- A payment that cannot be delivered waits for its owner. An NFT that cannot be delivered for three days leads to refunds. Neither holds up anybody else.
 
 ## Who can do what
 
@@ -25,9 +34,13 @@ What protects a raffle, who can do what, and what remains. This is not a formal 
 
 ## What remains
 
-- A collection can stop its tokens from moving, or lie about who owns them. Only listing verified collections helps against that. If a prize cannot be sent for three days, everyone is refunded.
+- A collection can stop its tokens from moving, lie about who owns them, or take one back later. Only listing verified collections helps against that.
 - One person can use several wallets, and a seller can buy from their own raffle with another one, for LABx's 5%. No contract can prevent that. The site states a buyer's chance as if every package sells.
-- The raffles depend on USDC, Chainlink and Ethereum. Circle can block an address. A payment it blocks waits in the contract for its owner.
+- A buyer's money is held while the raffle sells, for at most 180 days. After that anyone can end every wait: at once if the raffle is below its minimum, and after three days if nobody draws, Chainlink does not answer or the NFT cannot be delivered.
+- A wallet that is a contract receives the NFT it wins, whether or not it can move it on.
+- An NFT sent to the contract without a listing starts no raffle. The Safe can send it back with `returnStrayNft`.
+- If the Safe changes where LABx's fee goes while a payment to the old address is held, that payment still belongs to the old address.
+- The raffles depend on USDC, Chainlink and Ethereum. Circle can block an address. A payment it blocks waits in the contract for its owner. If Chainlink retires its contract, raffles that wait for a draw end in refunds, and a new raffle contract is needed.
 - The older contract on Ethereum is paused and unused, and holds nothing.
 
 ## Reporting a problem
