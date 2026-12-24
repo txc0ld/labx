@@ -58,11 +58,17 @@ describe.runIf(runBrowser)("a raffle, as its people see it", () => {
     await at.chain.warp(8 * 86_400);
     expect(await at.site.runDraws()).toMatchObject({ result: "done", steps: 1 });
     await sees(winners[0].page, "Picking the winner");
+    for (const { page } of winners) await expect.poll(() => page.locator("svg.drawing").count(), { timeout: 10_000 }).toBe(1);
     await at.chain.answer(1n);
     await at.site.runDraws();
     await sees(winners[1].page, "You won!");
     await sees(winners[1].page, "The NFT is in your wallet.");
     await sees(winners[0].page, "Not this time.");
+    // Whoever stayed on the page sees the result, and no longer that they are in.
+    for (const { page } of winners) {
+      expect(await page.getByRole("heading", { name: "You're in." }).count()).toBe(0);
+      expect(await page.locator("svg.drawing").count()).toBe(1);
+    }
     await sees(shop.page, "It has been paid out.");
     const { tokenId } = await at.chain.read(id);
     expect(await at.chain.ownerOf(tokenId, at.chain.art)).toBe(second.address);

@@ -334,8 +334,10 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
         <p className="small soft">
           After LABx&apos;s {feeBps / 100}% of sales. If the raffle is called off, you get your NFT back instead.
         </p>
+        <p className="sr" aria-live="polite">
+          {busy}
+        </p>
         <div aria-live="polite" className="stack">
-          {busy && <p className="sr">{busy}</p>}
           {below && wanted && packages && (
             <div className="notice bad">
               <p>That&apos;s less than the {usdc(wanted)} USDC you want.</p>

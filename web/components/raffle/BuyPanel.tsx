@@ -54,6 +54,8 @@ export function BuyPanel({
   const busy = step.name === "wallet" || step.name === "working";
 
   if (step.name === "done") {
+    // Once there is a result, that is all that counts.
+    if (raffle.phase !== "open" && raffle.phase !== "drawing") return null;
     return (
       <section className="panel" aria-live="polite">
         <h2>You&apos;re in.</h2>
@@ -75,8 +77,8 @@ export function BuyPanel({
             </button>
           </div>
         )}
-        {/* It closes over the ball that has just been added. */}
-        <Machine picture={picture} />
+        {/* It closes over the ball that has just been added. After the end the draw has a machine of its own. */}
+        {selling && <Machine picture={picture} />}
       </section>
     );
   }
@@ -192,9 +194,6 @@ export function BuyPanel({
               <Icon name="ticket" />
               <span>{quantity.toLocaleString("en-US")}</span>
             </Slide>
-            <span className="sr" aria-live="polite">
-              {said}
-            </span>
             <button
               type="button"
               className="btn round"
@@ -248,8 +247,10 @@ export function BuyPanel({
                 : "Connect wallet to enter"}
       </Go>
 
+      <p className="sr" aria-live="polite">
+        {busy ? step.says : said}
+      </p>
       <div aria-live="polite" className="stack">
-        {busy && <p className="sr">{step.says}</p>}
         {short && !busy && (
           <p className="notice">
             <span>

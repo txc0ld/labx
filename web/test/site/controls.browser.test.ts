@@ -106,7 +106,7 @@ describe.runIf(runBrowser)("what people touch", () => {
     const button = page.getByRole("button", { name: "Confirm in your wallet" });
     await button.waitFor();
     expect(await button.evaluate(node => node === document.activeElement)).toBe(true);
-    expect(await page.locator("[aria-live] .sr", { hasText: "Confirm in your wallet" }).count()).toBe(1);
+    expect(await page.locator(".sr[aria-live]", { hasText: "Confirm in your wallet" }).count()).toBe(1);
     // Pressing it again asks for nothing more.
     await page.keyboard.press("Enter");
     done();

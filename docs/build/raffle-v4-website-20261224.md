@@ -129,4 +129,4 @@ Not covered: a real phone through WalletConnect, and OpenSea's real service, whi
 
 ## Live on Sepolia
 
-On 24 December the finished site, built for Sepolia and running on a local machine, took a real raffle from listing to payout on the final contract, in a real browser with test wallets. It first failed to list: refusals inside bundled reads were taken for an outage, which the local chain had not shown. That was fixed, and the test chain now bundles its reads too. The transactions are in [the contract's document](raffle-v4-20261224.md#evidence).
+On 24 December the finished site, built for Sepolia and running on a local machine, took a real raffle from listing to payout on the final contract, in a real browser with test wallets. It first failed to list: refusals inside bundled reads were taken for an outage, which the local chain had not shown. That was fixed, and the test chain now bundles its reads too. Four more raffles followed, each after a round of changes, and all were paid out. The transactions of the first are in [the contract's document](raffle-v4-20261224.md#evidence).
