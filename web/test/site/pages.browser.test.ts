@@ -184,7 +184,7 @@ describe.runIf(runBrowser)("every page", () => {
       await page.goto("/");
       await sees(page, "The raffles can't be loaded right now. Trying again.");
       await page.goto("/raffle/1");
-      await sees(page, "Loading the raffle");
+      await sees(page, "The raffle can't be loaded right now. Trying again.");
       await page.goto("/rules");
       await sees(page, "Purchases are final");
       await context.close();

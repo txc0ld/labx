@@ -9,6 +9,7 @@ import {
   type TypedDataDefinition
 } from "viem";
 import { network, publicNode } from "@/lib/raffle/deployments";
+import { Trouble, words } from "@/lib/trouble";
 
 /**
  * The visitor's wallet. One small store for the whole page. It never asks a wallet for anything on its own: a wallet that
@@ -17,27 +18,26 @@ import { network, publicNode } from "@/lib/raffle/deployments";
 
 export type BrowserWallet = { id: string; name: string; icon: string | null; provider: EIP1193Provider };
 
-export type WalletState = {
-  /** "starting" until it is known whether a wallet was connected before. */
-  status: "starting" | "none" | "connected";
-  address: Address | null;
-  chainId: number | null;
+/** Whose wallet is connected. "starting" until it is known whether one was connected before. */
+type Visitor = { status: "starting" | "none"; address: null } | { status: "connected"; address: Address };
+type Around = {
   /** The wallets installed in this browser. */
   browserWallets: readonly BrowserWallet[];
   /** Whether the window for choosing a wallet is open. */
   choosing: boolean;
 };
+export type WalletState = Visitor & Around;
 
 export const PHONE = "phone";
 const PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;
 /** Whether phone wallets can be used at all. */
 export const phoneWallets = Boolean(PROJECT_ID);
 
-const initial: WalletState = { status: "starting", address: null, chainId: null, browserWallets: [], choosing: false };
-let state = initial;
+const initial: WalletState = { status: "starting", address: null, browserWallets: [], choosing: false };
+let state: WalletState = initial;
 const listeners = new Set<() => void>();
 
-function set(next: Partial<WalletState>) {
+function set(next: Visitor | Partial<Around>) {
   state = { ...state, ...next };
   for (const listener of listeners) listener();
 }
@@ -76,13 +76,14 @@ function remembered(): string | null {
 type Connection = { id: string; provider: EIP1193Provider; leave: () => void };
 let connection: Connection | null = null;
 
-function adopt(id: string, provider: EIP1193Provider, accounts: readonly string[], chainId: number) {
+const connected = (account: string): Visitor => ({ status: "connected", address: getAddress(account) });
+const nobody: Visitor = { status: "none", address: null };
+
+function adopt(id: string, provider: EIP1193Provider, accounts: readonly string[]) {
   connection?.leave();
-  const onAccounts = (next: readonly string[]) => (next[0] ? set({ address: getAddress(next[0]) }) : forget());
-  const onChain = (next: string) => set({ chainId: Number(next) });
+  const onAccounts = (next: readonly string[]) => (next[0] ? set(connected(next[0])) : forget());
   const onDisconnect = () => forget();
   provider.on("accountsChanged", onAccounts);
-  provider.on("chainChanged", onChain);
   // A browser wallet also says this when it only lost its own connection.
   if (id === PHONE) provider.on("disconnect", onDisconnect);
   connection = {
@@ -90,23 +91,18 @@ function adopt(id: string, provider: EIP1193Provider, accounts: readonly string[
     provider,
     leave() {
       provider.removeListener("accountsChanged", onAccounts);
-      provider.removeListener("chainChanged", onChain);
       provider.removeListener("disconnect", onDisconnect);
     }
   };
   remember(id);
-  set({ status: "connected", address: getAddress(accounts[0]), chainId });
+  set(connected(accounts[0]));
 }
 
 function forget() {
   connection?.leave();
   connection = null;
   remember(null);
-  set({ status: "none", address: null, chainId: null });
-}
-
-async function chainOf(provider: EIP1193Provider): Promise<number> {
-  return Number(await provider.request({ method: "eth_chainId" }));
+  set(nobody);
 }
 
 // --- finding and connecting wallets ---
@@ -147,7 +143,7 @@ function loadPhone() {
   return phone;
 }
 
-type Found = { provider: EIP1193Provider; accounts: readonly string[]; chainId: number };
+type Found = { provider: EIP1193Provider; accounts: readonly string[] };
 
 /** Counts the times a wallet was looked for. An answer that comes after a newer question is not used. */
 let latest = 0;
@@ -155,17 +151,16 @@ let latest = 0;
 /** Asks one wallet and adopts it. Returns false when another wallet was chosen or this one was let go meanwhile. */
 async function connectWith(id: string, ask: () => Promise<Found>): Promise<boolean> {
   const mine = ++latest;
-  const { provider, accounts, chainId } = await ask();
+  const { provider, accounts } = await ask();
   if (mine !== latest) return false;
-  if (!accounts[0]) throw new Error("Your wallet didn't share an address. Unlock it and try again.");
-  adopt(id, provider, accounts, chainId);
+  if (!accounts[0]) throw new Trouble("Your wallet didn't share an address. Unlock it and try again.");
+  adopt(id, provider, accounts);
   return true;
 }
 
 const asPhone = (provider: Awaited<ReturnType<typeof loadPhone>>): Found => ({
   provider: provider as unknown as EIP1193Provider,
-  accounts: provider.accounts,
-  chainId: provider.chainId
+  accounts: provider.accounts
 });
 
 /** Finds the wallet that was connected before, without asking anyone anything. */
@@ -180,7 +175,7 @@ async function restore(id: string) {
   for (let waited = 0; waited < 2000 && !browserWallet(id); waited += 50) await pause(50);
   const provider = browserWallet(id)?.provider;
   if (!provider) throw new Error("That wallet is not here.");
-  return { provider, accounts: await provider.request({ method: "eth_accounts" }), chainId: await chainOf(provider) };
+  return { provider, accounts: await provider.request({ method: "eth_accounts" }) };
 }
 
 let started = false;
@@ -191,7 +186,7 @@ export function start() {
   started = true;
   discover();
   const id = remembered();
-  if (!id) return set({ status: "none" });
+  if (!id) return set(nobody);
   const mine = latest + 1;
   connectWith(id, () => restore(id)).catch(() => mine === latest && forget());
 }
@@ -200,8 +195,8 @@ export function start() {
 export function connectBrowserWallet(id: string): Promise<boolean> {
   return connectWith(id, async () => {
     const provider = browserWallet(id)?.provider;
-    if (!provider) throw new Error("That wallet isn't there any more. Reload the page and try again.");
-    return { provider, accounts: await provider.request({ method: "eth_requestAccounts" }), chainId: await chainOf(provider) };
+    if (!provider) throw new Trouble("That wallet isn't there any more. Reload the page and try again.");
+    return { provider, accounts: await provider.request({ method: "eth_requestAccounts" }) };
   });
 }
 
@@ -239,7 +234,7 @@ const codeOf = (error: unknown) =>
     .map(({ code, data }) => data?.originalError?.code ?? code)
     .find(code => typeof code === "number");
 
-const says = (error: unknown, words: RegExp) => layers(error).some(({ message }) => typeof message === "string" && words.test(message));
+const says = (error: unknown, what: RegExp) => layers(error).some(({ message }) => typeof message === "string" && what.test(message));
 
 /** Whether the person said no. Nothing vaguer counts, because that can also come after a payment has gone out. */
 function saidNo(error: unknown): boolean {
@@ -248,11 +243,16 @@ function saidNo(error: unknown): boolean {
   return says(error, /user (rejected|denied|declined|cancell?ed)|(rejected|denied|declined|cancell?ed) by (the )?user/i);
 }
 
-/** Whether connecting ended because the person said no, or closed the phone wallet's window. That is not a problem to report. */
-export const closedWindow = (error: unknown) => saidNo(error) || says(error, /connection request reset/i);
+/** Why a wallet was not connected, in words for the person. Closing the phone wallet's window is a no, too. */
+export function notConnected(error: unknown): string {
+  if (saidNo(error) || says(error, /connection request reset/i)) return "Cancelled. Nothing was shared.";
+  // An earlier question, whose window was closed or got lost behind the page.
+  if (codeOf(error) === -32002) return "Your wallet is already waiting for your answer. Open it to confirm.";
+  return words(error);
+}
 
 /** A request that did not end with a yes, in words for the person. Only "unclear" leaves open whether something was sent. */
-export class WalletProblem extends Error {
+export class WalletProblem extends Trouble {
   constructor(
     readonly kind: "no" | "not-ready" | "not-sent" | "refused" | "unclear",
     message: string,
@@ -280,10 +280,14 @@ export function problemOf(error: unknown): WalletProblem {
   return new WalletProblem("unclear", "Your wallet's answer didn't arrive.", error);
 }
 
+async function chainOf(provider: EIP1193Provider): Promise<number> {
+  return Number(await provider.request({ method: "eth_chainId" }));
+}
+
 /** Has the wallet use LABx's network, and adds it to a wallet that does not know it. */
 async function ensureNetwork(provider: EIP1193Provider): Promise<void> {
   const { chain, name, explorer } = network;
-  if ((await chainOf(provider)) === chain.id) return set({ chainId: chain.id });
+  if ((await chainOf(provider)) === chain.id) return;
   const chainId = numberToHex(chain.id);
   try {
     await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
@@ -297,7 +301,6 @@ async function ensureNetwork(provider: EIP1193Provider): Promise<void> {
     });
   }
   if ((await chainOf(provider)) !== chain.id) throw new WalletProblem("not-ready", `Switch your wallet to ${name} and try again.`);
-  set({ chainId: chain.id });
 }
 
 /** The wallet, ready to act for exactly this account on LABx's network. */

@@ -45,6 +45,13 @@ const MISTAKES: [what: string, file: string, code: string, says: RegExp][] = [
     "export const a = (chain: any) => chain.client.waitForTransactionReceipt({});",
     /can overlook the block/
   ],
+  [
+    "a wait and a problem that can contradict each other",
+    "components/Go.tsx",
+    'import { useState } from "react";\nexport function A() {\n  const [busy] = useState(false);\n  return busy;\n}',
+    /useTask\(\)/
+  ],
+  ["a page that shows a technical error", "components/Go.tsx", "export const a = (error: Error) => error.message;", /words\(error\)/],
   ["a promise nobody waits for", "lib/server/runner.ts", "export function a() {\n  Promise.resolve(1);\n}", /promise/i]
 ];
 

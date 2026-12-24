@@ -19,6 +19,35 @@ type SignedAttempt = { kind: "signed"; order: Order; signature: Hex; asked?: tru
 /** Sent from the buyer's own wallet. No hash yet means the wallet had been asked and had not answered. */
 type OwnAttempt = { kind: "own"; hash: Hex | null };
 
+/** What the chain shows of a buyer in a raffle, all of it at one moment. */
+export type Seen = {
+  entries: bigint;
+  /** Whether the payment of a signed purchase has been used. */
+  used: boolean;
+  /** Unix seconds. */
+  time: number;
+};
+
+/**
+ * What became of a purchase.
+ * - "in": its entries are there.
+ * - "closed": its payment was used, but without giving entries, so it can never be charged again. It was cancelled with USDC,
+ *   or the chain has taken back an earlier purchase.
+ * - "expired": it was not charged and never will be.
+ * - "open": it can still arrive.
+ */
+export type Fate = "in" | "closed" | "expired" | "open";
+
+export function fateOf(attempt: Attempt, seen: Seen): Fate {
+  const arrived = seen.entries >= attempt.before + attempt.adds;
+  // One from the buyer's wallet is known by its transaction, but the wallet can have replaced that with a faster one, or never
+  // have told the page. Its entries are what counts.
+  if (attempt.kind === "own") return arrived ? "in" : "open";
+  // Entries can be from another purchase. A signed one is known by its own payment, and they come in the same moment.
+  if (seen.used) return arrived ? "in" : "closed";
+  return seen.time < Number(attempt.order.validBefore) ? "open" : "expired";
+}
+
 const keyOf = (id: bigint, buyer: Address) => `labx.purchase.${network.deployment?.raffle}.${id}.${buyer}`;
 
 export function keepAttempt(id: bigint, buyer: Address, attempt: Attempt): void {

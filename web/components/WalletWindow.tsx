@@ -1,48 +1,51 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useTask } from "@/lib/site/task";
 import { useWallet } from "@/lib/wallet/useWallet";
-import { chooseWallet, closedWindow, connectBrowserWallet, connectPhoneWallet, installedWallets, phoneWallets } from "@/lib/wallet/wallet";
+import {
+  chooseWallet,
+  connectBrowserWallet,
+  connectPhoneWallet,
+  installedWallets,
+  notConnected,
+  PHONE,
+  phoneWallets
+} from "@/lib/wallet/wallet";
 import { Icon } from "./Icon";
 
 /** Where a visitor picks a wallet. One for the whole site, opened with chooseWallet(). */
 export function WalletWindow() {
   const { choosing } = useWallet();
   const window = useRef<HTMLDialogElement>(null);
-  const [asking, setAsking] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const latest = useRef(0);
+  const { task, run, clear, busy } = useTask<string>();
   const wallets = choosing ? installedWallets() : [];
 
   useEffect(() => {
     if (choosing && !window.current?.open) window.current?.showModal();
     if (!choosing && window.current?.open) window.current.close();
   }, [choosing]);
+  // What went wrong is told in here, also when this had to make room for the phone wallet's own window.
+  useEffect(() => {
+    if (task.at === "problem") chooseWallet();
+  }, [task]);
 
-  async function connect(name: string, ask: () => Promise<boolean>) {
-    const mine = ++latest.current;
-    setAsking(name);
-    setProblem(null);
-    try {
-      if (await ask()) chooseWallet(false);
-    } catch (error) {
-      // Another wallet was chosen since.
-      if (mine !== latest.current) return;
-      setProblem(
-        closedWindow(error) ? "Cancelled. Nothing was shared." : error instanceof Error ? error.message : "That didn't work. Try again."
-      );
-      chooseWallet();
-    } finally {
-      if (mine === latest.current) setAsking(null);
-    }
-  }
+  const connect = (id: string, says: string, ask: () => Promise<boolean>) =>
+    run({
+      what: id,
+      says,
+      work: async () => void ((await ask()) && chooseWallet(false)),
+      explain: notConnected,
+      // Someone who does not get on with one wallet can choose another.
+      instead: true
+    });
 
   return (
     <dialog
       ref={window}
       aria-labelledby="wallet-window-title"
       onClose={() => {
-        setProblem(null);
+        clear();
         chooseWallet(false);
       }}
       onClick={event => event.target === event.currentTarget && event.currentTarget.close()}
@@ -60,24 +63,24 @@ export function WalletWindow() {
               key={id}
               type="button"
               className="wallet"
-              aria-busy={asking === name}
-              onClick={() => connect(name, () => connectBrowserWallet(id))}
+              aria-busy={busy(id) !== null}
+              onClick={() => void connect(id, `Open ${name} to confirm`, () => connectBrowserWallet(id))}
             >
               <span className="knob">
                 {/* The picture comes with the wallet, as data. */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {icon ? <img src={icon} alt="" /> : <Icon name="wallet" />}
               </span>
-              {asking === name ? `Open ${name} to confirm` : name}
+              {busy(id) ?? name}
             </button>
           ))}
           {phoneWallets && (
             <button
               type="button"
               className="wallet"
-              aria-busy={asking === "phone"}
+              aria-busy={busy(PHONE) !== null}
               onClick={() =>
-                connect("phone", async () => {
+                void connect(PHONE, "Waiting for your phone", () => {
                   // Its own window has to be on top.
                   chooseWallet(false);
                   return connectPhoneWallet();
@@ -88,7 +91,7 @@ export function WalletWindow() {
                 <Icon name="phone" />
               </span>
               <span>
-                Wallet on a phone
+                {busy(PHONE) ?? "Wallet on a phone"}
                 <small>Scan a code, or open your wallet app</small>
               </span>
             </button>
@@ -102,9 +105,9 @@ export function WalletWindow() {
             </a>
           </p>
         )}
-        {problem && (
+        {task.at === "problem" && (
           <p className="notice" role="alert">
-            {problem}
+            {task.says}
           </p>
         )}
         <p className="small soft">Connecting only shares your address. Nothing moves until you confirm it in your wallet.</p>

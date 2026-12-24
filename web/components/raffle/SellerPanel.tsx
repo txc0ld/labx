@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
 import { encodeFunctionData } from "viem";
 import { raffleAbi, type Deployment } from "@/lib/raffle/contract";
 import { goesAhead, sales, sellerCanCancel, sellerCanGoAhead, sellerShare, type Raffle } from "@/lib/raffle/raffle";
 import { count, usdc } from "@/lib/site/format";
-import { until, wentThrough, whatHappened } from "@/lib/site/live";
+import { untilSeen, whatHappened } from "@/lib/site/live";
+import { useTask } from "@/lib/site/task";
+import { Trouble } from "@/lib/trouble";
 import { sendTransaction } from "@/lib/wallet/wallet";
 import { Go } from "../Go";
-import { LocalTime } from "./Progress";
+import { LocalTime } from "./Status";
 
 /** What a seller sees of their own raffle while it sells: where it stands and what they can do. */
 export function SellerPanel({
@@ -23,42 +24,39 @@ export function SellerPanel({
   /** The raffle, freshly read. */
   readRaffle: () => Promise<Raffle | null>;
 }) {
-  const [busy, setBusy] = useState<{ call: "goAhead" | "cancel"; says: string } | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { task, run, busy } = useTask<"goAhead" | "cancel">();
   const sold = sales(raffle);
   const share = sellerShare(sold, raffle.feeBps);
   const met = goesAhead(raffle);
   const people = count(raffle.entrants, "entrant");
 
-  async function act(call: "goAhead" | "cancel") {
-    if (busy) return;
-    setProblem(null);
-    setBusy({ call, says: "Confirm in your wallet" });
-    try {
-      const data = encodeFunctionData({ abi: raffleAbi, functionName: call, args: [raffle.id] });
-      const hash = await sendTransaction(raffle.seller, { to: deployment.raffle, data });
-      setBusy({ call, says: "Waiting for the network" });
-      const changed = await until(async () => {
-        const next = await readRaffle();
-        if (next && (next.phase !== raffle.phase || next.endsAt !== raffle.endsAt || next.minimumWaived !== raffle.minimumWaived))
-          return true;
-        await wentThrough(hash);
-        return false;
-      }, 180);
-      if (!changed) setProblem("This is taking longer than usual. Reload the page in a minute.");
-    } catch (error) {
-      setProblem(whatHappened(error, "Nothing changed.", "Look at this page again in a minute to see whether it went through."));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const asked = (call: "goAhead" | "cancel") => ({
+  const act = (what: "goAhead" | "cancel") =>
+    run({
+      what,
+      says: "Confirm in your wallet",
+      async work(say) {
+        const data = encodeFunctionData({ abi: raffleAbi, functionName: what, args: [raffle.id] });
+        const hash = await sendTransaction(raffle.seller, { to: deployment.raffle, data });
+        say("Waiting for the network");
+        const changed = async () => {
+          const next = await readRaffle();
+          return next && (next.phase !== raffle.phase || next.endsAt !== raffle.endsAt || next.minimumWaived !== raffle.minimumWaived);
+        };
+        if (!(await untilSeen(hash, changed, 180))) throw new Trouble("This is taking longer than usual. Reload the page in a minute.");
+      },
+      explain: error => whatHappened(error, "Nothing changed.", "Look at this page again in a minute to see whether it went through.")
+    });
+  const button = (what: "goAhead" | "cancel") => ({
     // The one that was pressed keeps the keyboard's focus.
-    "aria-busy": busy?.call === call,
-    disabled: busy !== null && busy.call !== call,
-    onClick: () => void act(call)
+    "aria-busy": busy(what) !== null,
+    disabled: task.at === "busy" && !busy(what),
+    onClick: () => void act(what)
   });
+  /** What going ahead means for this raffle. */
+  const goAhead = () => {
+    if (met) return "End and pick a winner";
+    return raffle.openEnded ? `End now with ${people}` : `Go ahead with ${people}`;
+  };
 
   return (
     <section className="panel">
@@ -88,15 +86,7 @@ export function SellerPanel({
 
       {sellerCanGoAhead(raffle, now) && (
         <div className="stack" style={{ gap: "0.6rem" }}>
-          <Go {...asked("goAhead")}>
-            {busy?.call === "goAhead"
-              ? busy.says
-              : met
-                ? "End and pick a winner"
-                : raffle.openEnded
-                  ? `End now with ${people}`
-                  : `Go ahead with ${people}`}
-          </Go>
+          <Go {...button("goAhead")}>{busy("goAhead") ?? goAhead()}</Go>
           <p className="small soft">
             {met || raffle.openEnded
               ? `Sales stop at once and a winner is picked. You receive ${usdc(share)} USDC.`
@@ -107,8 +97,8 @@ export function SellerPanel({
       {sellerCanCancel(raffle, now) && (
         <div className="stack" style={{ gap: "0.6rem" }}>
           <div>
-            <button type="button" className="btn" {...asked("cancel")}>
-              {busy?.call === "cancel" ? busy.says : "Cancel raffle"}
+            <button type="button" className="btn" {...button("cancel")}>
+              {busy("cancel") ?? "Cancel raffle"}
             </button>
           </div>
           <p className="small soft">
@@ -116,7 +106,7 @@ export function SellerPanel({
           </p>
         </div>
       )}
-      <div aria-live="polite">{problem && <p className="notice">{problem}</p>}</div>
+      <div aria-live="polite">{task.at === "problem" && <p className="notice">{task.says}</p>}</div>
     </section>
   );
 }

@@ -14,7 +14,7 @@ export default function NotFound() {
           <p className="lede">There&apos;s nothing at this address.</p>
           <GoLink href="/">See all raffles</GoLink>
         </div>
-        <Machine spin />
+        <Machine state="tumbling" />
       </section>
     </div>
   );

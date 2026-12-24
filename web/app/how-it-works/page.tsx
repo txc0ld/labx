@@ -45,7 +45,7 @@ export default function HowItWorksPage() {
   return (
     <div className="pages">
       <section className="explained device">
-        <Machine numbered />
+        <Machine state="numbered" />
         <div className="stack" style={{ gap: "1.5rem" }}>
           <Title>How it works</Title>
           <Steps steps={PARTS} />
