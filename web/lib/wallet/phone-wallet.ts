@@ -16,7 +16,7 @@ export function phoneWallet(projectId: string) {
       name: "LABx",
       description: "NFT raffles",
       url: window.location.origin,
-      icons: [`${window.location.origin}/favicon.png`]
+      icons: [`${window.location.origin}/apple-touch-icon.png`]
     },
     qrModalOptions: { themeMode: "light" }
   });

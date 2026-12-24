@@ -212,11 +212,22 @@ export async function openBrowser(): Promise<Browser> {
 }
 
 /** A visitor's own browser window, with or without a wallet. Problems on the page are collected, never ignored. */
-export async function visitor(browser: Browser, site: Site, wallet?: TestWallet, options: { width?: number; height?: number } = {}) {
-  const { width = 1280, height = 900 } = options;
+export async function visitor(
+  browser: Browser,
+  site: Site,
+  wallet?: TestWallet,
+  options: { width?: number; height?: number; sharpness?: number } = {}
+) {
+  const { width = 1280, height = 900, sharpness } = options;
   // Each visitor has their own address, as Vercel reports it.
   const extraHTTPHeaders = { "x-real-ip": `10.1.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` };
-  const context = await browser.newContext({ viewport: { width, height }, baseURL: site.url, reducedMotion: "reduce", extraHTTPHeaders });
+  const context = await browser.newContext({
+    viewport: { width, height },
+    deviceScaleFactor: sharpness,
+    baseURL: site.url,
+    reducedMotion: "reduce",
+    extraHTTPHeaders
+  });
   await wallet?.install(context);
   const page = await context.newPage();
   const troubles: string[] = [];

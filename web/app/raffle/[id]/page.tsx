@@ -27,7 +27,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!found) return { title: "Raffle" };
   const { raffle, nft } = found.data;
   const description = `Win ${nft.name}. Packages from ${usdc(raffle.packages[0].price)} USDC, and Chainlink picks the winner.`;
-  const images = nft.image?.startsWith("https://") ? [nft.image] : ["/lab/hero-linked-panels.jpg"];
+  const images = nft.image?.startsWith("https://") ? [nft.image] : ["/social.png"];
   return { title: nft.name, description, openGraph: { title: `Win ${nft.name}`, description, images } };
 }
 

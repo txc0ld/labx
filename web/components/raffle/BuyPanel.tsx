@@ -12,12 +12,14 @@ import { useWallet } from "@/lib/wallet/useWallet";
 import { chooseWallet } from "@/lib/wallet/wallet";
 import { Go } from "../Go";
 import { Icon } from "../Icon";
+import { Machine } from "../Machine";
 import { Slide } from "../Slide";
 import { PackageCard } from "./PackageCard";
 
 /** Buying a package: choose, agree, confirm once in the wallet. Give it a key of the buyer's address. */
 export function BuyPanel({
   raffle,
+  picture,
   deployment,
   selling,
   paused,
@@ -27,6 +29,8 @@ export function BuyPanel({
   onDone
 }: {
   raffle: Raffle;
+  /** The NFT's, for the window of the machine. */
+  picture: string | null;
   deployment: Deployment;
   /** Once sales have stopped, only a purchase that was still under way is shown. */
   selling: boolean;
@@ -69,6 +73,8 @@ export function BuyPanel({
             </button>
           </div>
         )}
+        {/* It closes over the ball that has just been added. */}
+        <Machine picture={picture} />
       </section>
     );
   }

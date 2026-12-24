@@ -77,14 +77,12 @@ export function Outcome({
       <section className={won ? "panel won" : "panel"} aria-live="polite">
         <h2>{won ? "You won!" : isSeller ? "Sold" : `${short(raffle.winner)} won`}</h2>
         {entry !== null && (
-          <div>
-            <p className="label">Winning entry</p>
-            <p className="display">
-              {entry.toLocaleString("en-US")}
-              <i />
-              of {raffle.totalEntries.toLocaleString("en-US")}
-            </p>
-          </div>
+          <p className="winning">
+            <b>{entry.toLocaleString("en-US")}</b>
+            <span>
+              <span className="label">Winning entry</span> <span className="display">of {raffle.totalEntries.toLocaleString("en-US")}</span>
+            </span>
+          </p>
         )}
         {raffle.deliveryFailed && !delivered ? (
           <p>

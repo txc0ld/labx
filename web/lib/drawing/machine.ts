@@ -215,8 +215,16 @@ export const smooth = (t: number) => t * t * (3 - 2 * t);
 /** Draws the machine. `open` runs from 0 to 1. `lean` is how far a finger presses it down at the right and at the top. */
 export function drawMachine(open: number, balls: readonly Ball[], lean: Point = [0, 0]): Frame {
   const t = smooth(open);
-  const zoom = between(1.42, 0.84, t);
-  const eye = camera({ turn: between(0, 0.62, t), tilt: between(0, 1, t), roll: between(0, -0.92, t), lean });
+  // The viewer steps back before the parts have spread.
+  const zoom = between(1.42, 0.84, t * (2 - t));
+  // Taken apart it is as tall as its picture, so it tips less.
+  const give = between(1, 0.4, t);
+  const eye = camera({
+    turn: between(0, 0.62, t),
+    tilt: between(0, 1, t),
+    roll: between(0, -0.92, t),
+    lean: [lean[0] * give, lean[1] * give]
+  });
   /** In the air, the parts hang around the middle of the page. */
   const middle = between(46, 40, t);
   const put = (outline: readonly Point[], z: number) =>

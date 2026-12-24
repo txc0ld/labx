@@ -100,6 +100,7 @@ export function RafflePage({
             // Another account is another buyer, with a purchase of its own.
             key={address}
             raffle={raffle}
+            picture={nft.image}
             deployment={deployment}
             selling={selling}
             paused={item.paused}

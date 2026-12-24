@@ -10,25 +10,45 @@ A raffle site that anyone can use. Judge every screen by whether it helps a sell
 - An error says what happened to the person's money or NFT, and what they can do.
 - One main button for each state.
 
-## Brand
+## The look
 
-- The supplied logo (`web/public/brand/labx-logo.png`) and favicon. NFT pictures are shown whole, never cropped.
-- Basetica for text and controls. Uppercase Sixtyfour for each page's one heading, whose letters settle into place once. "You won!" also gets it.
-- Lime `#b9ff87`, purple `#b37df6`, pink `#ff79c0`, mint `#99e9b4`, ink `#202124`. The cursor trail is `#87ffb1`.
-- A light page with a 24 px dot grid and a continuous film grain, which can be paused and stands still for those who prefer less motion.
-- The logo sits above the centred menu. The current page is underlined, never boxed. The wallet is at the right.
+LABx looks like a small, well-made device: pale plastic lit from above, type made of dots, and one red light. The owner chose it on 24 December 2026 from a picture of an earbuds app. The drawings are LABx's own.
 
-## Materials
+- **Surfaces** are four greys, a step apart: the page `#efeff1`, a device on it `#e8e7ea`, a sheet on the device `#f1f1f3`, and what stands out `#f8f7fa`. What can be pressed or slid is raised. What holds something is cut in, `#dbdadf`. Plain information only gets a thin edge. Shadows are a little violet and fall downwards.
+- **Red `#e5222b` is the one accent.** It marks what matters now: the page you are on, the package you chose, your own line, the lamp on the main button, the ball that won, a warning. It is also the dot of the logo. Green `#36c15b` only says that something is on or has been reached. A problem with a field is told in `#b5121b`.
+- **Type.** Doto with round dots for headings, results and amounts. Basetica for everything else, in one weight. Small labels are capitals, spaced wide. Doto's full stop looks like a plus sign, so the full stop and the colon come from Basetica. Otherwise 66.50 reads as 66+50.
+- **Controls.** The main button is a raised part that leaves room to move on its track. How many packages is a slider, like a volume. Tabs, switches and packages lie in a tray, and the chosen one is raised. It stays raised while it is being paid for.
+- **Packages** show their rank like a die: one dot for Entry, two for Bronze, three for Silver, four for Gold, five for Platinum. The order never changes.
+- **Entrants** are lines, each as tall as the entries they hold. Short grey ones stand for the people who are still needed.
 
-- Buttons are one solid colour with a soft inset highlight and shadow. They press in.
-- The five packages are smooth metal with embossed capitals and black circles: Entry purple, Bronze, Silver, Gold, Platinum lime. The order never changes.
-- Progress fills purple and turns lime when the minimum is met. A win is a lime panel.
-- Panels are light with a thin border. No badges, repeated labels or statistics that nobody asked for.
+## The machine
+
+`web/components/Machine.tsx` draws LABx's draw machine as an engineer would: the prize in its window, the drum with everyone's balls under glass, the board whose chip asks Chainlink, and the tray that pays out. One ball is red.
+
+It is geometry, not a picture and not a 3D library. `web/lib/drawing` works out every line from solid shapes, hides what lies behind something, and lets the balls roll and push each other. All of it is about 6 KB.
+
+It puts itself together once when a page opens, tips towards the pointer, and comes apart with the slider below it. It only appears where it says something:
+
+| Where | What it shows |
+| --- | --- |
+| First page | What this place is, with the picture of a real raffle's NFT in the window |
+| How it works | Its four parts, numbered, beside what each one does |
+| After a purchase | It closes over the ball that has just been added |
+| While a winner is picked | The balls tumble |
+| A finished raffle | At rest, below the winning entry on its own red ball |
+
+The page always says the same in words.
 
 ## Layout and access
 
-- Phones first: 320 px wide without sideways scrolling. A raffle's name, and a result, come before its picture.
+- Phones first: 320 px wide without sideways scrolling. On a phone the screen is the device. On anything larger, devices lie on a page.
+- The first page's machine is as large as the window allows, so that on all but the shortest screens the raffles below it show.
 - One h1 per page, real labels, visible focus, targets of at least 44 px, everything usable by keyboard. What changes by itself is announced.
-- Pages arrive with their content. Nothing important waits for a script or an animation.
+- All text has a contrast of at least 4.5 to 1 with what is behind it, and large type at least 3 to 1.
+- Pages arrive with their content and with the machine already drawn. Nothing important waits for a script or an animation.
+- For people who prefer less motion the machine does not move by itself, and the winning ball is simply there.
+- An NFT's picture is shown whole. Only the machine's small window crops it.
 
-`web/app/globals.css` holds all of it. The partner cards keep their own brands' colours in `web/app/discounts/partners.css`.
+`web/app/globals.css` holds all of it. The icon is the machine reduced to its drum and the red ball. `web/public/social.png`, which goes along with a shared link, is the first page's machine at 1200 by 630.
+
+To see everything at once, `LOOK=<folder> npx vitest run test/site/look` takes a picture of every page in every state at four widths. It needs a build for the test chain, as the browser tests do.

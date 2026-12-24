@@ -12,14 +12,18 @@ const sans = localFont({
   variable: "--font-sans"
 });
 
-/** Doto by Óliver Lalan, with round dots. Under the Open Font License: see fonts/doto-OFL.txt. */
+/**
+ * Doto by Óliver Lalan, with round dots. Under the Open Font License: see fonts/doto-OFL.txt. Its full stop and colon look like
+ * plus signs, so that 66.50 would read as 66+50. Those come from the text font, where they are round dots as well.
+ */
 const pixel = localFont({
   src: "./fonts/doto-round.woff2",
   weight: "100 900",
   style: "normal",
   display: "swap",
   variable: "--font-pixel",
-  adjustFontFallback: false
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0-2D, U+2F-39, U+3C-10FFFF" }]
 });
 
 const description = "Win NFTs. Buy a package, get entries, and Chainlink picks the winner.";
@@ -30,13 +34,19 @@ export const metadata: Metadata = {
   title: { default: "LABx NFT raffles", template: "%s · LABx" },
   description,
   metadataBase: new URL(publicSiteUrl()),
-  icons: { icon: { url: "/favicon.png", type: "image/png", sizes: "32x32" } },
+  icons: {
+    icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/favicon.png", type: "image/png", sizes: "48x48" }
+    ],
+    apple: "/apple-touch-icon.png"
+  },
   openGraph: {
     siteName: "LABx",
     title: "LABx NFT raffles",
     description,
     type: "website",
-    images: [{ url: "/lab/hero-linked-panels.jpg", width: 1200, height: 630, alt: "" }]
+    images: [{ url: "/social.png", width: 1200, height: 630, alt: "LABx's draw machine, taken apart" }]
   },
   twitter: { card: "summary_large_image" }
 };
