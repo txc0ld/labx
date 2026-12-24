@@ -7,8 +7,11 @@ on:
 permissions:
   contents: read
 
+# `main` takes a merge only when these have passed: web, contracts, chain-integration, browser-acceptance (1) and (2). A check
+# that gets another name here has to get it in that rule as well.
 jobs:
-  contracts:
+  contract-checks:
+    name: contracts, ${{ matrix.check }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -32,6 +35,16 @@ jobs:
         run: forge test --no-match-contract ForkTest --hardfork amsterdam
       - if: matrix.check == 'faults'
         run: python3 test/v4/mutate.py 4
+
+  # One answer for all three. It also runs when one of them has failed, because a check that is skipped counts as passed.
+  contracts:
+    needs: contract-checks
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.contract-checks.result }}
 
   web:
     runs-on: ubuntu-latest
@@ -57,12 +70,16 @@ jobs:
 
   # The server, and whole raffles in a real browser, against the compiled contract on a local chain.
   raffles:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        check: [chain, browser]
+        include:
+          - { name: chain-integration, run: test:chain }
+          - { name: browser-acceptance (1), run: test:browser -- --shard=1/2, browser: true }
+          - { name: browser-acceptance (2), run: test:browser -- --shard=2/2, browser: true }
     defaults:
       run:
         working-directory: web
@@ -80,6 +97,6 @@ jobs:
           version: v1.8.5
       - run: npm ci
       - run: forge build --root ../contracts
-      - if: matrix.check == 'browser'
+      - if: matrix.browser
         run: npx playwright install --with-deps chromium
-      - run: npm run test:${{ matrix.check }}
+      - run: npm run ${{ matrix.run }}
