@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { describe, expect, it } from "vitest";
-import { visitor } from "./harness";
+import { TERMS, visitor } from "./harness";
 import { agree, choose, isIn, runBrowser, sees, USDC, world } from "./people";
 
 describe.runIf(runBrowser)("what people touch", () => {
@@ -119,6 +119,30 @@ describe.runIf(runBrowser)("what people touch", () => {
     await page.goto("/");
     await page.waitForTimeout(1_500);
     expect(await page.getByRole("slider", { name: "Open the machine" }).inputValue()).toBe("100");
+    await context.close();
+  }, 60_000);
+
+  it("a light passes over every package that is for sale, unless somebody prefers less motion", async () => {
+    const [who, fan] = [await seller(), await seller()];
+    const id = await listed(who, {
+      packages: [5n, 20n].map((price, tier) => ({ price: price * USDC, entries: 1 + 4 * tier, supply: 2 - tier }))
+    });
+    await at.chain.mintUsdc(fan.address, 20n * USDC);
+    await at.chain.approve(fan, 20n * USDC);
+    await at.chain.call(fan, "buy", [id, 1n, 1, TERMS]);
+    const context = await at.browser.newContext({ baseURL: at.site.url });
+    const page = await context.newPage();
+    await page.goto(`/raffle/${id}`);
+    await sees(page, "Sold out");
+    const lit = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".orb")]
+          .filter(orb => orb.getAnimations({ subtree: true }).length > 0)
+          .map(orb => orb.dataset.tier)
+      );
+    expect(await lit()).toEqual(["Entry"]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await lit()).toEqual([]);
     await context.close();
   }, 60_000);
 

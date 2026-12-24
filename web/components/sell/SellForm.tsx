@@ -15,7 +15,7 @@ import { Trouble } from "@/lib/trouble";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { sendTransaction } from "@/lib/wallet/wallet";
 import { Go } from "../Go";
-import { Icon, Pips } from "../Icon";
+import { Icon } from "../Icon";
 import { Connect } from "../WalletButton";
 import { NftPicker } from "./NftPicker";
 
@@ -259,7 +259,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
                   return (
                     <div key={tier} className="offer" role="group" aria-label={`${tier} package`}>
                       <span className="offer-name">
-                        <Pips rank={index} />
+                        <i className="orb" data-tier={tier} />
                         {tier}
                       </span>
                       {field("price", "Price in USDC", "decimal")}

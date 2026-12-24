@@ -17,16 +17,3 @@ export function Icon({ name }: { name: keyof typeof DRAWN }) {
     </svg>
   );
 }
-
-const PIPS = [[[12, 12]], [[7, 17], [17, 7]], [[6, 18], [12, 12], [18, 6]], [[7, 7], [17, 7], [7, 17], [17, 17]], [[6, 6], [18, 6], [12, 12], [6, 18], [18, 18]]]; // prettier-ignore
-
-/** A package's rank, as on a die: one for Entry up to five for Platinum. */
-export function Pips({ rank }: { rank: number }) {
-  return (
-    <svg className="pips" viewBox="0 0 24 24" aria-hidden="true">
-      {PIPS[rank].map(([x, y]) => (
-        <circle key={`${x}-${y}`} cx={x} cy={y} r="2.7" />
-      ))}
-    </svg>
-  );
-}
