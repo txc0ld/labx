@@ -39,6 +39,12 @@ const MISTAKES: [what: string, file: string, code: string, says: RegExp][] = [
     'export const a = "0x86450Cb340b5D540E5A65777d9DC1DDa9Fde3dA5";',
     /lib\/raffle\/deployments\.ts/
   ],
+  [
+    "a test that can wait for ever",
+    "test/raffle/chain.ts",
+    "export const a = (chain: any) => chain.client.waitForTransactionReceipt({});",
+    /can overlook the block/
+  ],
   ["a promise nobody waits for", "lib/server/runner.ts", "export function a() {\n  Promise.resolve(1);\n}", /promise/i]
 ];
 

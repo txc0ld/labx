@@ -86,16 +86,27 @@ export async function raffleChain() {
   const deployer = mnemonicToAccount("test test test test test test test test test test test junk");
   const wallet = (account: PrivateKeyAccount | typeof deployer) => createWalletClient({ account, chain: foundry, transport: http(url) });
 
+  /**
+   * Waits until a transaction is in a block. Viem's own way overlooks a block that comes at the wrong moment, about once in 800
+   * on a busy machine. On this chain no other block follows, so the test would hang.
+   */
+  async function receipt(hash: Hex) {
+    for (;;) {
+      const found = await client.getTransactionReceipt({ hash }).catch(() => null);
+      if (found) return found;
+      await new Promise(done => setTimeout(done, 20));
+    }
+  }
   async function mined(hash: Hex) {
-    const receipt = await client.waitForTransactionReceipt({ hash });
-    if (receipt.status !== "success") throw new Error(`Transaction ${hash} failed.`);
-    return receipt;
+    const found = await receipt(hash);
+    if (found.status !== "success") throw new Error(`Transaction ${hash} failed.`);
+    return found;
   }
   async function deploy(file: string, name: string, args: readonly unknown[] = []): Promise<Address> {
     const { abi, bytecode } = artifact(file, name);
-    const receipt = await mined(await wallet(deployer).deployContract({ abi, bytecode: bytecode.object, args } as never));
-    if (!receipt.contractAddress) throw new Error(`${name} was not created.`);
-    return getAddress(receipt.contractAddress);
+    const { contractAddress } = await mined(await wallet(deployer).deployContract({ abi, bytecode: bytecode.object, args } as never));
+    if (!contractAddress) throw new Error(`${name} was not created.`);
+    return getAddress(contractAddress);
   }
 
   const usdc = await deploy("Fixture.sol", "TestUsdc");
@@ -121,6 +132,7 @@ export async function raffleChain() {
     verifier,
     owner,
     wallet,
+    receipt,
     mined,
     now,
     rpc,

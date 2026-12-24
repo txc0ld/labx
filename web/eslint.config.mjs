@@ -113,7 +113,16 @@ const eslintConfig = [
   {
     // Tests render without JSX and pass children to createElement as a prop.
     files: ["test/**"],
-    rules: { "react/no-children-prop": "off" }
+    rules: {
+      "react/no-children-prop": "off",
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[property.name='waitForTransactionReceipt']",
+          message: "It can overlook the block it waits for, and then the test hangs. Use receipt() or mined() of the test chain."
+        }
+      ]
+    }
   }
 ];
 
