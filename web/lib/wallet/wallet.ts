@@ -145,7 +145,7 @@ function loadPhone() {
 
 type Found = { provider: EIP1193Provider; accounts: readonly string[] };
 
-/** The wallet that was asked last. Its yes counts whenever it comes, also when it was asked a second time since. */
+/** The wallet that was asked last, until it says yes. That counts whenever it comes, also when it was asked a second time since. */
 let wanted: string | null = null;
 
 /** Asks one wallet and adopts it. Returns false when another wallet was chosen or this one was let go meanwhile. */
@@ -154,6 +154,8 @@ async function connectWith(id: string, ask: () => Promise<Found>): Promise<boole
   const { provider, accounts } = await ask();
   if (wanted !== id) return false;
   if (!accounts[0]) throw new Trouble("Your wallet didn't share an address. Unlock it and try again.");
+  // From now on it tells by itself when something changes. Its answers to earlier questions are older than that.
+  wanted = null;
   adopt(id, provider, accounts);
   return true;
 }

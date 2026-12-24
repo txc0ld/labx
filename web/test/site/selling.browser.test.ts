@@ -83,7 +83,7 @@ describe.runIf(runBrowser)("the seller's page", () => {
 
   it("names the next thing that is missing, and knows whose NFT was chosen", async () => {
     const [who, other] = [await seller(), await seller()];
-    await at.chain.mintArt(who);
+    for (const person of [who, other]) await at.chain.mintArt(person);
     const wallet = testWallet(at.chain, who);
     const { page, context } = await visitor(at.browser, at.site, wallet);
     const main = (name: string) => page.locator(".sell-side").getByRole("button", { name, exact: true });
@@ -96,8 +96,11 @@ describe.runIf(runBrowser)("the seller's page", () => {
     expect(await main("Set your price first").isDisabled()).toBe(true);
     await page.getByLabel("What's the least you'd accept?").fill("100");
     expect(await main("List raffle").isEnabled()).toBe(true);
+    // Each account keeps what it has chosen itself.
     await wallet.switchTo(other);
     await main("Choose your NFT first").waitFor();
+    await chooseNft(page);
+    await main("List raffle").waitFor();
     await wallet.switchTo(who);
     await main("List raffle").waitFor();
     await context.close();
