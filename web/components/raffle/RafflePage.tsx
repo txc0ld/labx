@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { Address } from "viem";
 import type { Api } from "@/lib/raffle/api";
-import { holdings } from "@/lib/raffle/books";
+import { entriesByBuyer, holdings } from "@/lib/raffle/books";
 import type { Deployment } from "@/lib/raffle/contract";
 import { standing } from "@/lib/raffle/raffle";
 import { entries, short } from "@/lib/site/format";
@@ -52,13 +52,15 @@ export function RafflePage({
   });
   const list = purchases.snapshot?.data.purchases ?? null;
   const mine = useMemo(() => holdings(list ?? []).filter(({ buyer }) => buyer === address), [list, address]);
-  const listed = mine.reduce((sum, { first, last }) => sum + last - first + 1n, 0n);
+  const listed = useMemo(() => entriesByBuyer(list ?? []), [list]);
   /** What each account's purchases on this page have shown. */
   const [bought, setBought] = useState<Record<Address, bigint>>({});
+  /** The entries that accounts are known to have without the list. */
+  const known = address ? { ...bought, [address]: newest(position?.entries ?? 0n, bought[address] ?? 0n) } : bought;
+  /** As long as the list is without some of them, it is an older answer. */
+  const behind = (Object.keys(known) as Address[]).some(who => known[who] > (listed.get(who) ?? 0n));
   /** The entries this visitor has. */
-  const held = newest(listed, position?.entries ?? 0n, (address && bought[address]) ?? 0n);
-  /** Until the list has all of them, it is from before the last one. */
-  const behind = listed < held;
+  const held = address ? newest(known[address], listed.get(address) ?? 0n) : 0n;
   /** What the visitor has filled in. It is theirs and not the account's, so it stays while they connect a wallet. */
   const [wish, setWish] = useState<Wish>({ packageId: null, quantity: 1, agreed: false });
 
@@ -76,7 +78,7 @@ export function RafflePage({
   const stands = standing(raffle, now);
   const selling = stands.is === "selling";
   const isSeller = address === raffle.seller;
-  /** All entries sold. A total from before the visitor's last ones would promise them too much. */
+  /** All entries sold. A total without entries that the page knows of would promise too much. */
   const sold = behind ? null : newest(raffle.totalEntries, list?.at(-1)?.entriesEnd ?? 0n);
 
   return (

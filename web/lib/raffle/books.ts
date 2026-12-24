@@ -15,6 +15,13 @@ export function holdings(purchases: readonly Purchase[]): Holding[] {
   }));
 }
 
+/** How many entries each buyer holds, in the order in which they came. */
+export function entriesByBuyer(purchases: readonly Purchase[]): Map<Address, bigint> {
+  const held = new Map<Address, bigint>();
+  for (const { buyer, first, last } of holdings(purchases)) held.set(buyer, (held.get(buyer) ?? 0n) + last - first + 1n);
+  return held;
+}
+
 /** The number of the entry that won: what is left when Chainlink's number is divided by the number of entries, plus one. */
 export function winningEntry(raffle: Pick<Raffle, "randomWord" | "totalEntries">): bigint | null {
   return raffle.randomWord === null ? null : (raffle.randomWord % raffle.totalEntries) + 1n;

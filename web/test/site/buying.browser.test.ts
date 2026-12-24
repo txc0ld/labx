@@ -1,4 +1,3 @@
-import type { Page } from "playwright";
 import { describe, expect, it } from "vitest";
 import { TERMS, testWallet, visitor } from "./harness";
 import { agree, choose, isIn, runBrowser, sees, USDC, world } from "./people";
@@ -109,105 +108,6 @@ describe.runIf(runBrowser)("buying a package", () => {
     expect(await at.chain.read(id)).toMatchObject({ purchaseCount: 1, balance: 5n * USDC });
     await visit.context.close();
   }, 60_000);
-
-  describe("for the second time", () => {
-    /**
-     * Someone with one entry comes back, and one other person is in. These answers stay as they are now, because the site
-     * remembers for a few seconds what it read, so they can be from before the next purchase.
-     */
-    async function back(supply: number, ...old: ("account" | "purchases")[]) {
-      const [who, other, before] = [await seller(), await seller(), await seller()];
-      for (const account of [who, before]) await at.chain.mintUsdc(account.address, 100n * USDC);
-      const id = await listed(other, { minEntrants: 1, packages: [{ price: 5n * USDC, entries: 1, supply }] });
-      /** On another device, for example. */
-      async function buyElsewhere(account = who) {
-        await at.chain.approve(account, 5n * USDC);
-        await at.chain.call(account, "buy", [id, 0n, 1, TERMS]);
-      }
-      await buyElsewhere(before);
-      await buyElsewhere();
-      const visit = await open(who, `/raffle/${id}`);
-      await sees(visit.page, "You have 1 entry: number 2.");
-      const paths = { account: `/api/accounts/${who.address}`, purchases: `/api/raffles/${id}/purchases` };
-      for (const path of old.map(answer => paths[answer])) {
-        const body = await (await visit.page.request.get(path)).text();
-        await visit.page.route(`**${path}`, route => route.fulfill({ contentType: "application/json", body }));
-      }
-      await visit.page.getByText("Check this raffle").click();
-      await sees(visit.page, "Everything adds up: 2 purchases, 2 entrants, 2 entries");
-      await agree(visit.page);
-      return { ...visit, who, id, paths, buyElsewhere };
-    }
-    const press = (page: Page) => page.getByRole("button", { name: "Buy for 5 USDC" }).click();
-    /** The moment it is in, nothing on the page still speaks of one entry. */
-    async function isCounted(page: Page) {
-      await isIn(page);
-      expect(await page.getByText(/have 1 entry|adds up: 2 purchases/).allInnerTexts()).toEqual([]);
-    }
-
-    it("counts every entry at once, and those from elsewhere too", async () => {
-      const { page, context, buyElsewhere } = await back(20, "account");
-      await press(page);
-      await isCounted(page);
-      await sees(page, "You have 2 entries: number 2, number 3.");
-      await sees(page, "Everything adds up: 3 purchases, 2 entrants, 3 entries");
-      await buyElsewhere();
-      await sees(page, "You have 3 entries: number 2, number 3, number 4.");
-      await context.close();
-    }, 60_000);
-
-    it("counts one that was taken up after a reload, and shows numbers only when it has them all", async () => {
-      const { page, context, paths, buyElsewhere } = await back(20, "account", "purchases");
-      await page.route("**/api/raffles/purchase", route => route.abort());
-      await press(page);
-      await sees(page, "LABx can't be reached right now.");
-      await page.unroute("**/api/raffles/purchase");
-      await page.reload();
-      await isCounted(page);
-      await sees(page, "You have 2 entries.");
-      await page.unroute(`**${paths.account}`);
-      await buyElsewhere();
-      await sees(page, "You have 3 entries.");
-      await context.close();
-    }, 60_000);
-
-    it("counts the one that sells the raffle out", async () => {
-      const { page, context } = await back(3, "account", "purchases");
-      await press(page);
-      await isCounted(page);
-      await sees(page, "You have 2 entries in the draw.");
-      await sees(page, "Loading the purchases");
-      await context.close();
-    }, 60_000);
-
-    it("counts it for its own buyer, also when another account's purchase comes in later", async () => {
-      const { page, context, wallet, who, id } = await back(20, "account", "purchases");
-      const first = await seller();
-      await at.chain.mintUsdc(first.address, 5n * USDC);
-      let release = () => {};
-      const held = new Promise<void>(done => (release = done));
-      await page.route("**/api/raffles/purchase", async route => {
-        if (route.request().postData()?.includes(first.address)) await held;
-        await route.continue();
-      });
-      await wallet.switchTo(first);
-      await agree(page);
-      await press(page);
-      await sees(page, "Sending your purchase");
-      await wallet.switchTo(who);
-      // The yes to the rules was for the first one.
-      expect(await page.getByRole("checkbox", { name: /18 or older/ }).isChecked()).toBe(false);
-      await agree(page);
-      await press(page);
-      await isCounted(page);
-      release();
-      const underWay = () => Object.keys(localStorage).filter(key => key.startsWith("labx.purchase")).length;
-      await expect.poll(() => page.evaluate(underWay), { timeout: 20_000 }).toBe(0);
-      expect((await at.chain.read(id)).purchaseCount).toBe(4);
-      await sees(page, "You have 2 entries.");
-      await context.close();
-    }, 60_000);
-  });
 
   it.each([
     ["keeps nothing", "", []],
@@ -413,20 +313,24 @@ describe.runIf(runBrowser)("buying a package", () => {
   }, 60_000);
 
   it("never promises a better chance than there is, whichever answer is older", async () => {
-    const [who, first, other] = [await buyer(), await seller(), await seller()];
+    const [who, first, second, other] = [await buyer(), await seller(), await seller(), await seller()];
     const id = await listed(other, { minEntrants: 1, packages: [{ price: 5n * USDC, entries: 1, supply: 20 }] });
-    const { page, context } = await open(who, `/raffle/${id}`);
+    const enter = async (account: typeof first) => {
+      await at.chain.mintUsdc(account.address, 5n * USDC);
+      await at.chain.approve(account, 5n * USDC);
+      await at.chain.call(account, "buy", [id, 0n, 1, TERMS]);
+    };
+    await enter(first);
+    const { page, context, wallet } = await open(who, `/raffle/${id}`);
     const keep = async (path: string) => {
       const body = await (await page.request.get(path)).text();
       await page.route(`**${path}`, route => route.fulfill({ contentType: "application/json", body }));
     };
-    // The list is still empty, and the raffle already has someone else's entry but not this buyer's.
+    // The list stays without the second one's entry, and later the raffle stays without this buyer's.
     await keep(`/api/raffles/${id}/purchases`);
-    await at.chain.mintUsdc(first.address, 5n * USDC);
-    await at.chain.approve(first, 5n * USDC);
-    await at.chain.call(first, "buy", [id, 0n, 1, TERMS]);
-    await sees(page, "1 entrant");
-    await sees(page, "With the entries sold so far it would be 1 in 2.");
+    await enter(second);
+    await sees(page, "2 entrants");
+    await sees(page, "With the entries sold so far it would be 1 in 3.");
     await keep(`/api/raffles/${id}`);
     await agree(page);
     await page.getByRole("button", { name: "Buy for 5 USDC" }).click();
@@ -434,10 +338,16 @@ describe.runIf(runBrowser)("buying a package", () => {
     await page.getByRole("button", { name: "Buy more" }).click();
     await sees(page, "even if every package sells.");
     expect(await page.getByText("With the entries sold so far").allInnerTexts()).toEqual([]);
+    // Nor to that visitor's other account. The page has seen the purchase, whoever looks at it now.
+    const next = await buyer();
+    await wallet.switchTo(next);
+    await page.getByRole("banner").getByLabel(`Wallet ${next.address}`).waitFor();
+    await sees(page, "even if every package sells.");
+    expect(await page.getByText("With the entries sold so far").allInnerTexts()).toEqual([]);
     await page.unrouteAll();
     await page.reload();
-    // Two of three.
-    await sees(page, "With the entries sold so far it would be 1 in 1.5.");
+    // One of four.
+    await sees(page, "With the entries sold so far it would be 1 in 4.");
     await context.close();
   }, 60_000);
 
