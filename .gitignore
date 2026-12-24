@@ -13,6 +13,7 @@ contracts/broadcast
 .DS_Store
 *.tsbuildinfo
 .next-*/
+next-env.d.ts
 /artifacts/
 .claude/worktrees/
 .claude/settings.local.json

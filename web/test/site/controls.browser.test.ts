@@ -92,6 +92,11 @@ describe.runIf(runBrowser)("what people touch", () => {
       expect(await changes(), path).toBeGreaterThan(0);
       await expect.poll(changes, { timeout: 12_000, message: path }).toBe(0);
     }
+    // For those who prefer less motion it never starts by itself.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await page.waitForTimeout(1_500);
+    expect(await page.getByRole("slider", { name: "Open the machine" }).inputValue()).toBe("100");
     await context.close();
   }, 60_000);
 

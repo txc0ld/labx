@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { paleText } from "./contrast";
 import { startSite, TERMS, visitor, type Site } from "./harness";
 import { runBrowser, sees, USDC, world } from "./people";
 
@@ -64,10 +65,22 @@ describe.runIf(runBrowser)("every page", () => {
               .filter(control => control.getBoundingClientRect().height < 43.5)
               .map(control => control.outerHTML.slice(0, 120)),
             pictures: [...document.images].filter(image => !image.hasAttribute("alt")).length,
+            // An NFT is shown whole, and a page has one main button.
+            cropped: [...document.querySelectorAll(".art img")].filter(image => getComputedStyle(image).objectFit !== "contain").length,
+            crowded: document.querySelectorAll(".go").length > 1,
             title: document.title
           };
         });
-        expect({ path, ...found }).toMatchObject({ path, sideways: 0, headings: 1, nameless: [], small: [], pictures: 0 });
+        expect({ path, ...found }).toMatchObject({
+          path,
+          sideways: 0,
+          headings: 1,
+          nameless: [],
+          small: [],
+          pictures: 0,
+          cropped: 0,
+          crowded: false
+        });
         expect(found.title).toContain("LABx");
       }
       expect(troubles).toEqual([]);
@@ -75,6 +88,42 @@ describe.runIf(runBrowser)("every page", () => {
     },
     60_000
   );
+
+  it.each([390, 1440])(
+    "can be read at %i: every text stands out from what is behind it",
+    async width => {
+      const { page, context } = await visitor(at.browser, at.site, undefined, { width });
+      for (const path of pages) {
+        await page.goto(path);
+        await page.waitForLoadState("networkidle");
+        const { checked, pale } = await paleText(page);
+        expect(pale, path).toEqual([]);
+        expect(checked).toBeGreaterThan(10);
+      }
+      await context.close();
+    },
+    60_000
+  );
+
+  it("still shows what can be pressed and what is chosen when the system takes the colours and shadows away", async () => {
+    const context = await at.browser.newContext({ baseURL: at.site.url, forcedColors: "active", reducedMotion: "reduce" });
+    const page = await context.newPage();
+    for (const path of ["/", "/raffle/1", "/sell"]) {
+      await page.goto(path);
+      const invisible = await page.evaluate(() => {
+        const seen = (element: Element) => element.getBoundingClientRect().width > 1;
+        const framed = (element: Element) => {
+          const { borderTopWidth, borderTopStyle, outlineStyle } = getComputedStyle(element);
+          return (borderTopStyle !== "none" && parseFloat(borderTopWidth) > 0) || outlineStyle !== "none";
+        };
+        const pressed = ".btn, .go, .slide, .choice, .packs, .check input, .plus, input:not([type=range], [type=radio], .sr)";
+        const chosen = ".choice [aria-current], .choice label:has(input:checked), .pack:has(input:checked)";
+        return [...document.querySelectorAll(`${pressed}, ${chosen}`)].filter(seen).filter(element => !framed(element));
+      });
+      expect({ path, invisible: invisible.length }).toEqual({ path, invisible: 0 });
+    }
+    await context.close();
+  }, 30_000);
 
   it("arrives with the raffles already in it, before any script runs", async () => {
     const home = await (await fetch(at.site.url)).text();
@@ -84,6 +133,10 @@ describe.runIf(runBrowser)("every page", () => {
     const raffle = await (await fetch(`${at.site.url}/raffle/1`)).text();
     expect(raffle).toContain("<title>LABx Test Art #1 · LABx</title>");
     expect(raffle).toContain("Choose a package");
+    // The chance that can only get better comes first.
+    const [sure, now] = [raffle.indexOf("even if every package"), raffle.indexOf("With the entries sold so far")];
+    expect(sure).toBeGreaterThan(0);
+    expect(now).toBeGreaterThan(sure);
     expect(raffle).toContain("If it doesn&#x27;t, everyone gets a full refund.");
   });
 
