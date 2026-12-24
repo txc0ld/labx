@@ -76,9 +76,8 @@ export function RafflePage({
   const stands = standing(raffle, now);
   const selling = stands.is === "selling";
   const isSeller = address === raffle.seller;
-  /** All entries sold. The raffle's own total can be from before the visitor's last ones, so everyone else's come from the list. */
-  const others = (list?.at(-1)?.entriesEnd ?? 0n) - listed;
-  const sold = list || held === 0n ? newest(raffle.totalEntries, others + held) : null;
+  /** All entries sold. A total from before the visitor's last ones would promise them too much. */
+  const sold = behind ? null : newest(raffle.totalEntries, list?.at(-1)?.entriesEnd ?? 0n);
 
   return (
     <article className="raffle device">
@@ -130,11 +129,7 @@ export function RafflePage({
             wish={wish}
             onWish={setWish}
             onRest={purchase => {
-              if (purchase) {
-                setBought(all => ({ ...all, [purchase.buyer]: purchase.has }));
-                // The next one needs another yes to the rules.
-                setWish(last => ({ ...last, agreed: false }));
-              }
+              if (purchase) setBought(all => ({ ...all, [purchase.buyer]: purchase.has }));
               void refresh();
               void refreshAccount();
               void purchases.refresh();

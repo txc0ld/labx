@@ -25,7 +25,17 @@ export function PackageCard({
   };
   return (
     <label className="pack">
-      <input className="sr" type="radio" name="package" value={offer.id} checked={chosen} disabled={most === 0} onChange={onChoose} />
+      <input
+        className="sr"
+        type="radio"
+        name="package"
+        value={offer.id}
+        checked={chosen}
+        disabled={most === 0}
+        onChange={onChoose}
+        // Pressing the one that is only proposed is choosing it too, and changes nothing that onChange would tell.
+        onClick={onChoose}
+      />
       <Pips rank={TIERS.indexOf(offer.tier)} />
       <span className="pack-name">{offer.tier}</span>{" "}
       <span className="pack-price">

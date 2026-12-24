@@ -115,7 +115,7 @@ describe.runIf(runBrowser)("buying a package", () => {
      * Someone with one entry comes back, and one other person is in. These answers stay as they are now, because the site
      * remembers for a few seconds what it read, so they can be from before the next purchase.
      */
-    async function back(supply: number, ...old: ("raffle" | "account" | "purchases")[]) {
+    async function back(supply: number, ...old: ("account" | "purchases")[]) {
       const [who, other, before] = [await seller(), await seller(), await seller()];
       for (const account of [who, before]) await at.chain.mintUsdc(account.address, 100n * USDC);
       const id = await listed(other, { minEntrants: 1, packages: [{ price: 5n * USDC, entries: 1, supply }] });
@@ -128,11 +128,7 @@ describe.runIf(runBrowser)("buying a package", () => {
       await buyElsewhere();
       const visit = await open(who, `/raffle/${id}`);
       await sees(visit.page, "You have 1 entry: number 2.");
-      const paths = {
-        raffle: `/api/raffles/${id}`,
-        account: `/api/accounts/${who.address}`,
-        purchases: `/api/raffles/${id}/purchases`
-      };
+      const paths = { account: `/api/accounts/${who.address}`, purchases: `/api/raffles/${id}/purchases` };
       for (const path of old.map(answer => paths[answer])) {
         const body = await (await visit.page.request.get(path)).text();
         await visit.page.route(`**${path}`, route => route.fulfill({ contentType: "application/json", body }));
@@ -184,22 +180,6 @@ describe.runIf(runBrowser)("buying a package", () => {
       await context.close();
     }, 60_000);
 
-    it("promises no better chance than there is to someone who buys more at once", async () => {
-      const { page, context, paths } = await back(20, "raffle", "account", "purchases");
-      await press(page);
-      await isIn(page);
-      await page.getByRole("button", { name: "Buy more" }).click();
-      // Three of four.
-      await sees(page, "With the entries sold so far it would be 1 in 1.4.");
-      // Without the list of purchases it cannot tell.
-      await page.unroute(`**${paths.account}`);
-      await page.route(`**${paths.purchases}`, route => route.abort());
-      await page.reload();
-      await sees(page, "You have 2 entries.");
-      expect(await page.getByText("With the entries sold so far").count()).toBe(0);
-      await context.close();
-    }, 60_000);
-
     it("counts it for its own buyer, also when another account's purchase comes in later", async () => {
       const { page, context, wallet, who, id } = await back(20, "account", "purchases");
       const first = await seller();
@@ -215,6 +195,8 @@ describe.runIf(runBrowser)("buying a package", () => {
       await press(page);
       await sees(page, "Sending your purchase");
       await wallet.switchTo(who);
+      // The yes to the rules was for the first one.
+      expect(await page.getByRole("checkbox", { name: /18 or older/ }).isChecked()).toBe(false);
       await agree(page);
       await press(page);
       await isCounted(page);
@@ -411,6 +393,51 @@ describe.runIf(runBrowser)("buying a package", () => {
     await again.page.getByRole("button", { name: "Buy for 20 USDC" }).waitFor({ timeout: 10_000 });
     await again.context.close();
     await fresh.context.close();
+  }, 60_000);
+
+  it("keeps to the package that someone has clicked, also when it was the one proposed", async () => {
+    const [who, fast, other] = [await buyer(), await seller(), await seller()];
+    const packages = [
+      { price: 5n * USDC, entries: 1, supply: 1 },
+      { price: 20n * USDC, entries: 5, supply: 4 }
+    ];
+    const id = await listed(other, { minEntrants: 1, packages });
+    const visit = await open(who, `/raffle/${id}`);
+    await visit.page.getByRole("button", { name: "Buy for 5 USDC" }).waitFor();
+    await choose(visit.page, "Entry");
+    await at.chain.mintUsdc(fast.address, 5n * USDC);
+    await at.chain.approve(fast, 5n * USDC);
+    await at.chain.call(fast, "buy", [id, 0n, 1, TERMS]);
+    await sees(visit.page, "That package is gone. Choose another one.");
+    await visit.context.close();
+  }, 60_000);
+
+  it("never promises a better chance than there is, whichever answer is older", async () => {
+    const [who, first, other] = [await buyer(), await seller(), await seller()];
+    const id = await listed(other, { minEntrants: 1, packages: [{ price: 5n * USDC, entries: 1, supply: 20 }] });
+    const { page, context } = await open(who, `/raffle/${id}`);
+    const keep = async (path: string) => {
+      const body = await (await page.request.get(path)).text();
+      await page.route(`**${path}`, route => route.fulfill({ contentType: "application/json", body }));
+    };
+    // The list is still empty, and the raffle already has someone else's entry but not this buyer's.
+    await keep(`/api/raffles/${id}/purchases`);
+    await at.chain.mintUsdc(first.address, 5n * USDC);
+    await at.chain.approve(first, 5n * USDC);
+    await at.chain.call(first, "buy", [id, 0n, 1, TERMS]);
+    await sees(page, "1 entrant");
+    await keep(`/api/raffles/${id}`);
+    await agree(page);
+    await page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await isIn(page);
+    await page.getByRole("button", { name: "Buy more" }).click();
+    await sees(page, "even if every package sells.");
+    expect(await page.getByText("With the entries sold so far").allInnerTexts()).toEqual([]);
+    await page.unrouteAll();
+    await page.reload();
+    // Two of three.
+    await sees(page, "With the entries sold so far it would be 1 in 1.5.");
+    await context.close();
   }, 60_000);
 
   it("shows a pause before anyone signs anything", async () => {

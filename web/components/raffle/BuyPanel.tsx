@@ -21,7 +21,7 @@ export type Wish = {
   /** Null until they have touched the form. */
   packageId: number | null;
   quantity: number;
-  /** To the rules, for one purchase. */
+  /** To the rules, for the next purchase. */
   agreed: boolean;
 };
 
@@ -115,6 +115,8 @@ export function BuyPanel({
   function pay(way: "signature" | "two-steps") {
     if (busy || paused || !offer || !form.current?.reportValidity()) return;
     if (status !== "connected") return chooseWallet();
+    // That yes to the rules was for this purchase. The box itself stays as it is, for another try at the same one.
+    fill({ agreed: false });
     void (way === "signature" ? purchase.buy(offer, quantity) : purchase.buyInTwoSteps(offer, quantity));
   }
   const offered = state.at === "problem" ? state.offers : [];
