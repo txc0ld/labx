@@ -1,6 +1,5 @@
-import { entriesForSamePrice, isUnlimited, TIERS, type RafflePackage } from "@/lib/raffle/raffle";
+import { entriesForSamePrice, isUnlimited, type RafflePackage } from "@/lib/raffle/raffle";
 import { entries, usdc } from "@/lib/site/format";
-import { Pips } from "../Icon";
 
 /** One package to choose. `most` is how many this visitor can buy now. */
 export function PackageCard({
@@ -40,19 +39,21 @@ export function PackageCard({
         // Pressing the one that is only proposed is choosing it too, and changes nothing that onChange would tell.
         onClick={onChoose}
       />
-      <Pips rank={TIERS.indexOf(offer.tier)} />
+      <i className="orb" data-tier={offer.tier} />
       <span className="pack-name">{offer.tier}</span>{" "}
       <span className="pack-price">
         {usdc(offer.price)}
         <small> USDC</small>
       </span>{" "}
-      <span className="pack-entries small soft numbers">
-        {entries(offer.entries)}
-        {worth < offer.entries && `, pay for ${worth.toLocaleString("en-US")}`}
-        {/* Heard in one go, the number before it and the number left would sound like one. */}
-        <span className="sr">,</span>
-      </span>{" "}
-      <span className="pack-left small soft numbers">{stock()}</span>
+      <span className="pack-more">
+        <span className="pack-entries small soft numbers">
+          {entries(offer.entries)}
+          {worth < offer.entries && `, pay for ${worth.toLocaleString("en-US")}`}
+          {/* Heard in one go, the number before it and the number left would sound like one. */}
+          <span className="sr">,</span>
+        </span>{" "}
+        <span className="pack-left small soft numbers">{stock()}</span>
+      </span>
     </label>
   );
 }

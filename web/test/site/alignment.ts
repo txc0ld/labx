@@ -37,7 +37,7 @@ export function misaligned(page: Page): Promise<string[]> {
         const style = getComputedStyle(element);
         const see = (colour: string) => !/^(transparent|rgba\(.*, 0\))$/.test(colour);
         const framed = parseFloat(style.borderLeftWidth) > 0 && style.borderLeftStyle !== "none" && see(style.borderLeftColor);
-        return see(style.backgroundColor) || framed || style.boxShadow !== "none" || element.matches("img, .art, .pips");
+        return see(style.backgroundColor) || framed || style.boxShadow !== "none" || element.matches("img, .art");
       })
     );
     const boxOf = (element: Element): Element => {

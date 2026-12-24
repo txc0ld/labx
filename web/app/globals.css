@@ -357,6 +357,20 @@ dialog .apart { flex-wrap: nowrap; }
   @keyframes arrive { from { transform: translateX(-3rem) rotate(-200deg); opacity: 0; } }
 }
 
+/* A package's button, an orb of polished metal. The picture is what it mirrors, in greys: the middle one shows the metal's own
+   colour, and what is darker or lighter shades it. It does not grow with the text, which needs the room. Without its isolation
+   Safari may let the light that passes over it out of the circle. */
+.orb { position: relative; flex: none; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; isolation: isolate; background: var(--metal) url("./chrome.webp") center / 100% 100%; background-blend-mode: hard-light; box-shadow: 0 2px 4px rgba(48, 44, 66, 0.4), 0 6px 12px -2px rgba(48, 44, 66, 0.5); transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease); }
+.orb[data-tier="Entry"] { --metal: #ccff00; --wait: 1s; }
+.orb[data-tier="Bronze"] { --metal: #b86632; --wait: 1.16s; }
+.orb[data-tier="Silver"] { --metal: #a3a9b5; --wait: 1.32s; }
+.orb[data-tier="Gold"] { --metal: #ffc21a; --wait: 1.48s; }
+.orb[data-tier="Platinum"] { --metal: #e5e4e2; --wait: 1.64s; }
+.orb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.95) 46%, rgba(255, 255, 255, 0.35) 52%, rgba(255, 255, 255, 0.8) 57%, transparent 66%); transform: translateX(-100%); }
+/* A light passes over them, one after the other. */
+@media (prefers-reduced-motion: no-preference) { .orb::after { animation: shimmer 5.5s ease-in-out var(--wait) infinite; } }
+@keyframes shimmer { 22%, 100% { transform: translateX(100%); } }
+
 /* What there is to choose lies in a tray, and the chosen one is raised. */
 .packs, .nfts { display: grid; gap: 2px; padding: 4px; border-radius: var(--r-sheet); background: var(--track); box-shadow: var(--cut); }
 /* All packages share the columns of their tray, so that the numbers stand under each other whatever they are. */
@@ -365,19 +379,27 @@ dialog .apart { flex-wrap: nowrap; }
 .pack:hover, .nft:hover { background: rgba(248, 247, 250, 0.4); }
 .pack:has(input:checked), .nft:has(input:checked) { background: var(--raised); box-shadow: var(--lift); }
 .pack:has(input:focus-visible), .nft:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
-.pack { grid-column: 1 / -1; grid-template-areas: "pips name name price" "pips entries left price"; grid-template-columns: subgrid; align-items: center; padding: 0.5rem 1.25rem; }
+.pack { grid-column: 1 / -1; grid-template-areas: "orb name name price" "orb entries left price"; grid-template-columns: subgrid; align-items: center; padding: 0.5rem 1.25rem 0.5rem 0.75rem; }
 .pack:has(input:disabled) { cursor: not-allowed; }
 .pack:has(input:disabled:not(:checked)) { color: #77767e; background: none; }
-.pips { grid-area: pips; width: 1.25rem; height: 1.25rem; fill: currentColor; color: #55545b; }
-.pack:has(input:checked) .pips { color: var(--red); }
+.pack .orb { grid-area: orb; }
+.pack:has(input:checked) .orb { box-shadow: 0 0 0 3px var(--raised), 0 0 0 5.5px color-mix(in srgb, var(--metal) 80%, var(--ink)), 0 4px 24px 3px color-mix(in srgb, var(--metal) 75%, transparent); }
+.pack:has(input:enabled):active .orb { transform: scale(0.92); }
+.pack:has(input:disabled:not(:checked)) .orb { filter: grayscale(1); opacity: 0.4; }
+.pack:has(input:disabled:not(:checked)) .orb::after { content: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .pack:has(input:enabled):hover .orb::after { animation: glint 0.9s var(--ease); }
+}
+@keyframes glint { to { transform: translateX(100%); } }
 .pack-name { grid-area: name; color: var(--ink); }
+.pack-more { display: contents; }
 .pack-entries { grid-area: entries; }
 .pack-left { grid-area: left; }
 .pack-price { grid-area: price; justify-self: end; text-align: right; font: 900 var(--d-large)/1 var(--dots); color: var(--ink); overflow-wrap: anywhere; }
-/* On a phone the second line needs the room below the price, on the smallest ones all of it, and with large text everything has a line of its own. */
-@container (max-width: 28em) { .pack { grid-template-areas: "pips name name price" "pips entries left left"; } }
-@container (max-width: 20em) { .pack { grid-template-areas: "pips name . price" "pips entries entries entries" "pips left left left"; } }
-@container (max-width: 14em) { .pack { grid-template-areas: "pips name name name" "pips entries entries entries" "pips left left left" "pips price price price"; } .pack-price { justify-self: start; text-align: left; } }
+/* On a phone how many are left stands below the price, on the smallest ones on a line of its own, and with large text everything does. */
+@container (max-width: 28em) { .pack { grid-template-areas: "orb name price" "orb more more"; grid-template-columns: auto minmax(min-content, 1fr) auto; column-gap: 1rem; } .pack-more { grid-area: more; display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1rem; } }
+@container (max-width: 20em) { .pack-more { flex-direction: column; } }
+@container (max-width: 14em) { .pack { grid-template-areas: "orb name" "orb more" "orb price"; grid-template-columns: auto minmax(0, 1fr); } .pack-price { justify-self: start; text-align: left; } }
 .pack-price small { font: 400 var(--t-label)/1 var(--font-sans), sans-serif; letter-spacing: 0.07em; color: var(--soft); }
 .pack:has(input:disabled:not(:checked)) :is(.pack-name, .pack-price) { color: #77767e; }
 
@@ -425,6 +447,7 @@ dialog .apart { flex-wrap: nowrap; }
 .offers[data-unlimited="true"] > .offer { grid-template-columns: 6.5rem repeat(2, minmax(0, 1fr)) var(--h-button); }
 .offer:first-child { padding-top: 0; border-top: 0; }
 .offer-name { display: flex; align-items: center; gap: 0.75rem; min-height: var(--h-track); color: var(--ink); }
+.offer-name .orb { width: 28px; height: 28px; }
 .offer label { color: var(--soft); font-size: var(--t-small); }
 /* The sign for no limit. It is small in this font and sits high, so it is moved to the middle of the numbers beside it. */
 .offer input::placeholder { font-size: var(--d-large); line-height: 1; transform: translateY(0.15em); }
@@ -551,6 +574,7 @@ dialog .apart { flex-wrap: nowrap; }
   .btn:disabled, .go:disabled, .go:disabled > span { border-color: GrayText; color: GrayText; }
   .choice a[aria-current], .choice label:has(input:checked), .pack:has(input:checked), .nft:has(input:checked) { outline: 3px solid Highlight; outline-offset: -3px; }
   .slide-thumb, .check input::before, .bar > div, .lines > i, .lamp, .status::before, .lit::before, .notice::before, .go > span::before, .plus::before, .plus::after, .btn[aria-busy="true"]::before, .waiting::before { forced-color-adjust: none; background: ButtonText; }
+  .orb { forced-color-adjust: none; }
   .slide-thumb { background: Highlight; color: HighlightText; }
   .slide-thumb * { color: HighlightText; }
   .raffle-body > .panel { border: 0; }

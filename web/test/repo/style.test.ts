@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { TIERS } from "@/lib/raffle/raffle";
 import { sourceFiles } from "./words";
 
 const css = readFileSync("app/globals.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, " "));
@@ -25,10 +26,14 @@ function colours(text: string): { index: number; written: string; kind: ReturnTy
 }
 
 describe("the look", () => {
-  it("has one accent, red, and green for what is on or reached", () => {
+  it("has one accent, red, and green for what is on or reached. Only packages have a colour of their own", () => {
     expect(colours(css).length).toBeGreaterThan(60);
-    const wrong = colours(css).filter(({ kind }) => kind === "another colour");
+    const wrong = colours(css).filter(({ kind, index }) => kind === "another colour" && !css.slice(0, index).endsWith("--metal: "));
     expect(wrong.map(({ index, written }) => `app/globals.css:${lineOf(index)} ${written}`)).toEqual([]);
+  });
+
+  it("has a metal for every package, without which its orb could not be seen", () => {
+    expect([...css.matchAll(/\.orb\[data-tier="(\w+)"\] \{ --metal: #/g)].map(([, tier]) => tier)).toEqual([...TIERS]);
   });
 
   it("has its colours in one place", () => {
