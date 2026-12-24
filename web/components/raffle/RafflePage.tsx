@@ -7,6 +7,7 @@ import type { Deployment } from "@/lib/raffle/contract";
 import { standing } from "@/lib/raffle/raffle";
 import { entries, short } from "@/lib/site/format";
 import { useChainTime, useLive, type Snapshot } from "@/lib/site/live";
+import type { Bought } from "@/lib/site/usePurchase";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { NotYet } from "../NotYet";
 import { Artwork, Verified } from "./Artwork";
@@ -41,14 +42,19 @@ export function RafflePage({
 
   const funds = account.snapshot?.data.funds ?? null;
   const position = account.snapshot?.data.positions.find(entry => entry.id === BigInt(id))?.position ?? null;
-  const held = position?.entries ?? 0n;
+  const [bought, setBought] = useState<Bought | null>(null);
+  const sure = bought?.buyer === address ? bought.has : 0n;
+  /** The entries this visitor has. Nobody ever has fewer than before, so an answer without their last purchase is an older one. */
+  const held = position && position.entries > sure ? position.entries : sure;
   const purchaseCount = snapshot?.data.raffle.purchaseCount ?? 0;
   const purchases = useLive("GET /api/raffles/[id]/purchases", `/api/raffles/${id}/purchases`, {
     seconds: 10,
     enough: data => data.purchases.length >= purchaseCount
   });
   const list = purchases.snapshot?.data.purchases ?? null;
-  const mine = useMemo(() => list && holdings(list).filter(({ buyer }) => buyer === address), [list, address]);
+  const mine = useMemo(() => holdings(list ?? []).filter(({ buyer }) => buyer === address), [list, address]);
+  /** Whether the list has all of them. It is read at another moment. */
+  const complete = mine.reduce((sum, { first, last }) => sum + last - first + 1n, 0n) === held;
 
   if (at !== "ready") {
     return (
@@ -94,7 +100,7 @@ export function RafflePage({
         {selling && held > 0n && (
           <p className="notice good">
             You have {entries(held)}
-            {mine && mine.length > 0 && mine.length <= 3
+            {complete && mine.length <= 3
               ? `: ${mine.map(({ first, last }) => (first === last ? `number ${first}` : `numbers ${first} to ${last}`)).join(", ")}.`
               : "."}
           </p>
@@ -111,7 +117,8 @@ export function RafflePage({
             held={held}
             funds={funds}
             now={now}
-            onDone={() => {
+            onRest={purchase => {
+              if (purchase) setBought(purchase);
               void refresh();
               void refreshAccount();
               void purchases.refresh();
@@ -119,7 +126,7 @@ export function RafflePage({
           />
         )}
         {stands.is !== "selling" ? (
-          <Outcome raffle={raffle} stands={stands} picture={nft.image} position={position} owed={funds?.owed ?? null} />
+          <Outcome raffle={raffle} stands={stands} picture={nft.image} held={held} position={position} owed={funds?.owed ?? null} />
         ) : (
           isSeller && <SellerPanel raffle={raffle} deployment={deployment} now={now} readRaffle={readRaffle} />
         )}

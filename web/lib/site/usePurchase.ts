@@ -22,6 +22,9 @@ export type PurchaseState =
   | { at: "problem"; says: string; offers: readonly Offer[] }
   | { at: "done"; adds: bigint };
 
+/** A purchase that went through, with all the entries its buyer then has in the raffle. */
+export type Bought = { buyer: Address; has: bigint };
+
 /** How long to look for a purchase whose answer got lost, before saying that something went wrong. */
 const LOOK_SECONDS = 8;
 const CONFIRM = "Confirm in your wallet";
@@ -52,13 +55,32 @@ function stillOpen(no: string, { validBefore }: Order): string {
  * only over when the chain shows its entries or shows that it failed. Everything is checked for the buyer who started it,
  * whichever account the wallet has turned to since. Give the component a key of the buyer's address.
  */
-export function usePurchase({ deployment, id, buyer, now }: { deployment: Deployment; id: bigint; buyer: Address | null; now: number }) {
+export function usePurchase({
+  deployment,
+  id,
+  buyer,
+  now,
+  onRest
+}: {
+  deployment: Deployment;
+  id: bigint;
+  buyer: Address | null;
+  now: number;
+  /** The wait for a purchase is over, however it was taken up. Null unless the purchase went through. */
+  onRest: (bought: Bought | null) => void;
+}) {
   const [state, setState] = useState<PurchaseState>({ at: "ready" });
   const clock = useRef(now);
   clock.current = now;
+  const tell = useRef(onRest);
+  tell.current = onRest;
 
   const say = useCallback((says: string) => setState({ at: "busy", says }), []);
-  const fail = useCallback((says: string, ...offers: Offer[]) => setState({ at: "problem", says, offers }), []);
+  const rest = useCallback((where: PurchaseState, bought: Bought | null = null) => {
+    setState(where);
+    tell.current(bought);
+  }, []);
+  const fail = useCallback((says: string, ...offers: Offer[]) => rest({ at: "problem", says, offers }), [rest]);
 
   /** One purchase at a time. Whatever nobody thought of ends in words, too, so that no buyer waits for nothing. */
   const alone = useCallback(
@@ -86,11 +108,11 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
 
   const finish = useCallback(
     (who: Address, { before, adds }: Attempt) => {
-      mostEntries(id, who, before + adds);
+      const has = mostEntries(id, who, before + adds);
       dropAttempt(id, who);
-      setState({ at: "done", adds });
+      rest({ at: "done", adds }, { buyer: who, has });
     },
-    [id]
+    [id, rest]
   );
 
   /**
@@ -181,10 +203,10 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
         const attempt = keptAttempt(id, who);
         if (attempt) return pickUp(who, attempt);
         // Another tab has dealt with it, and has said so if it failed.
-        if (!known || !(await settle(who, known).catch(() => false))) setState({ at: "ready" });
+        if (!known || !(await settle(who, known).catch(() => false))) rest({ at: "ready" });
       });
     },
-    [alone, id, pickUp, say, settle]
+    [alone, id, pickUp, rest, say, settle]
   );
 
   // A purchase from before a reload, or one that another tab has just started.
@@ -279,7 +301,7 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     say(CHECKING);
     await alone(buyer, true, async () => {
       const attempt = keptAttempt(id, buyer);
-      if (attempt?.kind !== "signed") return setState({ at: "ready" });
+      if (attempt?.kind !== "signed") return rest({ at: "ready" });
       if (await settle(buyer, attempt)) return;
       say(CONFIRM);
       try {
@@ -302,8 +324,8 @@ export function usePurchase({ deployment, id, buyer, now }: { deployment: Deploy
     /** The buyer did not confirm a transaction or cancelled it in their wallet, which the chain never shows. */
     stop() {
       if (buyer) dropAttempt(id, buyer);
-      setState({ at: "ready" });
+      rest({ at: "ready" });
     },
-    more: () => setState({ at: "ready" })
+    more: () => rest({ at: "ready" })
   };
 }

@@ -53,7 +53,8 @@ export const getPurchases = remember(SECONDS, async (id): Reply<"GET /api/raffle
   return { data: { purchases: await readPurchases(chain(), deployment(), raffle) }, now };
 });
 
-export const getAccount = remember(SECONDS, async (account): Reply<"GET /api/accounts/[address]"> => {
+/** Kept for less time than the rest, because people look at what they have right after they bought something. */
+export const getAccount = remember(1, async (account): Reply<"GET /api/accounts/[address]"> => {
   const who: Address = address(account);
   let known = await readIds(chain(), deployment());
   // Money that was just spent shows up either in the wallet or in a raffle, never in both and never in neither.

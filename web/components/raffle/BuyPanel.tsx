@@ -7,7 +7,7 @@ import type { Deployment } from "@/lib/raffle/contract";
 import { goesAhead, keptForNewEntrants, mostYouCanBuy, type Raffle } from "@/lib/raffle/raffle";
 import type { Funds } from "@/lib/raffle/read";
 import { count, entries, oneIn, usdc } from "@/lib/site/format";
-import { usePurchase, type Offer } from "@/lib/site/usePurchase";
+import { usePurchase, type Bought, type Offer } from "@/lib/site/usePurchase";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { chooseWallet } from "@/lib/wallet/wallet";
 import { Go } from "../Go";
@@ -26,7 +26,7 @@ export function BuyPanel({
   held,
   funds,
   now,
-  onDone
+  onRest
 }: {
   raffle: Raffle;
   /** The NFT's, for the window of the machine. */
@@ -40,7 +40,8 @@ export function BuyPanel({
   held: bigint;
   funds: Funds | null;
   now: number;
-  onDone: () => void;
+  /** The wait for a purchase is over, so there can be something new to show. Null unless the purchase went through. */
+  onRest: (bought: Bought | null) => void;
 }) {
   const { status, address } = useWallet();
   const form = useRef<HTMLFormElement>(null);
@@ -50,7 +51,7 @@ export function BuyPanel({
   const [wanted, setWanted] = useState(1);
   /** What the buttons beside the slider have done, for those who cannot see it. The slider speaks for itself. */
   const [said, setSaid] = useState("");
-  const { state, ...purchase } = usePurchase({ deployment, id: raffle.id, buyer: address, now });
+  const { state, ...purchase } = usePurchase({ deployment, id: raffle.id, buyer: address, now, onRest });
   /** What is said about a purchase that is under way. */
   const busy = state.at === "busy" ? state.says : null;
 
@@ -60,20 +61,11 @@ export function BuyPanel({
     return (
       <section className="panel" aria-live="polite">
         <h2>You&apos;re in.</h2>
-        <p>
-          {entries(state.adds)} added. You now have {entries(held > state.adds ? held : state.adds)} in this raffle.
-        </p>
+        <p>{entries(state.adds)} added.</p>
         <p className="soft">If you win, the NFT is sent to your wallet by itself. There&apos;s nothing to claim.</p>
         {selling && (
           <div>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                purchase.more();
-                onDone();
-              }}
-            >
+            <button type="button" className="btn" onClick={purchase.more}>
               Buy more
             </button>
           </div>
@@ -107,13 +99,12 @@ export function BuyPanel({
   function pay(way: "signature" | "two-steps") {
     if (busy || paused || !offer || !form.current?.reportValidity()) return;
     if (status !== "connected") return chooseWallet();
-    const done = way === "signature" ? purchase.buy(offer, quantity) : purchase.buyInTwoSteps(offer, quantity);
-    void done.then(onDone);
+    void (way === "signature" ? purchase.buy(offer, quantity) : purchase.buyInTwoSteps(offer, quantity));
   }
   const offered = state.at === "problem" ? state.offers : [];
   const ways: Record<Offer, { label: string; act: () => void }> = {
     again: { label: offered.includes("stop") ? "Look again" : "Try again", act: purchase.again },
-    "own-wallet": { label: "Send it from my wallet", act: () => void purchase.sendItMyself().then(onDone) },
+    "own-wallet": { label: "Send it from my wallet", act: () => void purchase.sendItMyself() },
     "two-steps": { label: "Pay in two steps instead", act: () => pay("two-steps") },
     stop: { label: "I didn't confirm it, or cancelled it", act: purchase.stop }
   };
