@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { termsProblem } from "@/lib/raffle/rules";
-import { entriesForSamePrice, sellerShare } from "@/lib/raffle/raffle";
+import { sellerShare } from "@/lib/raffle/raffle";
 import { entrantsFor, leastYouReceive, mostYouReceive, suggestPackage, suggestTerms } from "@/lib/raffle/suggest";
 
 const USDC = 1_000_000n;
@@ -86,16 +86,6 @@ describe("the entrants that cover a reserve", () => {
       }
     }
   });
-});
-
-it("says what a package would cost in Entry packages, and never makes it sound better than it is", () => {
-  const entry = { price: 10n * USDC, entries: 1 };
-  const worth = (price: bigint, first = entry) => entriesForSamePrice({ price }, first);
-  expect([1, 2, 3, 4].map(tier => worth(suggestPackage(tier, entry.price, 110).price))).toEqual([3, 5, 10, 20]);
-  expect(worth(entry.price)).toBe(1);
-  // 4.5 of them would cost as much.
-  expect(worth(45n * USDC)).toBe(5);
-  expect(worth(45n * USDC, { price: 10n * USDC, entries: 2 })).toBe(9);
 });
 
 it("offers every package of the ladder, each a slightly better deal than the one before", () => {

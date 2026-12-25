@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { UNLIMITED } from "@/lib/raffle/raffle";
 import { TERMS, testWallet, visitor } from "./harness";
 import { agree, choose, isIn, runBrowser, sees, USDC, world } from "./people";
 
@@ -18,7 +19,7 @@ describe.runIf(runBrowser)("buying a package", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Test Wallet" }).click();
     await page.getByRole("button", { name: "Buy for 40 USDC" }).click({ timeout: 10_000 });
     await isIn(page);
-    await sees(page, "10 entries added.");
+    await sees(page, "10 Free Bonus Entries added.");
     expect(wallet.asks()).toEqual(["eth_requestAccounts", "eth_signTypedData_v4"]);
     expect(await at.chain.balance(who.address)).toBe(60n * USDC);
     // Every purchase needs its own yes to the rules.
@@ -314,7 +315,7 @@ describe.runIf(runBrowser)("buying a package", () => {
 
   it("never promises a better chance than there is, whichever answer is older", async () => {
     const [who, first, second, other] = [await buyer(), await seller(), await seller(), await seller()];
-    const id = await listed(other, { minEntrants: 1, packages: [{ price: 5n * USDC, entries: 1, supply: 20 }] });
+    const id = await listed(other, { minEntrants: 1, packages: [{ price: 5n * USDC, entries: 1, supply: UNLIMITED }] });
     const enter = async (account: typeof first) => {
       await at.chain.mintUsdc(account.address, 5n * USDC);
       await at.chain.approve(account, 5n * USDC);
@@ -330,24 +331,45 @@ describe.runIf(runBrowser)("buying a package", () => {
     await keep(`/api/raffles/${id}/purchases`);
     await enter(second);
     await sees(page, "2 entrants");
-    await sees(page, "With the entries sold so far it would be 1 in 3.");
+    await sees(page, "You'd have 1 of the 3 entries so far. Your chance gets smaller as more entries come in.");
     await keep(`/api/raffles/${id}`);
     await agree(page);
     await page.getByRole("button", { name: "Buy for 5 USDC" }).click();
     await isIn(page);
     await page.getByRole("button", { name: "Buy more" }).click();
-    await sees(page, "even if every package sells.");
-    expect(await page.getByText("With the entries sold so far").allInnerTexts()).toEqual([]);
+    await sees(page, /^Your chance gets smaller as more entries come in\.$/);
     // Nor to that visitor's other account. The page has seen the purchase, whoever looks at it now.
     const next = await buyer();
     await wallet.switchTo(next);
     await page.getByRole("banner").getByLabel(`Wallet ${next.address}`).waitFor();
-    await sees(page, "even if every package sells.");
-    expect(await page.getByText("With the entries sold so far").allInnerTexts()).toEqual([]);
+    await sees(page, /^Your chance gets smaller as more entries come in\.$/);
     await page.unrouteAll();
     await page.reload();
-    // One of four.
-    await sees(page, "With the entries sold so far it would be 1 in 4.");
+    await sees(page, "You'd have 1 of the 4 entries so far.");
+    await context.close();
+  }, 60_000);
+
+  it("says in one line what the chance is at least when every package has a limit, with what the buyer has already", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const packages = [
+      { price: 5n * USDC, entries: 1, supply: 5 },
+      { price: 20n * USDC, entries: 5, supply: 1 }
+    ];
+    const { page, context } = await open(who, `/raffle/${await listed(other, { minEntrants: 1, packages })}`);
+    await sees(page, /^At least a 1\sin\s10 chance to win\.$/);
+    await choose(page, "Bronze");
+    await sees(page, /^At least a 1\sin\s2 chance to win\.$/);
+    await agree(page);
+    await page.getByRole("button", { name: "Buy for 20 USDC" }).click();
+    await isIn(page);
+    await page.getByRole("button", { name: "Buy more" }).click();
+    // From here on the page knows that they are the one entrant the raffle needs, so no Entry is kept for others.
+    await sees(page, "Sold out");
+    // Six of ten, and then all of them.
+    await choose(page, "Entry");
+    await sees(page, /^At least a 1\sin\s2 chance to win\.$/);
+    await page.getByRole("slider", { name: "How many" }).press("End");
+    await sees(page, /^Every entry would be yours\.$/);
     await context.close();
   }, 60_000);
 

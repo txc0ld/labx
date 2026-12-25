@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entries, oneIn, parseUsdc, timeLeft, usdc } from "@/lib/site/format";
+import { bonusEntries, entries, oneIn, parseUsdc, timeLeft, usdc } from "@/lib/site/format";
 import { readNftLink } from "@/lib/site/nft-link";
 
 const USDC = 1_000_000n;
@@ -37,23 +37,24 @@ describe("amounts of USDC", () => {
 
 describe("chances", () => {
   const plain = (text: string) => text.replace(/\u00a0/g, " ");
-  it("never sound better than they are", () => {
+  it("are whole numbers that never sound better than they are", () => {
     expect(plain(oneIn(1n, 126n))).toBe("1 in 126");
+    expect(plain(oneIn(20n, 160n))).toBe("1 in 8");
     expect(plain(oneIn(3n, 100n))).toBe("1 in 34");
-    expect(plain(oneIn(5n, 12n))).toBe("1 in 2.4");
-    expect(plain(oneIn(3n, 7n))).toBe("1 in 2.4");
+    expect(plain(oneIn(20n, 23n))).toBe("1 in 2");
     expect(plain(oneIn(1n, 2_000n))).toBe("1 in 2,000");
-    expect(plain(oneIn(4n, 4n))).toBe("1 in 1");
     for (let mine = 1n; mine < 40n; mine++)
       for (const all of [41n, 97n, 500n, 12_345n]) {
-        const shown = Number(plain(oneIn(mine, all)).slice(5).replace(/,/g, ""));
-        expect(shown).toBeGreaterThanOrEqual(Number(all) / Number(mine) - 1e-9);
+        const shown = BigInt(plain(oneIn(mine, all)).slice(5).replace(/,/g, ""));
+        // One less would promise too much.
+        expect([shown * mine >= all, (shown - 1n) * mine < all]).toEqual([true, true]);
       }
   });
 });
 
 it("counts and tells time the way people do", () => {
   expect([entries(1), entries(2n), entries(1200)]).toEqual(["1 entry", "2 entries", "1,200 entries"]);
+  expect([bonusEntries(1), bonusEntries(3200n)]).toEqual(["1 Free Bonus Entry", "3,200 Free Bonus Entries"]);
   expect([30, 60, 3_599, 5_400, 86_399, 90_000, 172_800, 700_000].map(timeLeft)).toEqual([
     "less than a minute",
     "1 minute",

@@ -133,10 +133,7 @@ describe.runIf(runBrowser)("every page", () => {
     const raffle = await (await fetch(`${at.site.url}/raffle/1`)).text();
     expect(raffle).toContain("<title>LABx Test Art #1 · LABx</title>");
     expect(raffle).toContain("Choose a package");
-    // The chance that can only get better comes first.
-    const [sure, now] = [raffle.indexOf("even if every package"), raffle.indexOf("With the entries sold so far")];
-    expect(sure).toBeGreaterThan(0);
-    expect(now).toBeGreaterThan(sure);
+    expect(raffle).toContain("At least a <strong>1\u00a0in\u00a040</strong> chance to win.");
     expect(raffle).toContain("If it doesn&#x27;t, everyone gets a full refund.");
   });
 

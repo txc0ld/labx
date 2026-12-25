@@ -68,7 +68,8 @@ function Checked({ item, purchases, reading }: Checks) {
         </li>
         <li>
           <span>
-            Every entry was paid for. Nobody can add entries for free, leave, or pass theirs on. That includes LABx.{" "}
+            Every entry came with a package that somebody paid for. Nobody can add entries any other way, leave, or pass theirs on. That
+            includes LABx.{" "}
             {contract && (
               <a className="link" href={contract} target="_blank" rel="noreferrer">
                 See the contract

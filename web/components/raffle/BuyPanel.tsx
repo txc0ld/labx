@@ -6,7 +6,7 @@ import { network } from "@/lib/raffle/deployments";
 import type { Deployment } from "@/lib/raffle/contract";
 import { canSellOut, goesAhead, keptForNewEntrants, mostYouCanBuy, type Raffle } from "@/lib/raffle/raffle";
 import type { Funds } from "@/lib/raffle/read";
-import { count, entries, oneIn, usdc } from "@/lib/site/format";
+import { bonusEntries, count, oneIn, usdc } from "@/lib/site/format";
 import { usePurchase, type Bought, type Offer } from "@/lib/site/usePurchase";
 import { useWallet } from "@/lib/wallet/useWallet";
 import { chooseWallet } from "@/lib/wallet/wallet";
@@ -27,6 +27,36 @@ export type Wish = {
   /** To the rules, for the next purchase. */
   agreed: boolean;
 };
+
+/** What a buyer is told about their chance if they had `mine` of `all` entries. `all` is null while the page does not know it. */
+function Chance({ raffle, mine, all }: { raffle: Raffle; mine: bigint; all: bigint | null }) {
+  if (canSellOut(raffle)) {
+    const most = raffle.packages.reduce((sum, { entries, supply }) => sum + BigInt(entries) * BigInt(supply), 0n);
+    if (mine >= most) return "Every entry would be yours.";
+    return (
+      <>
+        At least a <strong>{oneIn(mine, most)}</strong> chance to win.
+      </>
+    );
+  }
+  return (
+    <>
+      {all !== null &&
+        (mine < all ? (
+          <>
+            You&apos;d have{" "}
+            <strong>
+              {mine.toLocaleString("en-US")} of the {all.toLocaleString("en-US")}
+            </strong>{" "}
+            entries so far.{" "}
+          </>
+        ) : (
+          "Nobody else is in yet. "
+        ))}
+      Your chance gets smaller as more entries come in.
+    </>
+  );
+}
 
 /** Buying a package: choose, agree, confirm once in the wallet. Give it a key of the buyer's address. */
 export function BuyPanel({
@@ -81,7 +111,7 @@ export function BuyPanel({
     return (
       <section className="panel" aria-live="polite">
         <h2>You&apos;re in.</h2>
-        <p>{entries(state.adds)} added.</p>
+        <p>{bonusEntries(state.adds)} added.</p>
         <p className="soft">If you win, the NFT is sent to your wallet by itself. There&apos;s nothing to claim.</p>
         {selling && (
           <div>
@@ -100,7 +130,6 @@ export function BuyPanel({
   const quantity = offer ? Math.min(wish.quantity, most[chosen]) : 0;
   const cost = offer ? offer.price * BigInt(quantity) : 0n;
   const adds = offer ? BigInt(offer.entries) * BigInt(quantity) : 0n;
-  const everyEntry = raffle.packages.reduce((sum, { entries: each, supply }) => sum + BigInt(each) * BigInt(supply), 0n);
   const short = status === "connected" && funds !== null && funds.usdc < cost;
 
   const fill = (changes: Partial<Wish>) => onWish({ ...wish, packageId: offer ? offer.id : wish.packageId, ...changes });
@@ -180,7 +209,6 @@ export function BuyPanel({
             <PackageCard
               key={item.id}
               offer={item}
-              first={raffle.packages[0]}
               most={most[item.id]}
               kept={keptForNewEntrants(raffle)}
               chosen={item.id === offer?.id}
@@ -229,24 +257,11 @@ export function BuyPanel({
           )}
           <div className="box">
             <p className="total">
-              <span className="soft">{entries(adds)} for </span>
-              <strong>{usdc(cost)} USDC</strong>
+              <span>{bonusEntries(adds)}</span> <strong>{usdc(cost)} USDC</strong>
             </p>
-            {canSellOut(raffle) ? (
-              <p className="small">
-                When the winner is picked, you have at least a <strong>{oneIn(held + adds, everyEntry)}</strong> chance, even if every
-                package sells.{sold !== null && ` With the entries sold so far it would be ${oneIn(held + adds, sold + adds)}.`}
-              </p>
-            ) : (
-              <p className="small">
-                {sold !== null && (
-                  <>
-                    With the entries sold so far, your chance would be <strong>{oneIn(held + adds, sold + adds)}</strong>.{" "}
-                  </>
-                )}
-                There&apos;s no limit on entries, so {sold === null ? "your chance" : "it"} gets smaller as more are sold.
-              </p>
-            )}
+            <p className="small">
+              <Chance raffle={raffle} mine={held + adds} all={sold === null ? null : sold + adds} />
+            </p>
           </div>
         </>
       ) : (
