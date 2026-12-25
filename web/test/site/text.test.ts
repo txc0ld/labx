@@ -54,7 +54,7 @@ describe("chances", () => {
 
 it("counts and tells time the way people do", () => {
   expect([entries(1), entries(2n), entries(1200)]).toEqual(["1 entry", "2 entries", "1,200 entries"]);
-  expect([bonusEntries(1), bonusEntries(3200n)]).toEqual(["1 Free Bonus Entry", "3,200 Free Bonus Entries"]);
+  expect([bonusEntries(1), bonusEntries(3200n)]).toEqual(["1 Bonus Entry", "3,200 Bonus Entries"]);
   expect([30, 60, 3_599, 5_400, 86_399, 90_000, 172_800, 700_000].map(timeLeft)).toEqual([
     "less than a minute",
     "1 minute",

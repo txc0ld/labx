@@ -22,7 +22,7 @@ export const count = (n: number | bigint, one: string, many = `${one}s`) => `${n
 export const entries = (n: number | bigint) => count(n, "entry", "entries");
 
 /** The entries that come with a package. */
-export const bonusEntries = (n: number | bigint) => count(n, "Free Bonus Entry", "Free Bonus Entries");
+export const bonusEntries = (n: number | bigint) => count(n, "Bonus Entry", "Bonus Entries");
 
 /** How long until something happens, rounded down so that nobody is told they have more time than they do. */
 export function timeLeft(seconds: number): string {

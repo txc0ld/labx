@@ -19,7 +19,7 @@ describe.runIf(runBrowser)("buying a package", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Test Wallet" }).click();
     await page.getByRole("button", { name: "Buy for 40 USDC" }).click({ timeout: 10_000 });
     await isIn(page);
-    await sees(page, "10 Free Bonus Entries added.");
+    await sees(page, "10 Bonus Entries added.");
     expect(wallet.asks()).toEqual(["eth_requestAccounts", "eth_signTypedData_v4"]);
     expect(await at.chain.balance(who.address)).toBe(60n * USDC);
     // Every purchase needs its own yes to the rules.
