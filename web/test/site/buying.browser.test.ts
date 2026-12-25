@@ -199,6 +199,23 @@ describe.runIf(runBrowser)("buying a package", () => {
     await visit.context.close();
   }, 60_000);
 
+  it("signs a payment by the chain's own clock, also on a page that was asleep", async () => {
+    const [who, other] = [await buyer(), await seller()];
+    const id = await listed(other);
+    const { page, context } = await open(who, `/raffle/${id}`);
+    await page.route(`**/api/raffles/${id}`, async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/"now":(\d+)/, (_, now) => `"now":${Number(now) - 20 * 60}`);
+      await route.fulfill({ response, body });
+    });
+    await page.waitForResponse(response => response.url().endsWith(`/api/raffles/${id}`));
+    await agree(page);
+    await page.getByRole("button", { name: "Buy for 5 USDC" }).click();
+    await isIn(page);
+    expect(await at.chain.balance(who.address)).toBe(95n * USDC);
+    await context.close();
+  }, 60_000);
+
   it("goes back to where it was when the buyer says no", async () => {
     const [who, other] = [await buyer(), await seller()];
     const id = await listed(other);

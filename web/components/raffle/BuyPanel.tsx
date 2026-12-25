@@ -68,7 +68,6 @@ export function BuyPanel({
   held,
   sold,
   funds,
-  now,
   wish,
   onWish,
   onRest
@@ -86,7 +85,6 @@ export function BuyPanel({
   /** All entries sold so far, with theirs. Null while that is not known. */
   sold: bigint | null;
   funds: Funds | null;
-  now: number;
   wish: Wish;
   onWish: (wish: Wish) => void;
   /** The wait for a purchase is over, so there can be something new to show. Null unless the purchase went through. */
@@ -101,7 +99,7 @@ export function BuyPanel({
   const chosen = wish.packageId ?? most.findIndex(left => left > 0);
   /** What the buttons beside the slider have done, for those who cannot see it. The slider speaks for itself. */
   const [said, setSaid] = useState("");
-  const { state, ...purchase } = usePurchase({ deployment, id: raffle.id, buyer: address, now, onRest });
+  const { state, ...purchase } = usePurchase({ deployment, id: raffle.id, buyer: address, onRest });
   /** What is said about a purchase that is under way. */
   const busy = state.at === "busy" ? state.says : null;
 

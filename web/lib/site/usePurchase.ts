@@ -17,10 +17,7 @@ export type Offer = "again" | "own-wallet" | "two-steps" | "stop";
 
 /** Where a purchase is, and what its buyer should know or do. It is only ever one of these. */
 type PurchaseState =
-  | { at: "ready" }
-  | { at: "busy"; says: string }
-  | { at: "problem"; says: string; offers: readonly Offer[] }
-  | { at: "done"; adds: bigint };
+  { at: "ready" } | { at: "busy"; says: string } | { at: "problem"; says: string; offers: readonly Offer[] } | { at: "done"; adds: bigint };
 
 /** A purchase that went through, with all the entries its buyer then has in the raffle. */
 export type Bought = { buyer: Address; has: bigint };
@@ -59,21 +56,19 @@ export function usePurchase({
   deployment,
   id,
   buyer,
-  now,
   onRest
 }: {
   deployment: Deployment;
   id: bigint;
   buyer: Address | null;
-  now: number;
   /** The wait for a purchase is over, however it was taken up. Null unless the purchase went through. */
   onRest: (bought: Bought | null) => void;
 }) {
   const [state, setState] = useState<PurchaseState>({ at: "ready" });
-  const clock = useRef(now);
-  clock.current = now;
   const tell = useRef(onRest);
-  tell.current = onRest;
+  useEffect(() => {
+    tell.current = onRest;
+  });
 
   const say = useCallback((says: string) => setState({ at: "busy", says }), []);
   const rest = useCallback((where: PurchaseState, bought: Bought | null = null) => {
@@ -226,7 +221,7 @@ export function usePurchase({
   }, [buyer, carryOn, id]);
 
   /** Starts a purchase, unless one is under way in any tab. */
-  async function begin(run: (who: Address, held: { entries: bigint; allowance: bigint }) => Promise<void>) {
+  async function begin(run: (who: Address, held: { entries: bigint; allowance: bigint; time: number }) => Promise<void>) {
     if (!buyer) return;
     say(CONFIRM);
     const started = await alone(buyer, false, async () => {
@@ -249,7 +244,8 @@ export function usePurchase({
         packageId: BigInt(offer.id),
         quantity,
         terms: RULES_HASH,
-        validBefore: BigInt(clock.current + ORDER_SECONDS),
+        // By the chain's clock at this moment. A page that was asleep still shows an old time.
+        validBefore: BigInt(held.time + ORDER_SECONDS),
         salt: toHex(crypto.getRandomValues(new Uint8Array(32)))
       };
       let signature: Hex;

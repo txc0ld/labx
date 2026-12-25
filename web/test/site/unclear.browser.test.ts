@@ -50,8 +50,8 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     await agree(visit.page);
     await press(visit.page);
     await sees(visit.page, "LABx can't be reached right now.");
-    const kept = await visit.page.evaluate(
-      () => localStorage.getItem(Object.keys(localStorage).find(key => key.startsWith("labx.purchase"))!)!
+    const kept = await visit.page.evaluate(() =>
+      localStorage.getItem(Object.keys(localStorage).find(key => key.startsWith("labx.purchase"))!)!
     );
     await at.chain.cancelPayment(who, orderHash(parse<{ order: Order }>(kept).order));
     await visit.page.unroute("**/api/raffles/purchase");

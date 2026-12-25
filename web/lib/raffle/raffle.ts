@@ -2,10 +2,10 @@ import { zeroAddress, type Address, type ContractFunctionReturnType } from "viem
 import type { raffleAbi } from "./contract";
 
 export const TIERS = ["Entry", "Bronze", "Silver", "Gold", "Platinum"] as const;
-export type Tier = (typeof TIERS)[number];
+type Tier = (typeof TIERS)[number];
 
 const PHASES = ["none", "open", "drawing", "drawn", "settled", "cancelled"] as const;
-export type Phase = Exclude<(typeof PHASES)[number], "none">;
+type Phase = Exclude<(typeof PHASES)[number], "none">;
 
 /**
  * How many of a package are for sale when there is no limit. The contract counts all packages of a raffle together up to

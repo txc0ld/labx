@@ -67,7 +67,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
       - run: ./check web
-      - run: npm --prefix web run build
+      - run: ./check build
 
   # The server, and whole raffles in a real browser, against the compiled contract on a local chain.
   raffles:

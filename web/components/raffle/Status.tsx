@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import type { Address } from "viem";
 import { canSellOut, standing, type Over, type Raffle } from "@/lib/raffle/raffle";
 import { short, timeLeft } from "@/lib/site/format";
@@ -54,12 +54,17 @@ export function Ends({ raffle, now, exact = false }: { raffle: Raffle; now: numb
   );
 }
 
+const WRITTEN: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
+/** A page that runs keeps running. */
+const never = () => () => {};
+
 /** A moment in the visitor's own time zone. The server does not know that zone, so this appears once the page runs. */
 export function LocalTime({ at }: { at: number }) {
-  const [text, setText] = useState("");
-  useEffect(() => {
-    const options: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
-    setText(new Date(at * 1000).toLocaleString(undefined, options));
-  }, [at]);
-  return <time dateTime={new Date(at * 1000).toISOString()}>{text}</time>;
+  const running = useSyncExternalStore(
+    never,
+    () => true,
+    () => false
+  );
+  const moment = new Date(at * 1000);
+  return <time dateTime={moment.toISOString()}>{running && moment.toLocaleString(undefined, WRITTEN)}</time>;
 }

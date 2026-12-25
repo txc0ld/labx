@@ -1,6 +1,5 @@
-import { FlatCompat } from "@eslint/eslintrc";
-
-const compat = new FlatCompat({ baseDirectory: import.meta.dirname });
+import next from "eslint-config-next/core-web-vitals";
+import typescript from "eslint-config-next/typescript";
 
 /** Rules with a reason. Each message says what to do instead. */
 const EVERYWHERE = [
@@ -34,7 +33,8 @@ const eslintConfig = [
   {
     ignores: [".next/**", ".next-*/**", "next-env.d.ts", "public/**"]
   },
-  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  ...next,
+  ...typescript,
   {
     rules: {
       eqeqeq: ["error", "always", { null: "ignore" }],
@@ -47,7 +47,7 @@ const eslintConfig = [
     }
   },
   {
-    files: ["**/*.ts", "**/*.tsx"],
+    files: ["**/*.ts", "**/*.tsx", "**/*.mts"],
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname }
     },

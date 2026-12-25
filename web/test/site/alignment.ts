@@ -59,6 +59,8 @@ export function misaligned(page: Page): Promise<string[]> {
     // --- text: what stands in one block, as it is drawn ---
     type Text = { block: Element; rects: DOMRect[]; left: number; right: number; lines: number; level: number };
     const pen = document.createElement("canvas").getContext("2d")!;
+    /** The browser's own short form is empty as soon as a font has something that does not fit into it, such as ligatures. */
+    const fontOf = ({ fontWeight, fontSize, fontFamily }: CSSStyleDeclaration) => `${fontWeight} ${fontSize} ${fontFamily}`;
     const nodesOf = new Map<Element, Text2D[]>();
     type Text2D = { node: Node; rects: DOMRect[] };
     for (const element of all) {
@@ -82,7 +84,7 @@ export function misaligned(page: Page): Promise<string[]> {
       }
       const [{ node, rects: [first] }] = nodes; // prettier-ignore
       const style = getComputedStyle(node.parentElement!);
-      pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      pen.font = fontOf(style);
       const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = pen.measureText("H");
       const [capital, small] = ["H", "x"].map(letter => pen.measureText(letter).actualBoundingBoxAscent);
       const loud = style.textTransform === "uppercase" || !/[a-z]/.test(node.textContent!);
@@ -258,10 +260,12 @@ export function misaligned(page: Page): Promise<string[]> {
       }
     }
     for (const field of document.querySelectorAll<HTMLInputElement>("input[placeholder]")) {
-      const { font, paddingLeft, paddingRight } = getComputedStyle(field);
-      pen.font = font;
-      if (shown(field) && pen.measureText(field.placeholder).width > field.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight))
-        found.add(`the hint "${field.placeholder}" is cut off`);
+      const style = getComputedStyle(field);
+      // Browsers do not agree on whether the inner width of a field has its padding in it.
+      const around = [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth];
+      const room = field.getBoundingClientRect().width - around.reduce((sum, value) => sum + parseFloat(value), 0);
+      pen.font = fontOf(style);
+      if (shown(field) && pen.measureText(field.placeholder).width > room) found.add(`the hint "${field.placeholder}" is cut off`);
     }
     return [...found];
   });
