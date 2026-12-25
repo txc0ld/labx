@@ -213,6 +213,8 @@ describe.runIf(runBrowser)("buying a package", () => {
     await page.getByRole("button", { name: "Buy for 5 USDC" }).click();
     await isIn(page);
     expect(await at.chain.balance(who.address)).toBe(95n * USDC);
+    // The page goes on asking every few seconds, also at the moment in which it is closed.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await context.close();
   }, 60_000);
 
