@@ -1,11 +1,12 @@
-import type { Answer, Api } from "@/lib/raffle/api";
+import type { Answer, Api, PurchaseRefusal } from "@/lib/raffle/api";
 import { parse, stringify } from "@/lib/raffle/json";
 
 /** A refusal that the person using the site can act on. Its message is shown to them as it is. */
 export class Refusal extends Error {
   constructor(
     message: string,
-    readonly status = 400
+    readonly status = 400,
+    readonly purchase?: PurchaseRefusal
   ) {
     super(message);
   }
@@ -45,7 +46,7 @@ export async function answer<R extends keyof Api>(
     const cache = cacheSeconds && `public, max-age=0, s-maxage=${cacheSeconds}, stale-while-revalidate=30`;
     return send({ ok: true, data, now }, 200, cache || undefined);
   } catch (error) {
-    if (error instanceof Refusal) return send({ ok: false, error: error.message }, error.status);
+    if (error instanceof Refusal) return send({ ok: false, error: error.message, purchase: error.purchase }, error.status);
     log("route-failed", { route, reason: kindOf(error) });
     return send({ ok: false, error: "LABx can't reach the network right now. Try again in a moment." }, 503);
   }

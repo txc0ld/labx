@@ -6,7 +6,7 @@ import { runChain, serveFrom } from "./setup";
 // A network with real money, where OpenSea decides. The chain behind it is still a local one.
 vi.mock("@/lib/raffle/deployments", async original => {
   const real = await original<typeof import("@/lib/raffle/deployments")>();
-  return { ...real, network: { ...real.network, test: false, collections: [] } };
+  return { ...real, network: { ...real.network, test: null, collections: [] } };
 });
 
 const mint = parseAbi(["function mint(address to, uint256 tokenId)"]);

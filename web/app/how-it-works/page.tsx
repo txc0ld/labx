@@ -114,10 +114,10 @@ export default function HowItWorksPage() {
           <h3>New to this?</h3>
           <p>
             You need a wallet, such as MetaMask, and some USDC, a digital dollar.{" "}
-            {network.faucet ? (
+            {network.test?.usdc ? (
               <>
                 This is a test site, so both are free to try:{" "}
-                <a className="link" href={network.faucet} target="_blank" rel="noreferrer">
+                <a className="link" href={network.test.usdc} target="_blank" rel="noreferrer">
                   get free test USDC
                 </a>{" "}
                 for the {network.name} network.

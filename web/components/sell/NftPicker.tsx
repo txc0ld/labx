@@ -11,6 +11,7 @@ import { Trouble } from "@/lib/trouble";
 import { sendTransaction } from "@/lib/wallet/wallet";
 import { Artwork, Verified } from "../raffle/Artwork";
 
+const { test } = network;
 const keyOf = (nft: NftView) => `${nft.contract}/${nft.tokenId}`;
 
 /**
@@ -121,16 +122,16 @@ export function NftPicker({ seller, chosen, onChoose }: { seller: Address; chose
           {check.task.at !== "idle" && check.task.says}
         </p>
       </div>
-      {network.testArt && (
+      {test && (
         <div className="stack tight">
           <div className="row">
-            <button type="button" className="btn" aria-busy={mint.task.at === "busy"} onClick={() => void make(network.testArt!)}>
+            <button type="button" className="btn" aria-busy={mint.task.at === "busy"} onClick={() => void make(test.art)}>
               {mint.busy("mint") ?? "Get a free test NFT"}
             </button>
             <span className="small soft">
               Only these can be raffled on the test site. Making and listing one takes a little test ETH.{" "}
-              {network.etherFaucet && (
-                <a className="link" href={network.etherFaucet} target="_blank" rel="noreferrer">
+              {test.ether && (
+                <a className="link" href={test.ether} target="_blank" rel="noreferrer">
                   Get free test ETH
                 </a>
               )}

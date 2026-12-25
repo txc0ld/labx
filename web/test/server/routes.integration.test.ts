@@ -453,10 +453,15 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       const id = await chain.list(72n, await terms({ minEntrants: 2, packages: [{ price: 10n * USDC, entries: 1, supply: 3 }] }));
       /** A no that can change later is a 409. One that never can is a 410, and only that one ends a purchase at once. */
       const [CAN_CHANGE, FINAL] = [409, 410];
+      /** What the page decides by. It must not depend on how a sentence is worded. */
+      const [reasons, withoutSignature]: [string[], string[]] = [[], []];
       const refused = async (request: { order: Order; signature: Hex }, status: number) => {
         const answer = await post("purchase", request);
         expect(answer.status).toBe(status);
-        return answer.ok ? "sent" : answer.error;
+        if (answer.ok) return "sent";
+        if (answer.purchase) reasons.push(answer.purchase.reason);
+        if (answer.purchase?.signature) withoutSignature.push(answer.error);
+        return answer.error;
       };
       const poor = chain.people.runner;
       expect(await refused(await signed(poor, id), CAN_CHANGE)).toBe("Your wallet doesn't have enough USDC. Nothing was charged.");
@@ -484,6 +489,10 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       await chain.warp(3600);
       await chain.mintUsdc(bob.address, 10n * USDC);
       expect(await refused(await signed(bob, id), FINAL)).toBe("This raffle has stopped selling. Nothing was charged.");
+      expect(withoutSignature).toEqual(["USDC didn't accept your wallet's signature. Nothing was charged."]);
+      // An earlier try of the same purchase may still go through, so no reason may say that nothing was charged.
+      expect(reasons).toHaveLength(7);
+      expect(reasons.filter(reason => /charged/.test(reason))).toEqual([]);
       // A raffle that this node has never heard of may have been listed a moment ago, so that is no answer at all.
       expect(await post("purchase", await signed(bob, 10_000n))).toMatchObject({ ok: false, status: 503 });
     });

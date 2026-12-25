@@ -6,26 +6,40 @@ import { ORDER_SECONDS, orderHash, type Order } from "@/lib/raffle/order";
 import { alone, blockTime, deployment, refusal, send } from "./chain";
 import { Refusal } from "./http";
 
-/**
- * Why a purchase is refused, in words for the buyer. The contract gives its reasons as names, and USDC as text. Nothing is
- * charged in any of these cases. A final reason can never go away again, so a copy that is still on its way fails as well.
- */
-const REASONS: { why: RegExp; final: boolean; words: string }[] = [
-  { why: /^IsPaused$/, final: false, words: "Purchases are paused right now. Nothing was charged." },
-  { why: /^NotOnSale$/, final: true, words: "This raffle has stopped selling. Nothing was charged." },
-  { why: /^SellerCannotEnter$/, final: true, words: "You can't enter your own raffle." },
-  { why: /^NotEnoughLeft$/, final: true, words: "Someone just bought the last of these. Nothing was charged." },
+type Reason = {
+  why: RegExp;
+  /** It can never go away again, so a copy that is still on its way fails as well. */
+  final: boolean;
+  reason: string;
+  /** All that the buyer reads. Usually the reason, and that nothing was charged. */
+  words?: string;
+  signature?: true;
+};
+
+/** Why a purchase is refused. The contract gives its reasons as names, and USDC as text. Nothing is charged in any of these cases. */
+const REASONS: Reason[] = [
+  { why: /^IsPaused$/, final: false, reason: "Purchases are paused right now." },
+  { why: /^NotOnSale$/, final: true, reason: "This raffle has stopped selling." },
+  { why: /^SellerCannotEnter$/, final: true, reason: "You can't enter your own raffle.", words: "You can't enter your own raffle." },
+  { why: /^NotEnoughLeft$/, final: true, reason: "Someone just bought the last of these." },
+  { why: /^ReservedForNewEntrants$/, final: false, reason: "The last Entry packages are kept for new entrants." },
+  { why: /exceeds balance/i, final: false, reason: "Your wallet doesn't have enough USDC." },
   {
-    why: /^ReservedForNewEntrants$/,
-    final: false,
-    words: "The last Entry packages are kept for new entrants. Nothing was charged."
+    why: /expired/i,
+    final: true,
+    reason: "That took too long to confirm.",
+    words: "That took too long to confirm. Nothing was charged. Try again."
   },
-  { why: /exceeds balance/i, final: false, words: "Your wallet doesn't have enough USDC. Nothing was charged." },
-  { why: /expired/i, final: true, words: "That took too long to confirm. Nothing was charged. Try again." },
-  { why: /invalid signature/i, final: true, words: "USDC didn't accept your wallet's signature. Nothing was charged." },
-  { why: /blacklisted/i, final: false, words: "USDC has blocked this wallet, so it can't pay." },
-  { why: /paused/i, final: false, words: "USDC is paused right now. Nothing was charged." }
+  { why: /invalid signature/i, final: true, reason: "USDC didn't accept your wallet's signature.", signature: true },
+  {
+    why: /blacklisted/i,
+    final: false,
+    reason: "USDC has blocked this wallet, so it can't pay.",
+    words: "USDC has blocked this wallet, so it can't pay."
+  },
+  { why: /paused/i, final: false, reason: "USDC is paused right now." }
 ];
+const UNKNOWN: Omit<Reason, "why"> = { final: false, reason: "This purchase wasn't accepted." };
 
 /**
  * Several times what a purchase takes. A buyer's wallet can be a contract. USDC then asks it to check the signature, which can
@@ -54,8 +68,9 @@ export async function sendPurchase({ order, signature }: { order: Order; signatu
   if (used.result) return { data: { hash: null }, now };
   if (tried.error) {
     const { name = "", reason = "" } = refusal(tried.error) ?? {};
-    const known = REASONS.find(({ why }) => why.test(name) || why.test(reason));
-    throw new Refusal(known?.words ?? "This purchase wasn't accepted. Nothing was charged.", known?.final ? 410 : 409);
+    const no = REASONS.find(({ why }) => why.test(name) || why.test(reason)) ?? UNKNOWN;
+    const words = no.words ?? `${no.reason} Nothing was charged.`;
+    throw new Refusal(words, no.final ? 410 : 409, { reason: no.reason, signature: no.signature ?? false });
   }
   return { data: { hash: await send({ data: encodeFunctionData(purchase), mostGas: MOST_GAS }) }, now };
 }

@@ -1,64 +1,50 @@
-import { defineChain, type Address, type Chain } from "viem";
+import { defineChain, type Address } from "viem";
 import type { Deployment } from "./contract";
 
-type Network = {
-  /** With a public node: for wallets that do not know the network yet, and for the server when it has no better one. */
-  chain: Chain;
+/** What is fixed about a network. Its number stands only once, as the key in NETWORKS. */
+type Facts = {
   /** As in "Switch your wallet to Sepolia". */
   name: string;
-  /** Its money and NFTs are only for testing. */
-  test: boolean;
+  /** A public node: for wallets that do not know the network yet, and for the server when it has no better one. */
+  node: string;
   /** The site that serves this network. Links in mails, previews and the sitemap lead there. */
   site: string;
+  explorer: string | null;
   /** The raffle contract. Null until LABx opens on this network. */
-  deployment: Deployment | null;
+  deployment: Omit<Deployment, "chainId"> | null;
   /** Collections LABx vouches for itself. On a test network these are the only ones that can be raffled. */
   collections: readonly Address[];
-  /** A collection anyone can mint from for free, to try selling on a test network. */
-  testArt: Address | null;
-  explorer: string | null;
-  /** Where anyone can get free test USDC. */
-  faucet: string | null;
-  /** Where anyone can get free test ETH. */
-  etherFaucet: string | null;
+  /** Null where money is real. On a test network, what anyone can get for free to try LABx with. */
+  test: {
+    /** A collection anyone can mint from. */
+    art: Address;
+    /** Where there is USDC, and where there is ETH for the network's fees. */
+    usdc: string | null;
+    ether: string | null;
+  } | null;
 };
 
 const MAINNET = 1;
 const SEPOLIA = 11155111;
 const LOCAL = 31337;
 
-/** Just what is needed here. The library's own list brings every chain there is. */
-const chain = (id: number, name: string, rpc: string): Chain =>
-  defineChain({
-    id,
-    name,
-    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: { default: { http: [rpc] } },
-    // Joins many reads into one. It has the same address on every network, and the test chain gets it as well.
-    contracts: { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } }
-  });
-
 /** The contract's address is part of the reviewed source. No setting can point the site at another one. */
-const NETWORKS: Record<number, Network> = {
+const NETWORKS: Record<number, Facts> = {
   [MAINNET]: {
-    chain: chain(MAINNET, "Ethereum", "https://ethereum-rpc.publicnode.com"),
     name: "Ethereum",
-    test: false,
+    node: "https://ethereum-rpc.publicnode.com",
     site: "https://labx.art",
+    explorer: "https://etherscan.io",
     deployment: null,
     collections: [],
-    testArt: null,
-    explorer: "https://etherscan.io",
-    faucet: null,
-    etherFaucet: null
+    test: null
   },
   [SEPOLIA]: {
-    chain: chain(SEPOLIA, "Sepolia", "https://ethereum-sepolia-rpc.publicnode.com"),
     name: "Sepolia",
-    test: true,
+    node: "https://ethereum-sepolia-rpc.publicnode.com",
     site: "https://labx-two.vercel.app",
+    explorer: "https://sepolia.etherscan.io",
     deployment: {
-      chainId: SEPOLIA,
       raffle: "0x86450Cb340b5D540E5A65777d9DC1DDa9Fde3dA5",
       block: 12398204n,
       usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
@@ -66,19 +52,19 @@ const NETWORKS: Record<number, Network> = {
       vrf: "0x195f15F2d49d693cE265b4fB0fdDbE15b1850Cc1"
     },
     collections: ["0x75b1db422aa7eeCbE122f35C58855D8f1bEfb43b", "0x7620a24f711b50B74A56e97235E089A8Bd5313A6"],
-    testArt: "0x75b1db422aa7eeCbE122f35C58855D8f1bEfb43b",
-    explorer: "https://sepolia.etherscan.io",
-    faucet: "https://faucet.circle.com",
-    etherFaucet: "https://ethereum.org/developers/docs/networks/#sepolia"
+    test: {
+      art: "0x75b1db422aa7eeCbE122f35C58855D8f1bEfb43b",
+      usdc: "https://faucet.circle.com",
+      ether: "https://ethereum.org/developers/docs/networks/#sepolia"
+    }
   },
   // Development and tests only. These are the first five contracts Anvil's first account creates on a fresh chain.
   [LOCAL]: {
-    chain: chain(LOCAL, "Local chain", "http://127.0.0.1:8545"),
     name: "Local chain",
-    test: true,
+    node: "http://127.0.0.1:8545",
     site: "http://localhost:3000",
+    explorer: null,
     deployment: {
-      chainId: LOCAL,
       raffle: "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
       block: 0n,
       usdc: "0x5FbDB2315678afecb367f032d93F642f64180aa3",
@@ -86,19 +72,28 @@ const NETWORKS: Record<number, Network> = {
       vrf: "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0"
     },
     collections: ["0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512", "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9"],
-    testArt: "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9",
-    explorer: null,
-    faucet: null,
-    etherFaucet: null
+    test: { art: "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9", usdc: null, ether: null }
   }
 };
 
-function configured(): Network {
+function configured() {
   const id = Number(process.env.NEXT_PUBLIC_CHAIN_ID || SEPOLIA);
-  const network = NETWORKS[id];
-  if (!network) throw new Error("NEXT_PUBLIC_CHAIN_ID names a network LABx does not know.");
+  if (!NETWORKS[id]) throw new Error("NEXT_PUBLIC_CHAIN_ID names a network LABx does not know.");
   if (id === LOCAL && process.env.VERCEL) throw new Error("The local chain is only for development.");
-  return network;
+  const { node, deployment, ...facts } = NETWORKS[id];
+  return {
+    ...facts,
+    deployment: deployment && ({ chainId: id, ...deployment } satisfies Deployment),
+    /** Just what is needed here. The library's own list brings every chain there is. */
+    chain: defineChain({
+      id,
+      name: facts.name,
+      nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+      rpcUrls: { default: { http: [node] } },
+      // Joins many reads into one. It has the same address on every network, and the test chain gets it as well.
+      contracts: { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } }
+    })
+  };
 }
 
 /** The one network this build serves. */
