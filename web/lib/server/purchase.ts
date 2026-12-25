@@ -52,7 +52,10 @@ export async function sendPurchase({ order, signature }: { order: Order; signatu
   data: Api["POST /api/raffles/purchase"]["data"];
   now: number;
 }> {
-  if (order.terms !== RULES_HASH) throw new Refusal("The raffle rules have changed. Reload the page and read them again.", 409);
+  if (order.terms !== RULES_HASH) {
+    const reason = "The raffle rules have changed. Reload the page and read them again.";
+    throw new Refusal(reason, 409, { reason, signature: false });
+  }
   const { raffle, usdc } = deployment();
   const listed = { address: raffle, abi: raffleAbi, functionName: "raffleCount" } as const;
   const payment = { address: usdc, abi: usdcAbi, functionName: "authorizationState", args: [order.buyer, orderHash(order)] } as const;

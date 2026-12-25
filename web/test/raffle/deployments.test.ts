@@ -17,12 +17,14 @@ describe("the networks", () => {
     vi.stubEnv("NEXT_PUBLIC_CHAIN_ID", String(id));
     const { network } = await import("@/lib/raffle/deployments");
     const { deployment, collections, test } = network;
-    const addresses = [deployment?.raffle, deployment?.usdc, deployment?.vrf, test?.art, ...collections].filter(address => address);
+    const multicall = network.chain.contracts.multicall3.address;
+    const ours = [deployment?.raffle, deployment?.usdc, deployment?.vrf, test?.art].filter(address => address !== undefined);
     // The capital letters of an address are a checksum.
-    expect(addresses.filter(address => getAddress(address!) !== address)).toEqual([]);
+    expect([...ours, ...collections, multicall].filter(address => getAddress(address) !== address)).toEqual([]);
     expect(network.chain.id).toBe(id);
     expect(test === null).toBe(id === 1);
-    if (id === 1) expect(deployment ?? ON_ETHEREUM).toMatchObject(ON_ETHEREUM);
+    // From the day that LABx opens there.
+    if (id === 1 && deployment) expect(deployment).toMatchObject(ON_ETHEREUM);
   });
 
   it("keep the number that stands for no limit, because raffles on the chain have it", () => {

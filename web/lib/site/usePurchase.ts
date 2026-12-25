@@ -40,7 +40,9 @@ const OVER = {
 };
 
 /** LABx says no to a purchase that it may already have sent before. That one can arrive for as long as its payment is valid. */
-function stillOpen(reason: string, { validBefore }: Order): string {
+function stillOpen({ purchase }: ApiError, { validBefore }: Order): string {
+  // Without a reason of its own, LABx's words may say that nothing was charged. Nobody can know that yet.
+  const reason = purchase?.reason ?? "This purchase wasn't accepted.";
   const until = new Date(Number(validBefore) * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   return `${reason} Your first try may still go through, until ${until} at the latest. You won't be charged twice.`;
 }
@@ -176,7 +178,7 @@ export function usePurchase({
         // It can have gone through all the same, because LABx's answer can get lost, now or the time before.
         say(CHECKING);
         if (await until(() => settle(who, attempt), LOOK_SECONDS)) return;
-        if (no) fail(stillOpen(no.purchase?.reason ?? no.message, attempt.order), "again");
+        if (no) fail(stillOpen(no, attempt.order), "again");
         else fail(words(error), "again", "own-wallet");
       }
     },

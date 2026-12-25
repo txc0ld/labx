@@ -75,7 +75,7 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     let asked = 0;
     let order: Order | undefined;
     let signature: Hex | undefined;
-    const no = refusal("Purchases are paused right now.");
+    let no = refusal("Purchases are paused right now.");
     await visit.page.route("**/api/raffles/purchase", route => {
       ({ order, signature } = parse<{ order: Order; signature: Hex }>(route.request().postData()!));
       // LABx takes the first one and sends it, and its answer never arrives. The second one is refused.
@@ -88,10 +88,12 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     const stillOpen = "Purchases are paused right now. Your first try may still go through, until";
     await sees(visit.page, stillOpen);
     expect(asked).toBe(2);
-    // Minutes later it can still arrive, so it stays, also for someone who starts again.
+    // Minutes later it can still arrive, so it stays, also for someone who starts again. LABx may have gone back to a version
+    // that gives no reason apart from its words by then.
     await at.chain.warp(5 * 60);
+    no = JSON.stringify({ ok: false, error: "Purchases are paused right now. Nothing was charged." } satisfies Answer<never>);
     await visit.page.reload();
-    await sees(visit.page, stillOpen);
+    await sees(visit.page, "This purchase wasn't accepted. Your first try may still go through, until");
     expect(asked).toBe(3);
     expect(await underWay(visit.page)).toBe(1);
     expect(await visit.page.getByText("Nothing was charged").count()).toBe(0);

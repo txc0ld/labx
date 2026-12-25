@@ -491,7 +491,7 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       expect(await refused(await signed(bob, id), FINAL)).toBe("This raffle has stopped selling. Nothing was charged.");
       expect(withoutSignature).toEqual(["USDC didn't accept your wallet's signature. Nothing was charged."]);
       // An earlier try of the same purchase may still go through, so no reason may say that nothing was charged.
-      expect(reasons).toHaveLength(7);
+      expect(reasons).toHaveLength(8);
       expect(reasons.filter(reason => /charged/.test(reason))).toEqual([]);
       // A raffle that this node has never heard of may have been listed a moment ago, so that is no answer at all.
       expect(await post("purchase", await signed(bob, 10_000n))).toMatchObject({ ok: false, status: 503 });
