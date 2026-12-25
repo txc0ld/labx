@@ -63,9 +63,9 @@ describe.runIf(runBrowser)("the seller's page", () => {
 
     const visit = await open(fan, `/raffle/${id}`);
     const said = await visit.page.locator("main").innerText();
-    expect(said).toContain("There's no limit on entries, so it gets smaller as more are sold.");
-    expect(said).not.toMatch(/sells out|every package sells|\d left/);
-    expect(said).toContain("4 entries, pay for 3");
+    expect(said).toContain("Nobody else is in yet. Your chance gets smaller as more entries come in.");
+    expect(said).not.toMatch(/sells out|At least a|\d left/);
+    expect(said).toContain("4 Free Bonus Entries");
     // Far more than anyone needs at once is still one purchase, and after it they can go on.
     await visit.page.getByRole("slider", { name: "How many" }).fill(String(MOST_AT_ONCE));
     await sees(visit.page, "That's the most at once.");
@@ -114,14 +114,14 @@ describe.runIf(runBrowser)("the seller's page", () => {
     const card = (tier: string) => visit.page.locator("label.pack", { hasText: tier });
     expect(await card("Gold").innerText()).toContain("1 left");
     expect(await card("Entry").innerText()).not.toMatch(/left|Sold out/);
-    await sees(visit.page, "There's no limit on entries, so it gets smaller as more are sold.");
+    await sees(visit.page, "Nobody else is in yet. Your chance gets smaller as more entries come in.");
     await choose(visit.page, "Gold");
     await agree(visit.page);
     await visit.page.getByRole("button", { name: "Buy for 200 USDC" }).click();
     await isIn(visit.page);
     await visit.page.getByRole("button", { name: "Buy more" }).click();
     await card("Gold").getByText("Sold out").waitFor();
-    expect(await visit.page.locator("main").innerText()).not.toMatch(/sells out|every package sells/);
+    expect(await visit.page.locator("main").innerText()).not.toMatch(/sells out|At least a/);
     await choose(visit.page, "Silver");
     await visit.page.getByRole("button", { name: "Buy for 100 USDC" }).waitFor();
     await visit.context.close();

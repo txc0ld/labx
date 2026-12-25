@@ -66,7 +66,7 @@ describe.runIf(runBrowser)("everything on a page lines up", () => {
       [
         ["/raffle/1", "Everything adds up", check],
         ["/raffle/2", "Everything adds up", check],
-        ["/raffle/4", "There's no limit on entries"],
+        ["/raffle/4", "Your chance gets smaller"],
         ["/my", "Selling"]
       ]
     ],

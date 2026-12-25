@@ -171,11 +171,6 @@ export function mostYouCanBuy(raffle: Raffle, packageId: number, alreadyEntered:
   return Math.max(0, left - keptForNewEntrants({ ...raffle, entrants: raffle.entrants + (alreadyEntered ? 0 : 1) }));
 }
 
-/** How many entries the price of a package buys in the first one. Rounded up, so that no package sounds better than it is. */
-export function entriesForSamePrice({ price }: Pick<RafflePackage, "price">, first: Pick<RafflePackage, "price" | "entries">): number {
-  return Number((price * BigInt(first.entries) + first.price - 1n) / first.price);
-}
-
 /** USDC taken so far. Unlike `balance`, it does not fall when a raffle is paid out or refunded. */
 export function sales(raffle: Pick<Raffle, "packages">): bigint {
   return raffle.packages.reduce((sum, p) => sum + p.price * BigInt(p.sold), 0n);

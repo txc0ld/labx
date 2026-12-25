@@ -21,6 +21,9 @@ export const count = (n: number | bigint, one: string, many = `${one}s`) => `${n
 
 export const entries = (n: number | bigint) => count(n, "entry", "entries");
 
+/** The entries that come with a package. */
+export const bonusEntries = (n: number | bigint) => count(n, "Free Bonus Entry", "Free Bonus Entries");
+
 /** How long until something happens, rounded down so that nobody is told they have more time than they do. */
 export function timeLeft(seconds: number): string {
   if (seconds < 60) return "less than a minute";
@@ -37,10 +40,5 @@ export function timeLeft(seconds: number): string {
   return more > 0 ? `${count(amount, name)} ${count(more, smaller[1])}` : count(amount, name);
 }
 
-/** A chance as "1 in 12", never made to sound better than it is. */
-export function oneIn(mine: bigint, all: bigint): string {
-  if (mine >= all) return "1\u00a0in\u00a01";
-  const tenths = (all * 10n + mine - 1n) / mine;
-  const n = Number(tenths) / 10;
-  return `1\u00a0in\u00a0${(n < 10 ? n : Math.ceil(n)).toLocaleString("en-US")}`;
-}
+/** A chance as "1 in 12", in whole numbers and never made to sound better than it is. */
+export const oneIn = (mine: bigint, all: bigint) => `1\u00a0in\u00a0${((all + mine - 1n) / mine).toLocaleString("en-US")}`;
