@@ -21,8 +21,16 @@ export type NftView = {
 
 export type RaffleItem = { raffle: Raffle; nft: NftView };
 
+/** What a page has to know about a refused purchase, apart from the words for the buyer. */
+export type PurchaseRefusal = {
+  /** The reason alone. That nothing was charged is not certain while an earlier try can still go through. */
+  reason: string;
+  /** The wallet's signature was not accepted. Paying in two steps does without one. */
+  signature: boolean;
+};
+
 /** Every answer of the site's API is one of these. `error` is written for the person using the site. */
-export type Answer<T> = { ok: true; data: T; now: number } | { ok: false; error: string };
+export type Answer<T> = { ok: true; data: T; now: number } | { ok: false; error: string; purchase?: PurchaseRefusal };
 
 export type Api = {
   /** Every raffle, newest first. `now` in the answer is the chain's time in Unix seconds. */
@@ -66,7 +74,8 @@ export class ApiError extends Trouble {
     /** Whether LABx could not answer. Otherwise the answer was a clear no. */
     readonly again: boolean,
     /** Whether that no can never turn into a yes. */
-    readonly final = false
+    readonly final = false,
+    readonly purchase?: PurchaseRefusal
   ) {
     super(message);
   }
@@ -95,6 +104,6 @@ export async function callApi<R extends Route>(
   } catch {
     throw new ApiError("LABx can't be reached right now. Check your connection and try again.", true);
   }
-  if (!answer.ok) throw new ApiError(answer.error, status === 429 || status >= 500, status === 410);
+  if (!answer.ok) throw new ApiError(answer.error, status === 429 || status >= 500, status === 410, answer.purchase);
   return { data: answer.data, now: answer.now };
 }

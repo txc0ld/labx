@@ -300,8 +300,8 @@ export function BuyPanel({
           <p className="notice">
             <span>
               You have {usdc(funds.usdc)} USDC and need {usdc(cost)}.{" "}
-              {network.faucet && (
-                <a className="link" href={network.faucet} target="_blank" rel="noreferrer">
+              {network.test?.usdc && (
+                <a className="link" href={network.test.usdc} target="_blank" rel="noreferrer">
                   Get free test USDC
                 </a>
               )}

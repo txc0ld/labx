@@ -1,10 +1,15 @@
 import type { Page } from "playwright";
 import type { Hex } from "viem";
 import { describe, expect, it } from "vitest";
+import type { Answer } from "@/lib/raffle/api";
 import { parse } from "@/lib/raffle/json";
 import { orderHash, type Order } from "@/lib/raffle/order";
 import { TERMS } from "./harness";
 import { agree, isIn, runBrowser, sees, USDC, world } from "./people";
+
+/** LABx's no to a purchase, as its server writes it. */
+const refusal = (reason: string) =>
+  JSON.stringify({ ok: false, error: `${reason} Nothing was charged.`, purchase: { reason, signature: false } } satisfies Answer<never>);
 
 describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear", () => {
   const { at, buyer, seller, listed, open } = world();
@@ -70,7 +75,7 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     let asked = 0;
     let order: Order | undefined;
     let signature: Hex | undefined;
-    const no = JSON.stringify({ ok: false, error: "Purchases are paused right now. Nothing was charged." });
+    let no = refusal("Purchases are paused right now.");
     await visit.page.route("**/api/raffles/purchase", route => {
       ({ order, signature } = parse<{ order: Order; signature: Hex }>(route.request().postData()!));
       // LABx takes the first one and sends it, and its answer never arrives. The second one is refused.
@@ -83,10 +88,12 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     const stillOpen = "Purchases are paused right now. Your first try may still go through, until";
     await sees(visit.page, stillOpen);
     expect(asked).toBe(2);
-    // Minutes later it can still arrive, so it stays, also for someone who starts again.
+    // Minutes later it can still arrive, so it stays, also for someone who starts again. LABx may have gone back to a version
+    // that gives no reason apart from its words by then.
     await at.chain.warp(5 * 60);
+    no = JSON.stringify({ ok: false, error: "Purchases are paused right now. Nothing was charged." } satisfies Answer<never>);
     await visit.page.reload();
-    await sees(visit.page, stillOpen);
+    await sees(visit.page, "This purchase wasn't accepted. Your first try may still go through, until");
     expect(asked).toBe(3);
     expect(await underWay(visit.page)).toBe(1);
     expect(await visit.page.getByText("Nothing was charged").count()).toBe(0);
@@ -105,17 +112,15 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     const id = await listed(other);
     const visit = await open(who, `/raffle/${id}`);
     let asked = 0;
-    const error = "Someone just bought the last of these. Nothing was charged.";
+    const reason = "Someone just bought the last of these.";
     await visit.page.route("**/api/raffles/purchase", route =>
-      ++asked === 1
-        ? route.abort()
-        : route.fulfill({ status: 410, contentType: "application/json", body: JSON.stringify({ ok: false, error }) })
+      ++asked === 1 ? route.abort() : route.fulfill({ status: 410, contentType: "application/json", body: refusal(reason) })
     );
     await agree(visit.page);
     await press(visit.page);
     await sees(visit.page, "LABx can't be reached right now.");
     await press(visit.page, "Try again");
-    await visit.page.getByText(error).waitFor({ timeout: 4_000 });
+    await visit.page.getByText(`${reason} Nothing was charged.`).waitFor({ timeout: 4_000 });
     expect(await underWay(visit.page)).toBe(0);
     await visit.context.close();
   }, 60_000);
@@ -157,14 +162,14 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     await visit.page.reload();
     let late = true;
     await visit.page.route(FATE, route => (late ? route.fulfill({ contentType: "application/json", body: old }) : route.continue()));
-    const error = "Someone just bought the last of these. Nothing was charged.";
+    const reason = "Someone just bought the last of these.";
     await visit.page.route("**/api/raffles/purchase", route => {
       late = false;
-      return route.fulfill({ status: 410, contentType: "application/json", body: JSON.stringify({ ok: false, error }) });
+      return route.fulfill({ status: 410, contentType: "application/json", body: refusal(reason) });
     });
     await agree(visit.page);
     await press(visit.page);
-    await sees(visit.page, error);
+    await sees(visit.page, `${reason} Nothing was charged.`);
     expect(await visit.page.getByRole("heading", { name: "You're in." }).count()).toBe(0);
     await visit.context.close();
   }, 60_000);
@@ -173,11 +178,11 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     const [who, other] = [await buyer(), await seller()];
     const id = await listed(other);
     const visit = await open(who, `/raffle/${id}`);
-    const refusal = JSON.stringify({ ok: false, error: "Your wallet doesn't have enough USDC. Nothing was charged." });
     let asked = 0;
     // LABx sends the first one and its answer gets lost. The second one is refused by a node that is far behind.
     await visit.page.route("**/api/raffles/purchase", async route => {
-      if (++asked > 1) return route.fulfill({ status: 409, contentType: "application/json", body: refusal });
+      if (++asked > 1)
+        return route.fulfill({ status: 409, contentType: "application/json", body: refusal("Your wallet doesn't have enough USDC.") });
       await route.fetch();
       await visit.page.route(FATE, fate => fate.abort());
       return route.abort();

@@ -91,9 +91,17 @@ type Result = Pick<Outcome, "result" | "reason">;
 
 /** When the step a raffle needs now first became possible. The contract does not say when a raffle was called off. */
 function dueSince({ phase, endsAt, since, listedAt }: Raffle): number {
-  if (phase === "cancelled") return listedAt;
-  if (phase === "drawn") return since;
-  return phase === "drawing" ? since + RECOVERY_DELAY : endsAt;
+  switch (phase) {
+    case "open":
+    case "settled":
+      return endsAt;
+    case "drawing":
+      return since + RECOVERY_DELAY;
+    case "drawn":
+      return since;
+    case "cancelled":
+      return listedAt;
+  }
 }
 
 /** The contract refused, because the NFT cannot move. Trying again on every run is all there is to do. */

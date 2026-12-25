@@ -1,5 +1,5 @@
 import type { ListingTerms } from "./listing";
-import { sellerShare } from "./raffle";
+import { sellerShare, TIERS, type Tier } from "./raffle";
 
 /**
  * Helps a seller turn the least they would accept for their NFT into raffle terms. That amount, their reserve, stays in
@@ -18,13 +18,13 @@ const USDC = 1_000_000n;
  * entries for the money, among hundreds of thousands. In a raffle for one NFT, with a hundred people, one such package would
  * hold most of the entries. Here each person counts once towards the minimum, so an Entry has to stay worth buying.
  */
-const LADDER = [
-  { price: 1n, entries: 1, share: 1.25 },
-  { price: 3n, entries: 4, share: 0.15 },
-  { price: 5n, entries: 7, share: 0.06 },
-  { price: 10n, entries: 15, share: 0.03 },
-  { price: 20n, entries: 32, share: 0.01 }
-] as const;
+const LADDER: Record<Tier, { price: bigint; entries: number; share: number }> = {
+  Entry: { price: 1n, entries: 1, share: 1.25 },
+  Bronze: { price: 3n, entries: 4, share: 0.15 },
+  Silver: { price: 5n, entries: 7, share: 0.06 },
+  Gold: { price: 10n, entries: 15, share: 0.03 },
+  Platinum: { price: 20n, entries: 32, share: 0.01 }
+};
 
 /** The least the seller receives if the raffle reaches its minimum. */
 export function leastYouReceive({ minEntrants, packages, feeBps }: Pick<ListingTerms, "minEntrants" | "packages" | "feeBps">): bigint {
@@ -69,12 +69,12 @@ function firstPrice(steps: readonly number[], fits: (price: bigint) => boolean):
 
 /** One package of the ladder: 0 is Entry, 4 is Platinum. */
 export function suggestPackage(tier: number, entryPrice: bigint, minEntrants: number): Offer {
-  const { price, entries, share } = LADDER[tier];
+  const { price, entries, share } = LADDER[TIERS[tier]];
   return { price: entryPrice * price, entries, supply: Math.max(tier === 0 ? minEntrants : 1, tidyCount(minEntrants * share)) };
 }
 
 /** Whether a package leaves room for everyone else: at most a quarter of all entries, even when the minimum is only just met. */
-const fits = (tier: number, minEntrants: number) => tier === 0 || 3 * LADDER[tier].entries <= minEntrants - 1;
+const fits = (tier: number, minEntrants: number) => tier === 0 || 3 * LADDER[TIERS[tier]].entries <= minEntrants - 1;
 
 /**
  * Terms that bring in at least `reserve` whenever the minimum is met.
@@ -101,6 +101,6 @@ export function suggestTerms(
     entryPrice = firstPrice([1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8], price => price * people >= sales);
   }
   const wanted = minEntrants;
-  const tiers = LADDER.map((_, tier) => tier).filter(tier => fits(tier, wanted));
+  const tiers = TIERS.map((_, tier) => tier).filter(tier => fits(tier, wanted));
   return { minEntrants, packages: tiers.map(tier => suggestPackage(tier, entryPrice, wanted)) };
 }

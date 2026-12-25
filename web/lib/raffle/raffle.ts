@@ -1,17 +1,24 @@
 import { zeroAddress, type Address, type ContractFunctionReturnType } from "viem";
 import type { raffleAbi } from "./contract";
 
-export const TIERS = ["Entry", "Bronze", "Silver", "Gold", "Platinum"] as const;
-type Tier = (typeof TIERS)[number];
+/** The packages by name, the cheapest first. The contract takes five in a raffle, so one more does not compile. */
+export const TIERS = ["Entry", "Bronze", "Silver", "Gold", "Platinum"] as const satisfies readonly [
+  string,
+  string?,
+  string?,
+  string?,
+  string?
+];
+export type Tier = (typeof TIERS)[number];
 
 const PHASES = ["none", "open", "drawing", "drawn", "settled", "cancelled"] as const;
 type Phase = Exclude<(typeof PHASES)[number], "none">;
 
 /**
  * How many of a package are for sale when there is no limit. The contract counts all packages of a raffle together up to
- * 2^32 - 1, so each gets its share of that. Nobody can ever buy so many.
+ * 2^32 - 1, so each of the five it takes gets a fifth. Nobody can ever buy so many. Raffles on the chain have this number.
  */
-export const UNLIMITED = Math.floor((2 ** 32 - 1) / TIERS.length);
+export const UNLIMITED = Math.floor((2 ** 32 - 1) / 5);
 export const isUnlimited = ({ supply }: { supply: number }) => supply >= UNLIMITED;
 
 export type RafflePackage = { id: number; tier: Tier; price: bigint; entries: number; supply: number; sold: number };
@@ -143,13 +150,24 @@ export type Over = Exclude<Standing, { is: "selling" }>;
 
 /** @param now Unix seconds, from the chain. */
 export function standing(raffle: Raffle, now: number): Standing {
-  const step = nextStep(raffle, now);
-  if (step === "sell") return { is: "selling" };
-  if (raffle.winner) return { is: "won", winner: raffle.winner, delivered: raffle.phase === "settled" };
-  const calledOff = raffle.phase === "cancelled";
-  if (calledOff || step === "cancel")
-    return { is: "called-off", refunded: calledOff && raffle.balance === 0n, tooFew: raffle.phase === "open" };
-  return { is: "drawing" };
+  const { winner, phase } = raffle;
+  switch (nextStep(raffle, now)) {
+    case "sell":
+      return { is: "selling" };
+    case "draw":
+    case "chainlink":
+      return { is: "drawing" };
+    case "settle":
+      return winner ? { is: "won", winner, delivered: false } : { is: "drawing" };
+    case "cancel":
+      return { is: "called-off", refunded: false, tooFew: phase === "open" };
+    case "refund":
+      return { is: "called-off", refunded: false, tooFew: false };
+    case "return-nft":
+      return { is: "called-off", refunded: true, tooFew: false };
+    case "done":
+      return winner ? { is: "won", winner, delivered: true } : { is: "called-off", refunded: true, tooFew: false };
+  }
 }
 
 export const onSale = (raffle: Raffle, now: number) => nextStep(raffle, now) === "sell";
