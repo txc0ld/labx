@@ -8,7 +8,7 @@ import { connect, openBrowser, startSite, testWallet, visitor, type Site } from 
 
 export const USDC = 1_000_000n;
 export const runBrowser = process.env.RUN_BROWSER === "1";
-export const twoPackages = [
+const twoPackages = [
   { price: 5n * USDC, entries: 1, supply: 20 },
   { price: 20n * USDC, entries: 5, supply: 4 }
 ];

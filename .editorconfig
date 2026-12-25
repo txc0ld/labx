@@ -11,8 +11,8 @@ indent_size = 2
 [*.{sol,py}]
 indent_size = 4
 
-# Verified contract source, vendored libraries and deployment records keep their recorded bytes.
-[{contracts/src,contracts/lib,deployments}/**]
+# The source of deployed contracts and the libraries of others keep their exact bytes.
+[contracts/{src,lib}/**]
 charset = unset
 end_of_line = unset
 insert_final_newline = unset

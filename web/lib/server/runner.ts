@@ -29,8 +29,8 @@ const OVERDUE_BLOCKS = 50n;
 /** A run stops starting new steps after this, well before Vercel would cut it off. The next one carries on. */
 const BUDGET_MS = 40_000;
 
-export type Outcome = { id: string; step: NextStep; result: "sent" | "waiting" | "failed" | "books-wrong"; reason?: string };
-export type Report = { result: "done" | "low-funds" | "out-of-time"; raffles: number; unread: number; outcomes: Outcome[] };
+type Outcome = { id: string; step: NextStep; result: "sent" | "waiting" | "failed" | "books-wrong"; reason?: string };
+type Report = { result: "done" | "low-funds" | "out-of-time"; raffles: number; unread: number; outcomes: Outcome[] };
 
 /** Raffles that are over for good. They never change again, so there is no need to read them every minute. */
 const over = new Set<string>();

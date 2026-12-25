@@ -1,11 +1,18 @@
 name: test
 
+# Once for every change: in its pull request, and on main after the merge.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
+
+# A newer commit in a pull request makes the checks of the one before it pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # `main` takes a merge only when these have passed: web, contracts, chain-integration, browser-acceptance (1) and (2). A check
 # that gets another name here has to get it in that rule as well.
@@ -19,13 +26,22 @@ jobs:
       matrix:
         check: [contracts, sepolia, faults]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1
+      # What has passed for exactly these files does not have to pass again. Most changes leave the contracts alone.
+      - id: before
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .passed
+          key: passed-${{ matrix.check }}-${{ hashFiles('contracts/**', 'check', '.github/workflows/ci.yml') }}
+      - if: steps.before.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: v1.8.5
-      - run: ./check ${{ matrix.check }}
+          cache: false
+      - if: steps.before.outputs.cache-hit != 'true'
+        run: ./check ${{ matrix.check }} && touch .passed
 
   # One answer for all three. It also runs when one of them has failed, because a check that is skipped counts as passed.
   contracts:
@@ -41,12 +57,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
@@ -66,17 +82,25 @@ jobs:
           - { name: browser-acceptance (1), check: browser 1 }
           - { name: browser-acceptance (2), check: browser 2 }
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: v1.8.5
+          cache: false
+      # Compiling takes two minutes. The compiler looks at the content of the files, and only does again what has changed.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            contracts/cache
+            contracts/out
+          key: compiled-${{ hashFiles('contracts/**/*.sol', 'contracts/foundry.toml') }}
       - run: npm --prefix web ci
       - if: startsWith(matrix.check, 'browser')
         run: cd web && npx playwright install --with-deps chromium

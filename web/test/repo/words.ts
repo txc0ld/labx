@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 
-export type Sentence = { file: string; line: number; text: string };
+type Sentence = { file: string; line: number; text: string };
 
 const PLACES = ["app", "components", "lib"];
 /** For search engines. */

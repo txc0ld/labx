@@ -13,7 +13,7 @@ Operated by Fantom Labs Pty Ltd (ABN 56 702 056 166, ACN 702 056 166).
 
 The free test NFTs on Sepolia are at `0x75b1db422aa7eeCbE122f35C58855D8f1bEfb43b`. Anyone can mint one on the test site's Sell page.
 
-An older contract is on both networks and is not used. It never held a raffle on Ethereum, where it is paused (`deployments/mainnet.json`), and holds nothing on Sepolia.
+An older contract is on both networks and is not used. It never held a raffle on Ethereum, where it is paused at `0xef27306567a5ADA354fe9403008D041d0b468213`, and holds nothing on Sepolia.
 
 ## How it works
 

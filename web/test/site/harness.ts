@@ -53,7 +53,7 @@ export async function startSite(chain: RaffleChain) {
 }
 export type Site = Awaited<ReturnType<typeof startSite>>;
 
-export type WalletRequest = { method: string; params: unknown[] };
+type WalletRequest = { method: string; params: unknown[] };
 /** The requests a real wallet opens a window for. */
 const ASKS = [
   "eth_requestAccounts",

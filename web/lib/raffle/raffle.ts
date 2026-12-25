@@ -48,7 +48,7 @@ export type Raffle = {
   randomWord: bigint | null;
 };
 
-export type RaffleView = ContractFunctionReturnType<typeof raffleAbi, "view", "getRaffle">;
+type RaffleView = ContractFunctionReturnType<typeof raffleAbi, "view", "getRaffle">;
 
 /** Returns null for an id no raffle has. */
 export function parseRaffle(id: bigint, view: RaffleView): Raffle | null {
