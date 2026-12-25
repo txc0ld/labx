@@ -32,7 +32,7 @@ describe.runIf(runBrowser)("what people touch", () => {
     await page.mouse.up();
     expect(await amount(page)).toBe(10);
     await page.getByRole("button", { name: /Connect wallet to enter/ }).waitFor();
-    await sees(page, "10 Free Bonus Entries");
+    await sees(page, "10 Bonus Entries");
     // Beside the raised part it comes to the finger. The end of the track is all of them.
     await page.mouse.click(start.end - 4, start.y);
     expect(await amount(page)).toBe(19);
@@ -59,12 +59,12 @@ describe.runIf(runBrowser)("what people touch", () => {
     const more = page.getByText("That's the most at once. You can buy more after this.");
     await slider(page).press("End");
     expect(await amount(page)).toBe(50);
-    await sees(page, "50 Free Bonus Entries");
+    await sees(page, "50 Bonus Entries");
     expect(await more.count()).toBe(0);
     await choose(page, "Bronze");
-    await sees(page, "200 Free Bonus Entries");
+    await sees(page, "200 Bonus Entries");
     // What a screen reader says for it.
-    expect(await page.getByRole("radio", { name: "Bronze 15 USDC 4 Free Bonus Entries 51 left", exact: true }).count()).toBe(1);
+    expect(await page.getByRole("radio", { name: "Bronze 15 USDC 4 Bonus Entries 51 left", exact: true }).count()).toBe(1);
     expect(await more.count()).toBe(1);
     await context.close();
   }, 60_000);

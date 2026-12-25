@@ -24,4 +24,4 @@ The rules are in `web/lib/raffle/agreement.ts` and shown at `/rules`. Before buy
 6. What does LABx promise about an NFT when it says "Verified by OpenSea"?
 7. Is the privacy notice at `/privacy` right for what is handled: public wallet addresses, short-lived IP addresses and hosting logs? It names the Privacy Act 1988 (Cth) and has no contact address yet.
 8. The partner discounts at `/discounts` cannot be redeemed yet. Are they still offered?
-9. The raffle page calls what a package gives "10 Free Bonus Entries". The package is paid for and holds nothing else. May the page say free, and bonus?
+9. The raffle page calls what a package gives "10 Bonus Entries". The package is paid for and holds nothing else. May the page say bonus?
