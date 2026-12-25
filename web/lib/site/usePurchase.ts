@@ -16,7 +16,7 @@ import { until, wentThrough, whatHappened } from "./live";
 export type Offer = "again" | "own-wallet" | "two-steps" | "stop";
 
 /** Where a purchase is, and what its buyer should know or do. It is only ever one of these. */
-export type PurchaseState =
+type PurchaseState =
   | { at: "ready" }
   | { at: "busy"; says: string }
   | { at: "problem"; says: string; offers: readonly Offer[] }

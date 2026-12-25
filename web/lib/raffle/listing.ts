@@ -16,8 +16,8 @@ export type ListingTerms = {
 export type ListingPermit = { expiresAt: bigint; signature: Hex };
 
 export const MAX_DURATION = 180 * 24 * 60 * 60;
-export const MAX_ENTRIES = 2 ** 24 - 1;
-export const MAX_SUPPLY = 2 ** 32 - 1;
+const MAX_ENTRIES = 2 ** 24 - 1;
+const MAX_SUPPLY = 2 ** 32 - 1;
 const MAX_PRICE = 2n ** 64n - 1n;
 
 const listingParameters = parseAbiParameters([
@@ -46,7 +46,7 @@ export function listingProblem(terms: ListingTerms, now: number): string | null 
 }
 
 /** The exact bytes LABx's permit covers and the contract reads. */
-export function encodeListing(terms: ListingTerms): Hex {
+function encodeListing(terms: ListingTerms): Hex {
   return encodeAbiParameters(listingParameters, [{ ...terms, endsAt: terms.endsAt ?? 0 }]);
 }
 

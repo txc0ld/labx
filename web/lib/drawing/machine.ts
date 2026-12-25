@@ -9,7 +9,7 @@ import { around, camera, circle, closed, dots, line, overlap, tile, turned, type
 
 const BODY = 160;
 /** The drum sits towards one corner, which leaves room for the prize in the other. */
-export const DRUM: Point = [-26, -26];
+const DRUM: Point = [-26, -26];
 export const INSIDE = 90;
 const WINDOW: Point = [93, 93];
 
@@ -210,7 +210,7 @@ export type Frame = {
 };
 
 const between = (from: number, to: number, t: number) => from + (to - from) * t;
-export const smooth = (t: number) => t * t * (3 - 2 * t);
+const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** Draws the machine. `open` runs from 0 to 1. `lean` is how far a finger presses it down at the right and at the top. */
 export function drawMachine(open: number, balls: readonly Ball[], lean: Point = [0, 0]): Frame {

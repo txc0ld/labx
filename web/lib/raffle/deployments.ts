@@ -1,7 +1,7 @@
 import { defineChain, type Address, type Chain } from "viem";
 import type { Deployment } from "./contract";
 
-export type Network = {
+type Network = {
   /** With a public node: for wallets that do not know the network yet, and for the server when it has no better one. */
   chain: Chain;
   /** As in "Switch your wallet to Sepolia". */

@@ -58,9 +58,9 @@ const about = {
  * How the thing is held. `turn` spins it on its base, `tilt` leans its far side away (0 is seen from above) and `roll` turns the
  * picture. `lean` then presses it down at the right and at the top, as far as a finger would.
  */
-export type View = { turn: number; tilt: number; roll: number; lean?: Point };
+type View = { turn: number; tilt: number; roll: number; lean?: Point };
 
-export type Camera = {
+type Camera = {
   /** Where a point of the thing is on the page. */
   at: (x: number, y: number, z: number) => Point;
   /** How near a point is to the viewer. */

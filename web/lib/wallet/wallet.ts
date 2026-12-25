@@ -16,7 +16,7 @@ import { Trouble, words } from "@/lib/trouble";
  * was connected before is only looked up, which wallets answer without a window. The wallet decides gas and fees.
  */
 
-export type BrowserWallet = { id: string; name: string; icon: string | null; provider: EIP1193Provider };
+type BrowserWallet = { id: string; name: string; icon: string | null; provider: EIP1193Provider };
 
 /** Whose wallet is connected. "starting" until it is known whether one was connected before. */
 type Visitor = { status: "starting" | "none"; address: null } | { status: "connected"; address: Address };
@@ -26,7 +26,7 @@ type Around = {
   /** Whether the window for choosing a wallet is open. */
   choosing: boolean;
 };
-export type WalletState = Visitor & Around;
+type WalletState = Visitor & Around;
 
 export const PHONE = "phone";
 const PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID;

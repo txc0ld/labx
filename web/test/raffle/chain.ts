@@ -34,7 +34,11 @@ const mocks = parseAbi([
   "function totalSupply() view returns (uint256)"
 ]);
 
-type Artifact = { abi: Abi; bytecode: { object: Hex } };
+type Artifact = {
+  abi: Abi;
+  bytecode: { object: Hex };
+  deployedBytecode: { object: Hex; immutableReferences: Record<string, { start: number; length: number }[]> };
+};
 
 export function artifact(file: string, name: string): Artifact {
   return JSON.parse(readFileSync(resolve(process.cwd(), `../contracts/out/${file}/${name}.json`), "utf8"));

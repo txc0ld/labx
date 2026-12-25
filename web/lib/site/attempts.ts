@@ -20,7 +20,7 @@ type SignedAttempt = { kind: "signed"; order: Order; signature: Hex; asked?: tru
 type OwnAttempt = { kind: "own"; hash: Hex | null };
 
 /** What the chain shows of a buyer in a raffle, all of it at one moment. */
-export type Seen = {
+type Seen = {
   entries: bigint;
   /** Whether the payment of a signed purchase has been used. */
   used: boolean;
