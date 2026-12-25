@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { keccak256, toHex, type Hex, type PrivateKeyAccount } from "viem";
 import type { Answer, Api } from "@/lib/raffle/api";
+import { raffleAbi } from "@/lib/raffle/contract";
 import { parse, stringify } from "@/lib/raffle/json";
 import { listingTransaction, type ListingTerms } from "@/lib/raffle/listing";
 import { orderHash, paymentTypedData, type Order } from "@/lib/raffle/order";
@@ -318,6 +319,94 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       expect(await chain.balance(alice.address)).toBe(before - 10n * USDC);
     });
 
+    describe("when something happens between the look at a purchase and its sending", () => {
+      /**
+       * Sends a purchase, and does something on the chain after the server's look, which is a call, and before anything else.
+       * Tells how often the server has looked.
+       */
+      const overtaken = async (request: Awaited<ReturnType<typeof signed>>, inBetween: () => Promise<unknown>) => {
+        const real = globalThis.fetch;
+        let [looks, done] = [0, false];
+        vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          if (String(init?.body).includes("eth_call")) looks++;
+          else if (!done) {
+            done = true;
+            const soFar = looks;
+            await inBetween();
+            looks = soFar;
+          }
+          return real(input, init);
+        });
+        const answer = await post<"POST /api/raffles/purchase">("purchase", request).finally(() => vi.stubGlobal("fetch", real));
+        return { ...answer, looks };
+      };
+      /** No block comes while this runs, as between two blocks of a real network. */
+      const betweenBlocks = async <T>(run: () => Promise<T>): Promise<T> => {
+        await chain.rpc("evm_setAutomine", [false]);
+        return run().finally(async () => {
+          await chain.rpc("evm_setAutomine", [true]);
+          await chain.rpc("evm_mine");
+        });
+      };
+      /** What the page takes for no answer: it keeps the purchase and looks at the chain. */
+      const open = { ok: false, status: 503, error: "LABx can't reach the network right now. Try again in a moment." };
+      const buyFor = (who: PrivateKeyAccount, { order, signature }: Awaited<ReturnType<typeof signed>>) =>
+        chain.wallet(who).writeContract({
+          address: chain.deployment.raffle,
+          abi: raffleAbi,
+          functionName: "buyFor",
+          args: [order, signature],
+          gas: 600_000n
+        });
+
+      it("says that the purchase is on its way when another server has sent it, also before it is in a block", async () => {
+        const { alice, bob } = chain.people;
+        const id = await chain.list(176n, await terms());
+        await chain.mintUsdc(alice.address, 20n * USDC);
+        const [first, second] = [await signed(alice, id), await signed(alice, id)];
+        const onItsWay = { ok: true, data: { hash: null }, looks: 1 };
+        expect(await overtaken(first, async () => chain.mined(await buyFor(bob, first)))).toMatchObject(onItsWay);
+        const [answer, inBlocks] = await betweenBlocks(async () => [
+          await overtaken(second, () => buyFor(bob, second)),
+          (await chain.read(id)).purchaseCount
+        ]);
+        expect(answer).toMatchObject(onItsWay);
+        expect(inBlocks).toBe(1);
+        expect(await chain.read(id)).toMatchObject({ purchaseCount: 2, balance: 20n * USDC });
+      });
+
+      it("says that someone was faster once that is in a block, and claims nothing before", async () => {
+        const { alice, bob } = chain.people;
+        const packages = [1, 5].map(supply => ({ price: 10n * USDC, entries: 1, supply }));
+        const [now, soon] = [
+          await chain.list(177n, await terms({ minEntrants: 1, packages })),
+          await chain.list(178n, await terms({ minEntrants: 1, packages }))
+        ];
+        await chain.mintUsdc(alice.address, 20n * USDC);
+        await chain.mintUsdc(bob.address, 20n * USDC);
+        const before = await chain.balance(alice.address);
+        const [mine, others] = [await signed(alice, now), await signed(bob, now)];
+        const gone = { ok: false, status: 410, error: "Someone just bought the last of these. Nothing was charged." };
+        expect(await overtaken(mine, async () => chain.mined(await buyFor(bob, others)))).toMatchObject({ ...gone, looks: 2 });
+        const [later, faster] = [await signed(alice, soon), await signed(bob, soon)];
+        expect(await betweenBlocks(() => overtaken(later, () => buyFor(bob, faster)))).toMatchObject({ ...open, looks: 2 });
+        expect(await post("purchase", later)).toMatchObject(gone);
+        expect(await chain.balance(alice.address)).toBe(before);
+      });
+
+      it("leaves it open when what has changed can change back", async () => {
+        const { alice } = chain.people;
+        const id = await chain.list(179n, await terms());
+        await chain.mintUsdc(alice.address, 10n * USDC);
+        const request = await signed(alice, id);
+        const pause = (next: boolean) => chain.call(chain.owner, "setPaused", [next]);
+        expect(await overtaken(request, () => pause(true)).finally(() => pause(false))).toMatchObject({ ...open, looks: 2 });
+        const answer = await post<"POST /api/raffles/purchase">("purchase", request);
+        await settled(answer.ok ? answer.data.hash : null);
+        expect(await chain.read(id)).toMatchObject({ purchaseCount: 1 });
+      });
+    });
+
     it("never says that nothing was charged when it was, whatever has happened to the raffle since", async () => {
       const { alice, bob, runner } = chain.people;
       const packages = [{ price: 10n * USDC, entries: 1, supply: 2 }];
@@ -469,7 +558,7 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
       await chain.mintUsdc(alice.address, 100n * USDC);
       const before = await chain.balance(alice.address);
       const honest = await signed(alice, id);
-      expect(await refused({ ...honest, order: { ...honest.order, quantity: 2 } }, FINAL)).toBe(
+      expect(await refused({ ...honest, order: { ...honest.order, quantity: 2 } }, CAN_CHANGE)).toBe(
         "USDC didn't accept your wallet's signature. Nothing was charged."
       );
       expect(await refused(await signed(alice, id, { terms: keccak256("0x01") }), CAN_CHANGE)).toBe(

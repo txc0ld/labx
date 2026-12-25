@@ -102,7 +102,7 @@ export function refusal(error: unknown): { name?: string; reason?: string } | nu
       cause instanceof ExecutionRevertedError ||
       cause instanceof ContractFunctionZeroDataError
   );
-  if (!(found instanceof ContractFunctionRevertedError)) return found ? {} : null;
+  if (!(found instanceof ContractFunctionRevertedError)) return found ? { reason: (found as BaseError).details } : null;
   // The library also puts a node's "internal error" in this class. Only a call that ran and failed counts as a refusal.
   if (!found.data && !found.signature && !/revert/i.test(found.reason ?? "")) return null;
   return { name: found.data?.errorName, reason: found.reason };
