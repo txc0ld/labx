@@ -386,7 +386,7 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
         await chain.mintUsdc(bob.address, 20n * USDC);
         const before = await chain.balance(alice.address);
         const [mine, others] = [await signed(alice, now), await signed(bob, now)];
-        const gone = { ok: false, status: 410, error: "Someone just bought the last of these. Nothing was charged." };
+        const gone = { ok: false, status: 410, error: "There aren't enough of these left. Nothing was charged." };
         expect(await overtaken(mine, async () => chain.mined(await buyFor(bob, others)))).toMatchObject({ ...gone, looks: 2 });
         const [later, faster] = [await signed(alice, soon), await signed(bob, soon)];
         expect(await betweenBlocks(() => overtaken(later, () => buyFor(bob, faster)))).toMatchObject({ ...open, looks: 2 });
@@ -568,7 +568,7 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
         "That took too long to confirm. Nothing was charged. Try again."
       );
       expect(await refused(await signed(alice, id, { quantity: 4 }, 40n * USDC), FINAL)).toBe(
-        "Someone just bought the last of these. Nothing was charged."
+        "There aren't enough of these left. Nothing was charged."
       );
       expect(await refused(await signed(alice, id, { quantity: 3 }, 30n * USDC), CAN_CHANGE)).toBe(
         "The last Entry packages are kept for new entrants. Nothing was charged."

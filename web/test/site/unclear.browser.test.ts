@@ -112,7 +112,7 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     const id = await listed(other);
     const visit = await open(who, `/raffle/${id}`);
     let asked = 0;
-    const reason = "Someone just bought the last of these.";
+    const reason = "There aren't enough of these left.";
     await visit.page.route("**/api/raffles/purchase", route =>
       ++asked === 1 ? route.abort() : route.fulfill({ status: 410, contentType: "application/json", body: refusal(reason) })
     );
@@ -162,7 +162,7 @@ describe.runIf(runBrowser)("a purchase that LABx sends, when its fate is unclear
     await visit.page.reload();
     let late = true;
     await visit.page.route(FATE, route => (late ? route.fulfill({ contentType: "application/json", body: old }) : route.continue()));
-    const reason = "Someone just bought the last of these.";
+    const reason = "There aren't enough of these left.";
     await visit.page.route("**/api/raffles/purchase", route => {
       late = false;
       return route.fulfill({ status: 410, contentType: "application/json", body: refusal(reason) });

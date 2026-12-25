@@ -21,7 +21,7 @@ const REASONS: Reason[] = [
   { why: /^IsPaused$/, final: false, reason: "Purchases are paused right now." },
   { why: /^NotOnSale$/, final: true, reason: "This raffle has stopped selling." },
   { why: /^SellerCannotEnter$/, final: true, reason: "You can't enter your own raffle.", words: "You can't enter your own raffle." },
-  { why: /^NotEnoughLeft$/, final: true, reason: "Someone just bought the last of these." },
+  { why: /^NotEnoughLeft$/, final: true, reason: "There aren't enough of these left." },
   { why: /^ReservedForNewEntrants$/, final: false, reason: "The last Entry packages are kept for new entrants." },
   { why: /exceeds balance/i, final: false, reason: "Your wallet doesn't have enough USDC." },
   {
