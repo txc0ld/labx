@@ -8,10 +8,10 @@ Operated by Fantom Labs Pty Ltd (ABN 56 702 056 166, ACN 702 056 166).
 
 | | Raffle contract | Site |
 | --- | --- | --- |
-| Sepolia (test network) | [`0x86450Cb340b5D540E5A65777d9DC1DDa9Fde3dA5`](https://sepolia.etherscan.io/address/0x86450Cb340b5D540E5A65777d9DC1DDa9Fde3dA5), block 12398204 | labx.art |
-| Ethereum | Not deployed. [LAUNCH.md](LAUNCH.md) lists what is needed first | A separate Vercel project that says "not open yet" |
+| Sepolia (test network) | [`0x86450Cb340b5D540E5A65777d9DC1DDa9Fde3dA5`](https://sepolia.etherscan.io/address/0x86450Cb340b5D540E5A65777d9DC1DDa9Fde3dA5), block 12398204 | [labx-two.vercel.app](https://labx-two.vercel.app), for trying LABx with play money |
+| Ethereum | Not deployed. [LAUNCH.md](LAUNCH.md) lists what is needed first | [labx.art](https://labx.art), which says that LABx isn't open yet |
 
-The free test NFTs on Sepolia are at `0x75b1db422aa7eeCbE122f35C58855D8f1bEfb43b`. Anyone can mint one on the site's Sell page.
+The free test NFTs on Sepolia are at `0x75b1db422aa7eeCbE122f35C58855D8f1bEfb43b`. Anyone can mint one on the test site's Sell page.
 
 An older contract is on both networks and is not used. It never held a raffle on Ethereum, where it is paused (`deployments/mainnet.json`), and holds nothing on Sepolia.
 

@@ -12,7 +12,7 @@ export default function NotFound() {
         <div className="hero-words">
           <Title>Not found</Title>
           <p className="lede">There&apos;s nothing at this address.</p>
-          <GoLink href="/">See all raffles</GoLink>
+          <GoLink href="/">Go to the start page</GoLink>
         </div>
         <Machine state="tumbling" />
       </section>

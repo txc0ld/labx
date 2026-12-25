@@ -23,7 +23,7 @@ import { Refusal } from "./http";
 
 /** The raffle contract this site serves. */
 export function deployment(): Deployment {
-  if (!network.deployment) throw new Refusal(`LABx isn't open on ${network.name} yet.`, 503);
+  if (!network.deployment) throw new Refusal("LABx isn't open yet.", 503);
   return network.deployment;
 }
 

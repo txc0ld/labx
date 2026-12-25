@@ -20,9 +20,14 @@ const MORE = [
   { href: "/discounts", label: "Partner discounts" }
 ];
 
+/** Until LABx opens, there is nothing to connect a wallet for. */
+const open = network.deployment !== null;
+
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  useEffect(start, []);
+  useEffect(() => {
+    if (open) start();
+  }, []);
 
   const links = (pages: typeof PAGES) =>
     pages.map(({ href, label }) => (
@@ -46,9 +51,11 @@ export function Shell({ children }: { children: ReactNode }) {
           <nav aria-label="Main">
             <ul className="choice">{links(PAGES)}</ul>
           </nav>
-          <div className="header-wallet">
-            <WalletButton />
-          </div>
+          {open && (
+            <div className="header-wallet">
+              <WalletButton />
+            </div>
+          )}
           {network.test && (
             <p className="status header-test" data-lamp="red">
               Test site. Nothing here has real value.
@@ -65,7 +72,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <p>© {new Date().getFullYear()} LABx</p>
         </footer>
       </div>
-      <WalletWindow />
+      {open && <WalletWindow />}
     </>
   );
 }
