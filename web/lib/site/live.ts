@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { callApi, type Api } from "@/lib/raffle/api";
 import { Trouble, words } from "@/lib/trouble";
 import { WalletProblem } from "@/lib/wallet/wallet";
@@ -37,8 +37,6 @@ export function useLive<R extends Get>(
   // Another path is another question: the last answer does not belong to it.
   const live = known.path === path ? known.live : LOADING;
   const wanted = useRef(path);
-  const done = useRef(false);
-  done.current = live.at === "ready" && (enough?.(live.snapshot.data) ?? false);
 
   const refresh = useCallback(async (): Promise<Snapshot<Api[R]["data"]> | null> => {
     if (!path) return null;
@@ -54,6 +52,11 @@ export function useLive<R extends Get>(
     }
   }, [route, path]);
 
+  const ask = useEffectEvent(async () => {
+    const done = live.at === "ready" && enough?.(live.snapshot.data);
+    if (!document.hidden && !done) await refresh();
+  });
+
   useEffect(() => {
     wanted.current = path;
     if (!path) return;
@@ -61,11 +64,12 @@ export function useLive<R extends Get>(
     let gone = false;
     const again = () => {
       timer = setTimeout(async () => {
-        if (!document.hidden && !done.current) await refresh();
+        await ask();
         if (!gone) again();
       }, seconds * 1000);
     };
-    const onShow = () => void (!document.hidden && !done.current && refresh());
+    const onShow = () => void ask();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- It sets nothing before there is an answer.
     void refresh();
     again();
     document.addEventListener("visibilitychange", onShow);
@@ -81,14 +85,14 @@ export function useLive<R extends Get>(
 
 /** The chain's time, counted on from the last answer. Follows the chain, not the visitor's clock. */
 export function useChainTime(now: number): number {
-  const [time, setTime] = useState(now);
+  const [since, setSince] = useState({ now, seconds: 0 });
   useEffect(() => {
-    const [start, from] = [performance.now(), now];
-    setTime(now);
-    const timer = setInterval(() => setTime(from + Math.floor((performance.now() - start) / 1000)), 1000);
+    const start = performance.now();
+    const timer = setInterval(() => setSince({ now, seconds: Math.floor((performance.now() - start) / 1000) }), 1000);
     return () => clearInterval(timer);
   }, [now]);
-  return time;
+  // What was counted from another answer does not belong to this one.
+  return since.now === now ? now + since.seconds : now;
 }
 
 /** Waits until `check` finds what it looks for, asking every two seconds. Null when it takes longer than `seconds`. */

@@ -182,7 +182,7 @@ const NUMBERED: { part: string; at: Point; away: Point }[] = [
 ];
 
 /** A part's outlines on the page. Each is an SVG path. */
-export type Drawn = {
+type Drawn = {
   name: string;
   /** What is seen of its sides. */
   side: string;

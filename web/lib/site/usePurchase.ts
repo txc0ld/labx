@@ -17,10 +17,7 @@ export type Offer = "again" | "own-wallet" | "two-steps" | "stop";
 
 /** Where a purchase is, and what its buyer should know or do. It is only ever one of these. */
 type PurchaseState =
-  | { at: "ready" }
-  | { at: "busy"; says: string }
-  | { at: "problem"; says: string; offers: readonly Offer[] }
-  | { at: "done"; adds: bigint };
+  { at: "ready" } | { at: "busy"; says: string } | { at: "problem"; says: string; offers: readonly Offer[] } | { at: "done"; adds: bigint };
 
 /** A purchase that went through, with all the entries its buyer then has in the raffle. */
 export type Bought = { buyer: Address; has: bigint };
@@ -70,10 +67,10 @@ export function usePurchase({
   onRest: (bought: Bought | null) => void;
 }) {
   const [state, setState] = useState<PurchaseState>({ at: "ready" });
-  const clock = useRef(now);
-  clock.current = now;
   const tell = useRef(onRest);
-  tell.current = onRest;
+  useEffect(() => {
+    tell.current = onRest;
+  });
 
   const say = useCallback((says: string) => setState({ at: "busy", says }), []);
   const rest = useCallback((where: PurchaseState, bought: Bought | null = null) => {
@@ -249,7 +246,7 @@ export function usePurchase({
         packageId: BigInt(offer.id),
         quantity,
         terms: RULES_HASH,
-        validBefore: BigInt(clock.current + ORDER_SECONDS),
+        validBefore: BigInt(now + ORDER_SECONDS),
         salt: toHex(crypto.getRandomValues(new Uint8Array(32)))
       };
       let signature: Hex;

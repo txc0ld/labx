@@ -49,10 +49,10 @@ describe.runIf(runBrowser)("every page", () => {
           const named = (element: Element) =>
             Boolean(
               element.textContent?.trim() ||
-                element.getAttribute("aria-label") ||
-                element.getAttribute("aria-labelledby") ||
-                (element as HTMLInputElement).labels?.length ||
-                element.querySelector("img[alt]:not([alt=''])")
+              element.getAttribute("aria-label") ||
+              element.getAttribute("aria-labelledby") ||
+              (element as HTMLInputElement).labels?.length ||
+              element.querySelector("img[alt]:not([alt=''])")
             );
           const controls = [...document.querySelectorAll("a, button, input, summary, select")].filter(seen);
           return {

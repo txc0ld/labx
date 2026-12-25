@@ -4,11 +4,8 @@ const nextConfig: NextConfig = {
   distDir: process.env.LABX_NEXT_DIST_DIR ?? ".next",
   reactStrictMode: true,
   poweredByHeader: false,
-  // ESLint runs in CI (npm run lint), not inside next build, so a lint finding never fails a deploy.
-  eslint: { ignoreDuringBuilds: true },
-  images: {
-    formats: ["image/avif", "image/webp"]
-  },
+  // The project has its own instructions for agents. Without this the dev server writes some more into web/.
+  agentRules: false,
   async headers() {
     // Nothing frames LABx, so no other site can lay something over its buttons.
     return [

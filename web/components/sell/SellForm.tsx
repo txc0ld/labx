@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { callApi, type NftView } from "@/lib/raffle/api";
 import type { Deployment } from "@/lib/raffle/contract";
 import { listingTransaction, MAX_DURATION, type ListingTerms } from "@/lib/raffle/listing";
@@ -71,10 +71,7 @@ export function SellForm({ deployment }: { deployment: Deployment }) {
   const [dated, setDated] = useState(true);
   /** Suggested once, as soon as the chain's time is known. After that only the seller changes it. */
   const [date, setDate] = useState<string | null>(null);
-  const time = snapshot?.now;
-  useEffect(() => {
-    if (time) setDate(seen => seen ?? inAWeek(time));
-  }, [time]);
+  if (date === null && snapshot) setDate(inAWeek(snapshot.now));
   const { task, run, clear, busy: doing } = useTask<"list">();
   const busy = doing("list");
 

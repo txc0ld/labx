@@ -8,9 +8,7 @@ import { words } from "@/lib/trouble";
  * never show a problem and a wait at once, or start the same thing twice.
  */
 export type Task<What extends string> =
-  | { at: "idle" }
-  | { at: "busy"; what: What; says: string }
-  | { at: "problem"; what: What; says: string };
+  { at: "idle" } | { at: "busy"; what: What; says: string } | { at: "problem"; what: What; says: string };
 
 type Job<What extends string, Got> = {
   what: What;
