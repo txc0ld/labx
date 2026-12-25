@@ -146,7 +146,7 @@ contract ForkTest is RaffleFixture {
         _assertPhase(id, LabxRaffleV4.Phase.Drawn);
     }
 
-    function _lastTopic(bytes32 signature, uint256 index) internal returns (bytes32 found) {
+    function _lastTopic(bytes32 signature, uint256 index) internal view returns (bytes32 found) {
         Vm.Log[] memory logs = vm.getRecordedLogs();
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter == address(raffle) && logs[i].topics[0] == signature) found = logs[i].topics[index];

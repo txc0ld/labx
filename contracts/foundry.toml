@@ -20,3 +20,7 @@ remappings = [
 
 [fmt]
 line_length = 120
+
+# The remarks on every build are about the deployed contract, which cannot change, and about its tests. `forge lint` shows them.
+[lint]
+lint_on_build = false

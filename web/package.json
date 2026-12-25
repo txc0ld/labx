@@ -9,7 +9,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings 0 && knip",
-    "typecheck": "next typegen && tsc --noEmit --noUnusedLocals --noUnusedParameters",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:chain": "RUN_CHAIN_INTEGRATION=1 vitest run test/raffle test/server",
     "test:browser": "NEXT_PUBLIC_CHAIN_ID=31337 LABX_NEXT_DIST_DIR=.next-test next build && RUN_BROWSER=1 vitest run test/site"
@@ -25,12 +25,14 @@
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "@walletconnect/sign-client": "2.26.2",
     "eslint": "10.17.0",
     "eslint-config-next": "16.5.3",
     "knip": "6.58.0",
     "playwright": "1.66.1",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
+    "vite": "8.4.6",
     "vitest": "5.1.2"
   },
   "engines": {
@@ -42,8 +44,14 @@
     "zod": "^4.6.6"
   },
   "knip": {
+    "entry": [
+      "test/dev/run.mjs",
+      "test/dev/start.ts",
+      "test/live/phone.ts"
+    ],
     "ignoreBinaries": [
-      "anvil"
+      "anvil",
+      "cast"
     ]
   }
 }

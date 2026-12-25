@@ -4,8 +4,9 @@ const nextConfig: NextConfig = {
   distDir: process.env.LABX_NEXT_DIST_DIR ?? ".next",
   reactStrictMode: true,
   poweredByHeader: false,
-  // The project has its own instructions for agents. Without this the dev server writes some more into web/.
+  // The project has its own instructions for agents. Without these two the dev server writes more of them into web/.
   agentRules: false,
+  experimental: { agentUpgrade: false },
   async headers() {
     // Nothing frames LABx, so no other site can lay something over its buttons.
     return [

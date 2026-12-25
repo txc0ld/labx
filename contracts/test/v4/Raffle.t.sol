@@ -477,9 +477,9 @@ contract RaffleTest is RaffleFixture {
         assertEq(raffle.totalEntries(id), total);
         assertTrue(vrf.fulfill(_endAndDraw(id), word));
         uint256 entry = word % total;
-        uint256 i;
-        while (entry >= entries[i]) entry -= entries[i++];
-        assertEq(raffle.winnerOf(id), buyers[i]);
+        uint256 holder;
+        while (entry >= entries[holder]) entry -= entries[holder++];
+        assertEq(raffle.winnerOf(id), buyers[holder]);
     }
 
     /// @dev Chainlink's answer never needs more than half its gas, however many purchases the raffle has. It creates no

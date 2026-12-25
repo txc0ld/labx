@@ -3,9 +3,14 @@
 #   ./check          what most changes need, in about a minute
 #   ./check all      everything, with whole raffles in a real browser and the contracts broken on purpose
 #   ./check <part>   one of: contracts sepolia faults web build chain browser
+#   ./check live     a whole raffle on the test site, with test wallets of your own: see web/test/live/raffle.test.ts
+#   ./check phone    a purchase over the real WalletConnect. It needs NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID
 set -euo pipefail
 cd "$(dirname "$0")"
 PATH="$HOME/.foundry/bin:$PATH"
+
+# All that the site needs. The contracts' own tests take ten times as long to compile.
+compiled() { forge build --root contracts --skip .t.sol; }
 
 run() {
   echo "== $1 ${2:-}"
@@ -15,11 +20,22 @@ run() {
     sepolia) (cd contracts && forge test --no-match-contract ForkTest --hardfork amsterdam) ;;
     faults) (cd contracts && python3 test/v4/mutate.py 4) ;;
     web) (cd web && npm run format:check && npm run lint && npm run typecheck && npm test) ;;
-    build) (cd web && npm run build) ;;
+    build)
+      (cd web && LABX_NEXT_DIST_DIR=.next npm run build)
+      # The real button is searched for as well, because a search in the wrong place finds nothing either.
+      found=$(grep -rhoE "Connect wallet|LABx test account" web/.next/static | sort -u || true)
+      [ "$found" = "Connect wallet" ] || { echo "The wallets of ./dev must not be in the real build, but it has: $found" >&2 && exit 1; }
+      ;;
     # The server, and then whole raffles in a real browser, against the compiled contract on a local chain.
-    chain) forge build --root contracts && (cd web && npm run test:chain) ;;
-    browser) forge build --root contracts && (cd web && npm run test:browser -- ${2:+--shard=$2/2}) ;;
-    *) sed -n '2,5s/^# \?//p' "$0" && exit 1 ;;
+    chain) compiled && (cd web && npm run test:chain) ;;
+    browser) compiled && (cd web && npm run test:browser -- ${2:+--shard=$2/2}) ;;
+    live) (cd web && RUN_LIVE=1 npx vitest run test/live/raffle) ;;
+    phone)
+      : "${NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID:?is the number of the project at WalletConnect}"
+      compiled
+      (cd web && NEXT_PUBLIC_CHAIN_ID=31337 LABX_NEXT_DIST_DIR=.next-test npx next build && RUN_PHONE=1 npx vitest run test/live/phone)
+      ;;
+    *) sed -n '2,7s/^# \?//p' check && exit 1 ;;
   esac
 }
 

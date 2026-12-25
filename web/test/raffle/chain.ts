@@ -6,7 +6,6 @@ import {
   createWalletClient,
   getAddress,
   http,
-  keccak256,
   parseAbi,
   toHex,
   type Abi,
@@ -14,11 +13,12 @@ import {
   type Hex,
   type PrivateKeyAccount
 } from "viem";
-import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts";
+import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { nftAbi, raffleAbi, usdcAbi, type Deployment } from "@/lib/raffle/contract";
 import { listingTransaction, permitTypedData, type ListingTerms } from "@/lib/raffle/listing";
 import { parseRaffle, type Raffle } from "@/lib/raffle/raffle";
+import { person } from "./keys";
 import { MULTICALL3, MULTICALL3_CODE } from "./multicall3";
 
 const mocks = parseAbi([
@@ -28,7 +28,7 @@ const mocks = parseAbi([
   "function cancelAuthorization(bytes32 nonce)",
   "function calculateRequestPriceNative(uint32 callbackGas, uint32 words) view returns (uint256)",
   "function estimateRequestPriceNative(uint32 callbackGas, uint32 words, uint256 gasPrice) view returns (uint256)",
-  "function lastId() view returns (uint256)",
+  "event DrawRequested(uint256 indexed id, uint256 indexed requestId)",
   "function fulfill(uint256 id, uint256 word) returns (bool ok)",
   "function mint() returns (uint256 tokenId)",
   "function totalSupply() view returns (uint256)"
@@ -40,6 +40,7 @@ type Artifact = {
   deployedBytecode: { object: Hex; immutableReferences: Record<string, { start: number; length: number }[]> };
 };
 
+/** A contract as `./check` compiles it for the site: from any file but the contracts' own tests, which end in .t.sol. */
 export function artifact(file: string, name: string): Artifact {
   return JSON.parse(readFileSync(resolve(process.cwd(), `../contracts/out/${file}/${name}.json`), "utf8"));
 }
@@ -65,21 +66,24 @@ export async function portOf(program: ChildProcess): Promise<number> {
   return port;
 }
 
-export const testKey = (name: string): Hex => keccak256(toHex(`LABx test account: ${name}`));
-const key = (name: string) => privateKeyToAccount(testKey(name));
-
 /** A local chain with the raffle contract, test USDC, a test collection and a stand-in for Chainlink. */
 export async function raffleChain() {
   const node = spawn("anvil", ["--host", "127.0.0.1", "--port", "0"], { stdio: ["ignore", "pipe", "pipe"] });
+  // Also when a test stops before it can close it.
+  process.once("exit", () => node.kill());
   const url = `http://127.0.0.1:${await portOf(node)}`;
   const client = createPublicClient({ chain: foundry, transport: http(url), pollingInterval: 20, cacheTime: 0 });
   const rpc = (method: string, params: unknown[] = []) => client.request({ method, params } as never);
   await rpc("anvil_setCode", [MULTICALL3, MULTICALL3_CODE]);
 
-  const people = { seller: key("seller"), alice: key("alice"), bob: key("bob"), carol: key("carol"), runner: key("runner") };
-  const owner = key("owner"),
-    treasury = key("treasury"),
-    verifier = key("verifier");
+  const people = {
+    seller: person("seller"),
+    alice: person("alice"),
+    bob: person("bob"),
+    carol: person("carol"),
+    runner: person("runner")
+  };
+  const [owner, treasury, verifier] = ["owner", "treasury", "verifier"].map(person);
   for (const account of [...Object.values(people), owner]) await rpc("anvil_setBalance", [account.address, toHex(10n ** 20n)]);
   // The deployer is Anvil's own first account, so it never shares an address with a person in a test.
   const deployer = mnemonicToAccount("test test test test test test test test test test test junk");
@@ -90,11 +94,12 @@ export async function raffleChain() {
    * on a busy machine. On this chain no other block follows, so the test would hang.
    */
   async function receipt(hash: Hex) {
-    for (;;) {
+    while (node.exitCode === null && node.signalCode === null) {
       const found = await client.getTransactionReceipt({ hash }).catch(() => null);
       if (found) return found;
       await new Promise(done => setTimeout(done, 20));
     }
+    throw new Error("The chain has stopped.");
   }
   async function mined(hash: Hex) {
     const found = await receipt(hash);
@@ -120,6 +125,7 @@ export async function raffleChain() {
   const now = async () => Number((await client.getBlock()).timestamp);
 
   return {
+    id: foundry.id,
     client,
     url,
     deployment,
@@ -207,9 +213,20 @@ export async function raffleChain() {
       const gas = await client.readContract({ address: raffle, abi: raffleAbi, functionName: "CALLBACK_GAS" });
       return client.readContract({ address: vrf, abi: mocks, functionName: "estimateRequestPriceNative", args: [gas, 1, gasPrice] });
     },
-    /** Answers the latest draw as Chainlink would, always with enough gas for the callback. */
-    async answer(word: bigint) {
-      const id = await client.readContract({ address: vrf, abi: mocks, functionName: "lastId" });
+    /** The draws that Chainlink was asked for, the latest at the end. */
+    async draws(): Promise<bigint[]> {
+      const asked = await client.getContractEvents({
+        address: raffle,
+        abi: mocks,
+        eventName: "DrawRequested",
+        fromBlock: 0n,
+        strict: true
+      });
+      return asked.map(({ args }) => args.requestId);
+    },
+    /** Answers the latest one, or another, as Chainlink would, always with enough gas for the callback. */
+    async answer(word: bigint, draw?: bigint) {
+      const id = draw ?? (await this.draws()).at(-1)!;
       await mined(
         await wallet(deployer).writeContract({ address: vrf, abi: mocks, functionName: "fulfill", args: [id, word], gas: 1_000_000n })
       );

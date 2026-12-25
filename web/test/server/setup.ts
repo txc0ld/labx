@@ -1,5 +1,6 @@
 import { vi } from "vitest";
-import { testKey, type RaffleChain } from "../raffle/chain";
+import type { RaffleChain } from "../raffle/chain";
+import { testKey } from "../raffle/keys";
 
 export const runChain = process.env.RUN_CHAIN_INTEGRATION === "1";
 
