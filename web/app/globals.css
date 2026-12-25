@@ -115,7 +115,7 @@ main { padding-block: var(--gap) calc(2 * var(--part)); outline: none; }
 .reading { max-width: 44rem; margin-inline: auto; }
 .stack { display: grid; gap: 1rem; }
 .stack.tight { gap: 0.5rem; }
-.stack > *, .panel > *, .pages > *, .narrow > *, .reading > *, .field > *, .hero-words > * { min-width: 0; }
+.stack > *, .panel > *, .pages > *, .narrow > *, .reading > *, .field > *, .hero-words > *, .text section > * { min-width: 0; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 .apart { justify-content: space-between; }
 .icon { flex: none; width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

@@ -8,6 +8,8 @@ export type Network = {
   name: string;
   /** Its money and NFTs are only for testing. */
   test: boolean;
+  /** The site that serves this network. Links in mails, previews and the sitemap lead there. */
+  site: string;
   /** The raffle contract. Null until LABx opens on this network. */
   deployment: Deployment | null;
   /** Collections LABx vouches for itself. On a test network these are the only ones that can be raffled. */
@@ -42,6 +44,7 @@ const NETWORKS: Record<number, Network> = {
     chain: chain(MAINNET, "Ethereum", "https://ethereum-rpc.publicnode.com"),
     name: "Ethereum",
     test: false,
+    site: "https://labx.art",
     deployment: null,
     collections: [],
     testArt: null,
@@ -53,6 +56,7 @@ const NETWORKS: Record<number, Network> = {
     chain: chain(SEPOLIA, "Sepolia", "https://ethereum-sepolia-rpc.publicnode.com"),
     name: "Sepolia",
     test: true,
+    site: "https://labx-two.vercel.app",
     deployment: {
       chainId: SEPOLIA,
       raffle: "0x86450Cb340b5D540E5A65777d9DC1DDa9Fde3dA5",
@@ -72,6 +76,7 @@ const NETWORKS: Record<number, Network> = {
     chain: chain(LOCAL, "Local chain", "http://127.0.0.1:8545"),
     name: "Local chain",
     test: true,
+    site: "http://localhost:3000",
     deployment: {
       chainId: LOCAL,
       raffle: "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",

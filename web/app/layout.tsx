@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { Shell } from "@/components/Shell";
-import { publicSiteUrl } from "@/lib/operator";
+import { network } from "@/lib/raffle/deployments";
 import "./globals.css";
 
 const sans = localFont({
@@ -33,7 +33,9 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 export const metadata: Metadata = {
   title: { default: "LABx NFT raffles", template: "%s · LABx" },
   description,
-  metadataBase: new URL(publicSiteUrl()),
+  metadataBase: new URL(network.site),
+  // Search engines list only the real site.
+  robots: network.test ? { index: false } : undefined,
   icons: {
     icon: [
       { url: "/favicon.svg", type: "image/svg+xml" },

@@ -21,18 +21,20 @@ export default async function HomePage() {
         <div className="hero-words">
           <Title>Win NFTs</Title>
           <p className="lede">Buy a package, get entries, and Chainlink picks the winner.</p>
-          {network.deployment && (
-            <div className="hero-ways">
-              {open && <GoLink href="#open-raffles">See open raffles</GoLink>}
-              {open ? (
+          <div className="hero-ways">
+            {!network.deployment ? (
+              <GoLink href="/how-it-works">How it works</GoLink>
+            ) : open ? (
+              <>
+                <GoLink href="#open-raffles">See open raffles</GoLink>
                 <Link className="btn" href="/sell">
                   Raffle your NFT
                 </Link>
-              ) : (
-                <GoLink href="/sell">Raffle your NFT</GoLink>
-              )}
-            </div>
-          )}
+              </>
+            ) : (
+              <GoLink href="/sell">Raffle your NFT</GoLink>
+            )}
+          </div>
         </div>
         {/* The prize in its window is a real one. */}
         <Machine picture={initial?.data.raffles.find(({ nft }) => nft.image)?.nft.image} />

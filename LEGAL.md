@@ -8,11 +8,11 @@ LABx is operated by Fantom Labs Pty Ltd (ABN 56 702 056 166, ACN 702 056 166). A
 
 Sellers are third parties. The older versions sold memberships with bonus entries. This one does not, and has no free way to enter. How the law classes it is the first question below.
 
-The site at labx.art runs on Sepolia, a test network whose money and NFTs have no value.
+labx.art is not open yet. A test version at labx-two.vercel.app runs on Sepolia, a test network whose money and NFTs have no value.
 
 ## What people agree to
 
-The rules are in `web/lib/raffle/agreement.ts` and shown at `/rules`. Before buying, a buyer ticks "I'm 18 or older and I accept the raffle rules". Every purchase records a hash of the rules and their version on the chain. It is the buyer's statement, not proof of age, identity or place. The text calls itself a product draft for counsel, not a legal opinion, until counsel decides otherwise. It was written by the engineering side and replaces the older membership terms.
+The rules are in `web/lib/raffle/agreement.ts` and shown at `/rules`. Before buying, a buyer ticks "I'm 18 or older and I accept the raffle rules". Every purchase records a hash of the rules and their version on the chain. It is the buyer's statement, not proof of age, identity or place. Counsel has not cleared the text yet. It was written by the engineering side and replaces the older membership terms.
 
 ## Questions that need an answer before real money is used
 
@@ -22,6 +22,6 @@ The rules are in `web/lib/raffle/agreement.ts` and shown at `/rules`. Before buy
 4. Are the rules on final purchases, refunds, and a seller going ahead with fewer entrants enforceable and fair under consumer law? May a raffle sell without a limit, so that nobody knows beforehand how many entries there will be?
 5. May LABx take a percentage? How are its fee and sellers' income taxed?
 6. What does LABx promise about an NFT when it says "Verified by OpenSea"?
-7. Is the privacy notice at `/privacy` right for what is handled: public wallet addresses, short-lived IP addresses and hosting logs? It names the Privacy Act 1988 (Cth) and has no contact address yet.
+7. Is the privacy notice at `/privacy` right for what is handled: public wallet addresses, short-lived IP addresses and hosting logs? It names the Privacy Act 1988 (Cth) and gives an e-mail address for questions.
 8. The partner discounts at `/discounts` cannot be redeemed yet. Are they still offered?
 9. The raffle page calls what a package gives "10 Bonus Entries". The package is paid for and holds nothing else. May the page say bonus?

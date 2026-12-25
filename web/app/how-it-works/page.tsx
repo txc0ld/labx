@@ -55,20 +55,24 @@ export default function HowItWorksPage() {
         <section className="panel" aria-labelledby="win">
           <h2 id="win">Win an NFT</h2>
           <Steps steps={BUY} />
-          <div>
-            <Link className="btn" href="/">
-              See open raffles
-            </Link>
-          </div>
+          {network.deployment && (
+            <div>
+              <Link className="btn" href="/">
+                See open raffles
+              </Link>
+            </div>
+          )}
         </section>
         <section className="panel" aria-labelledby="sell">
           <h2 id="sell">Raffle your own</h2>
           <Steps steps={SELL} />
-          <div>
-            <Link className="btn" href="/sell">
-              Raffle your NFT
-            </Link>
-          </div>
+          {network.deployment && (
+            <div>
+              <Link className="btn" href="/sell">
+                Raffle your NFT
+              </Link>
+            </div>
+          )}
         </section>
       </div>
       <section className="panel text two" aria-labelledby="fair">

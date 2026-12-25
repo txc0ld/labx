@@ -1,7 +1,7 @@
 import { encodeFunctionData, formatEther, formatUnits, type Address, type Hex } from "viem";
-import { publicSiteUrl } from "@/lib/operator";
 import { bookProblems } from "@/lib/raffle/books";
 import { raffleAbi, vrfAbi } from "@/lib/raffle/contract";
+import { network } from "@/lib/raffle/deployments";
 import { canSellOut, isUnlimited, nextStep, RECOVERY_DELAY, sales, type NextStep, type Raffle } from "@/lib/raffle/raffle";
 import { readIds, readPosition, readPurchases, readRaffle } from "@/lib/raffle/read";
 import { chain, chainTime, deployment, gasPrice, keeper, refusal, RESERVE, send } from "./chain";
@@ -160,7 +160,7 @@ async function refund(raffle: Raffle): Promise<Result> {
   return { result: "sent" };
 }
 
-const link = (id: bigint | string) => `${publicSiteUrl()}/raffle/${id}`;
+const link = (id: bigint | string) => `${network.site}/raffle/${id}`;
 
 /**
  * A raffle as it was ten minutes ago, null when it did not exist yet, or undefined when that cannot be read. The chain knows

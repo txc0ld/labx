@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { publicSiteUrl } from "@/lib/operator";
+import { network } from "@/lib/raffle/deployments";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const pages = [
@@ -13,5 +13,5 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/discounts/fantom-labs",
     "/discounts/seatmap"
   ];
-  return pages.map(path => ({ url: `${publicSiteUrl()}${path}` }));
+  return pages.map(path => ({ url: `${network.site}${path}` }));
 }

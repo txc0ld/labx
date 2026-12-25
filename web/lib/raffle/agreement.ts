@@ -2,13 +2,13 @@ import { keccak256, stringToHex } from "viem";
 import { OPERATOR_LINE } from "@/lib/operator";
 import { network } from "./deployments";
 
-export const RULES_VERSION = "labx-raffle-2026-12-25";
+export const RULES_VERSION = "labx-raffle-2026-12-25b";
 
 /** What everyone accepts before they buy. /rules shows exactly this, and every purchase records its hash. */
 export const RULES: readonly { heading: string; text: string }[] = [
   {
     heading: "Who runs this",
-    text: `LABx is operated by ${OPERATOR_LINE}. These rules are a product draft for counsel, not a legal opinion.`
+    text: `LABx is operated by ${OPERATOR_LINE}.`
   },
   ...(network.test
     ? [{ heading: "This is a test", text: `This site runs on ${network.name}, a test network. Its USDC, ETH and NFTs have no value.` }]
