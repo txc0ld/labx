@@ -66,9 +66,10 @@ export async function portOf(program: ChildProcess): Promise<number> {
   return port;
 }
 
-/** A local chain with the raffle contract, test USDC, a test collection and a stand-in for Chainlink. */
-export async function raffleChain() {
-  const node = spawn("anvil", ["--host", "127.0.0.1", "--port", "0"], { stdio: ["ignore", "pipe", "pipe"] });
+/** A local chain with the raffle contract, test USDC, a test collection and a stand-in for Chainlink. Its clock starts `at`, or now. */
+export async function raffleChain({ at }: { at?: number } = {}) {
+  const clock = at ? ["--timestamp", String(at)] : [];
+  const node = spawn("anvil", ["--host", "127.0.0.1", "--port", "0", ...clock], { stdio: ["ignore", "pipe", "pipe"] });
   // Also when a test stops before it can close it.
   process.once("exit", () => node.kill());
   const url = `http://127.0.0.1:${await portOf(node)}`;

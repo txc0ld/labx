@@ -8,7 +8,8 @@ const TIP = 0.24;
 export const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** The machine as it arrives with the page: open, drawn once, before any script runs. */
-export const ARRIVES = drawMachine(1, settled(1));
+const AT_FIRST = settled(1);
+export const ARRIVES = drawMachine(1, AT_FIRST);
 
 function settled(open: number) {
   const balls = atRest(BALLS, INSIDE);
@@ -58,7 +59,7 @@ function painter(svg: SVGSVGElement) {
 
 /** How the machine moves: it follows how far it is wanted open, a mouse or a finger, and its balls roll along. */
 export function machineMotion(spin: boolean) {
-  const balls = settled(1);
+  let balls = structuredClone(AT_FIRST);
   let open = 1;
   let wakeUp = () => {};
   return {
@@ -82,21 +83,26 @@ export function machineMotion(spin: boolean) {
         return drawn;
       }
       function move(time: number) {
+        // Whoever prefers less motion sees it as it is wanted, with its balls at rest.
+        if (still()) {
+          balls = settled(open);
+          Object.assign(now, { open, across: 0, up: 0 });
+          frame = last = 0;
+          show();
+          return;
+        }
         const seconds = last ? Math.min(0.05, (time - last) / 1000) : 1 / 60;
         last = time;
-        const quiet = still();
-        const follow = quiet ? 1 : 1 - Math.exp(-seconds * 10);
+        const follow = 1 - Math.exp(-seconds * 10);
         now.open += (open - now.open) * follow;
         now.across += (wanted.across - now.across) * follow * 0.6;
         now.up += (wanted.up - now.up) * follow * 0.6;
         const drawn = show();
         const turn = time / 240;
-        const pull = spin && !quiet ? [2.4 * Math.cos(turn), 2.4 * Math.sin(turn)] : drawn.pull;
-        let speed = 0;
-        for (let i = 0; i < (quiet ? 60 : 1); i++) speed = roll(balls, INSIDE, [pull[0] * PULL, pull[1] * PULL], quiet ? 0.05 : seconds);
+        const pull = spin ? [2.4 * Math.cos(turn), 2.4 * Math.sin(turn)] : drawn.pull;
+        const speed = roll(balls, INSIDE, [pull[0] * PULL, pull[1] * PULL], seconds);
         const moving = Math.abs(open - now.open) + Math.abs(wanted.across - now.across) + Math.abs(wanted.up - now.up) > 0.002;
-        if (quiet) show();
-        frame = visible && !quiet && (moving || spin || speed > 1) ? requestAnimationFrame(move) : 0;
+        frame = visible && (moving || spin || speed > 1) ? requestAnimationFrame(move) : 0;
         if (!frame) last = 0;
       }
       const wake = () => void (frame ||= requestAnimationFrame(move));

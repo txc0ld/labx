@@ -6,15 +6,15 @@ import { keccak256, toHex } from "viem";
 import { portOf, type RaffleChain } from "../raffle/chain";
 import { SCHEDULER, settings } from "./settings";
 
-/**
- * The real built site on a local chain, seen through a real browser with a test wallet. Build it first:
- *   NEXT_PUBLIC_CHAIN_ID=31337 LABX_NEXT_DIST_DIR=.next-test npm run build
- */
+/** The real built site on a local chain, seen through a real browser with a test wallet. `npm run build:test` builds it. */
 const DIST = ".next-test";
+/** The folder with the site: this one, or the one of another checkout, for `./check same`. */
+const WEB = process.env.LABX_SITE ?? ".";
 
 export async function startSite(chain: RaffleChain) {
-  if (!existsSync(`${DIST}/BUILD_ID`)) throw new Error("Build the site for the local chain first. See test/site/harness.ts.");
+  if (!existsSync(`${WEB}/${DIST}/BUILD_ID`)) throw new Error("There is no site for a local chain. `npm run build:test` builds it.");
   const server = spawn("node_modules/.bin/next", ["start", "-H", "127.0.0.1", "-p", "0"], {
+    cwd: WEB,
     stdio: ["ignore", "pipe", "pipe"],
     env: { ...settings(chain), LABX_NEXT_DIST_DIR: DIST }
   });

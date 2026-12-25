@@ -20,7 +20,7 @@ export function roll(balls: Ball[], inside: number, pull: readonly [number, numb
       for (let i = 0; i < balls.length; i++) {
         const one = balls[i];
         for (let k = i + 1; k < balls.length; k++) bump(one, balls[k]);
-        const far = Math.hypot(one.x, one.y);
+        const far = Math.sqrt(one.x * one.x + one.y * one.y);
         if (far <= room) continue;
         const [nx, ny] = [one.x / far, one.y / far];
         one.x = nx * room;
@@ -38,11 +38,14 @@ export function roll(balls: Ball[], inside: number, pull: readonly [number, numb
   return farthest / Math.max(STEP, Math.min(seconds, 0.05));
 }
 
+/** Runs 370,000 times until the balls have settled. So most pairs, which are nowhere near each other, are done at once. */
 function bump(one: Ball, other: Ball): void {
-  const [dx, dy] = [other.x - one.x, other.y - one.y];
-  const apart = Math.hypot(dx, dy) || 0.01;
+  const dx = other.x - one.x;
+  const dy = other.y - one.y;
+  const square = dx * dx + dy * dy;
+  if (square >= 4 * BALL * BALL) return;
+  const apart = Math.sqrt(square) || 0.01;
   const close = 2 * BALL - apart;
-  if (close <= 0) return;
   const [nx, ny] = [dx / apart, dy / apart];
   one.x -= (nx * close) / 2;
   one.y -= (ny * close) / 2;

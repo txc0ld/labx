@@ -100,25 +100,42 @@ describe.runIf(runBrowser)("what people touch", () => {
   it("the machine comes to rest, and then nothing is drawn any more", async () => {
     const context = await at.browser.newContext({ viewport: { width: 1280, height: 900 }, baseURL: at.site.url });
     const page = await context.newPage();
+    const changes = () =>
+      page.evaluate(async () => {
+        let count = 0;
+        const seen = new MutationObserver(all => (count += all.length));
+        seen.observe(document.querySelector("svg.drawing")!, { attributes: true, subtree: true });
+        await new Promise(done => setTimeout(done, 400));
+        seen.disconnect();
+        return count;
+      });
     for (const path of ["/", "/how-it-works"]) {
       await page.goto(path);
-      const changes = () =>
-        page.evaluate(async () => {
-          let count = 0;
-          const seen = new MutationObserver(all => (count += all.length));
-          seen.observe(document.querySelector("svg.drawing")!, { attributes: true, subtree: true });
-          await new Promise(done => setTimeout(done, 400));
-          seen.disconnect();
-          return count;
-        });
       expect(await changes(), path).toBeGreaterThan(0);
       await expect.poll(changes, { timeout: 12_000, message: path }).toBe(0);
     }
-    // For those who prefer less motion it never starts by itself.
+    // For those who prefer less motion it never starts by itself, and it always looks the same when it is as far open.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await page.waitForTimeout(1_500);
-    expect(await page.getByRole("slider", { name: "Open the machine" }).inputValue()).toBe("100");
+    const machine = page.getByRole("slider", { name: "Open the machine" });
+    const drawing = () => page.locator("svg.drawing").innerHTML();
+    expect(await machine.inputValue()).toBe("100");
+    const opened = await drawing();
+    await machine.press("Home");
+    await expect.poll(drawing).not.toBe(opened);
+    await machine.press("End");
+    await expect.poll(drawing).toBe(opened);
+    // So it does for someone who changes that preference while the balls roll towards the mouse.
+    await page.goto("/how-it-works");
+    await expect.poll(changes).toBe(0);
+    const resting = await drawing();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.mouse.move(1270, 890, { steps: 5 });
+    await page.waitForTimeout(400);
+    expect(await drawing()).not.toBe(resting);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect.poll(drawing).toBe(resting);
     await context.close();
   }, 60_000);
 

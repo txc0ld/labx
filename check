@@ -3,6 +3,7 @@
 #   ./check          what most changes need, in about a minute
 #   ./check all      everything, with whole raffles in a real browser and the contracts broken on purpose
 #   ./check <part>   one of: contracts sepolia faults web build chain browser
+#   ./check same     whether a visitor sees a difference to main: every page in every state, pixel by pixel, in three minutes
 #   ./check live     a whole raffle on the test site, with test wallets of your own: see web/test/live/raffle.test.ts
 #   ./check phone    a purchase over the real WalletConnect. It needs NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID
 set -euo pipefail
@@ -11,6 +12,31 @@ PATH="$HOME/.foundry/bin:$PATH"
 
 # All that the site needs. The contracts' own tests take ten times as long to compile.
 compiled() { forge build --root contracts --skip .t.sol; }
+
+# Takes the same pictures twice: of the commit on main where this change started, and of this checkout. The raffles, the people
+# and the moment are the same, so what differs in a picture is the site.
+same() {
+  local main picture pictures=artifacts/same equal=0 differ=()
+  # Left over in a shell, these would compare less than everything, or something with itself.
+  unset LABX_SITE NAMES LARGE
+  main=$(mktemp -d)
+  git worktree add --quiet --detach "$main" "$(git merge-base origin/main HEAD)"
+  trap "git worktree remove --force '$main'" EXIT
+  compiled
+  npm --prefix "$main/web" ci
+  NEXT_PUBLIC_CHAIN_ID=31337 LABX_NEXT_DIST_DIR=.next-test npm --prefix "$main/web" run build
+  npm --prefix web run build:test
+  rm -rf $pictures
+  # What is wrong on main, or not there yet, is no reason to stop.
+  (cd web && LABX_SITE="$main/web" LOOK=../$pictures/main npx vitest run test/site/look) || true
+  (cd web && LOOK=../$pictures/here npx vitest run test/site/look)
+  for picture in $pictures/here/*.png; do
+    if cmp -s "$picture" "$pictures/main/${picture##*/}"; then equal=$((equal + 1)); else differ+=("${picture##*/}"); fi
+  done
+  [ $equal -gt 0 ] && [ ${#differ[@]} = 0 ] && echo "$equal pictures are the same as on main." && return
+  echo "$equal pictures are the same as on main. Look at the others, in $pictures/main and $pictures/here: ${differ[*]}" >&2
+  return 1
+}
 
 run() {
   echo "== $1 ${2:-}"
@@ -29,13 +55,13 @@ run() {
     # The server, and then whole raffles in a real browser, against the compiled contract on a local chain.
     chain) compiled && (cd web && npm run test:chain) ;;
     browser) compiled && (cd web && npm run test:browser -- ${2:+--shard=$2/2}) ;;
+    same) same ;;
     live) (cd web && RUN_LIVE=1 npx vitest run test/live/raffle) ;;
     phone)
       : "${NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID:?is the number of the project at WalletConnect}"
-      compiled
-      (cd web && NEXT_PUBLIC_CHAIN_ID=31337 LABX_NEXT_DIST_DIR=.next-test npx next build && RUN_PHONE=1 npx vitest run test/live/phone)
+      compiled && (cd web && npm run build:test && RUN_PHONE=1 npx vitest run test/live/phone)
       ;;
-    *) sed -n '2,7s/^# \?//p' check && exit 1 ;;
+    *) sed -n '2,8s/^# \?//p' check && exit 1 ;;
   esac
 }
 
