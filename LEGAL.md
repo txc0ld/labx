@@ -12,7 +12,7 @@ labx.art is not open yet. A test version at labx-two.vercel.app runs on Sepolia,
 
 ## What people agree to
 
-The rules are in `web/lib/raffle/agreement.ts` and shown at `/rules`. Before buying, a buyer ticks "I'm 18 or older and I accept the raffle rules". Every purchase records a hash of the rules and their version on the chain. It is the buyer's statement, not proof of age, identity or place. Counsel has not cleared the text yet. It was written by the engineering side and replaces the older membership terms.
+The rules are in `web/lib/raffle/agreement.ts` and shown at `/rules`. Before buying, a buyer ticks "I'm 18 or older and I accept the raffle rules". Every purchase made on the site records a hash of the rules and their version on the chain. Somebody who calls the contract without the site can record anything there. It is the buyer's statement, not proof of age, identity or place. Counsel has not cleared the text yet. It was written by the engineering side and replaces the older membership terms.
 
 ## Questions that need an answer before real money is used
 
