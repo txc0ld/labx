@@ -40,6 +40,7 @@ That is a whole LABx on your computer: a chain of its own, a raffle of every kin
 ```sh
 ./check         # what most changes need, in about a minute
 ./check all     # everything, with whole raffles in a real browser and the contracts broken on purpose
+./check same    # whether a visitor sees a difference to main, pixel by pixel, on every page in every state
 ./check live    # a whole raffle on the test site, with test wallets of your own
 ./check phone   # a purchase through a phone's wallet, over the real WalletConnect
 ```
@@ -49,8 +50,6 @@ The browser tests need `npx playwright install chromium` once, from `web`.
 ```sh
 # From contracts: whole raffles on copies of both live networks, with the real USDC, Chainlink and NFTs.
 MAINNET_RPC=<url> SEPOLIA_RPC=<url> forge test --match-contract ForkTest
-# From web, after ./check browser: a picture of every page in every state.
-LOOK=<folder> npx vitest run test/site/look
 ```
 
 ## Earlier versions

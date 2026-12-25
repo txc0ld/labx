@@ -55,7 +55,8 @@ const MISTAKES: [what: string, file: string, code: string, says: RegExp][] = [
   ["a promise nobody waits for", "lib/server/runner.ts", "export function a() {\n  Promise.resolve(1);\n}", /promise/i]
 ];
 
-describe("the lints notice", () => {
+// The first one also waits until ESLint has read the whole project, which has taken half a minute on GitHub.
+describe("the lints notice", { timeout: 120_000 }, () => {
   const eslint = new ESLint({ cwd: process.cwd() });
   it.each(MISTAKES)("%s", async (_, filePath, code, says) => {
     const [{ messages }] = await eslint.lintText(code, { filePath });
