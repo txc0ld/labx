@@ -129,7 +129,7 @@ contract InvariantTest is RaffleFixture {
     }
 
     function doAnswer(uint256 which, uint256 word) public {
-        (uint256 id, LabxRaffleV4.Raffle memory r) = _pick(which);
+        (uint256 id,) = _pick(which);
         if (id == 0 || requestOf[id] == 0) return;
         assertTrue(vrf.fulfill(requestOf[id], word), "callback failed");
         address winner = raffle.winnerOf(id);

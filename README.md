@@ -25,21 +25,26 @@ The contract is `contracts/src/LabxRaffleV4.sol`. [SECURITY.md](SECURITY.md) has
 
 ## Run it
 
+With [Node.js](https://nodejs.org) 24 and [Foundry](https://getfoundry.sh):
+
 ```sh
-npm --prefix web ci
-npm --prefix web run dev
+./dev
 ```
 
-That shows the raffles on Sepolia, read from a public node. Buying and listing also need the server's keys: see `.env.example`.
+That is a whole LABx on your computer: a chain of its own, a raffle of every kind, wallets of buyers and a seller with play money, and draws and payouts that happen by themselves. It needs no key, no account and no test network.
+
+`npm --prefix web run dev` shows the raffles on Sepolia instead, read from a public node. Buying and listing there also need the server's keys: see `.env.example`.
 
 ## Check it
 
 ```sh
-./check       # what most changes need, in about a minute
-./check all   # everything, with whole raffles in a real browser and the contracts broken on purpose
+./check         # what most changes need, in about a minute
+./check all     # everything, with whole raffles in a real browser and the contracts broken on purpose
+./check live    # a whole raffle on the test site, with test wallets of your own
+./check phone   # a purchase through a phone's wallet, over the real WalletConnect
 ```
 
-It needs Foundry, and `npx playwright install chromium` once.
+The browser tests need `npx playwright install chromium` once, from `web`.
 
 ```sh
 # From contracts: whole raffles on copies of both live networks, with the real USDC, Chainlink and NFTs.

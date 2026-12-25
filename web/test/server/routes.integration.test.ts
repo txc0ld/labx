@@ -4,7 +4,8 @@ import type { Answer, Api } from "@/lib/raffle/api";
 import { parse, stringify } from "@/lib/raffle/json";
 import { listingTransaction, type ListingTerms } from "@/lib/raffle/listing";
 import { orderHash, paymentTypedData, type Order } from "@/lib/raffle/order";
-import { raffleChain, testKey, type RaffleChain } from "../raffle/chain";
+import { raffleChain, type RaffleChain } from "../raffle/chain";
+import { testKey } from "../raffle/keys";
 import { runChain, serveFrom } from "./setup";
 
 const USDC = 1_000_000n;
@@ -149,7 +150,7 @@ describe.runIf(runChain)("the site's API, against the real contract", () => {
 
     it("does not vouch for a collection it does not know", async () => {
       const { seller } = chain.people;
-      const stranger = await chain.deploy("Hostile.t.sol", "MoodyNft");
+      const stranger = await chain.deploy("Collections.sol", "MoodyNft");
       await chain.mined(
         await chain.wallet(seller).writeContract({
           address: stranger,

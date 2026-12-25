@@ -3,7 +3,8 @@ import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import type { Hex, PrivateKeyAccount } from "viem";
 import { keccak256, toHex } from "viem";
-import { portOf, testKey, type RaffleChain } from "../raffle/chain";
+import { portOf, type RaffleChain } from "../raffle/chain";
+import { SCHEDULER, settings } from "./settings";
 
 /**
  * The real built site on a local chain, seen through a real browser with a test wallet. Build it first:
@@ -15,18 +16,9 @@ export async function startSite(chain: RaffleChain) {
   if (!existsSync(`${DIST}/BUILD_ID`)) throw new Error("Build the site for the local chain first. See test/site/harness.ts.");
   const server = spawn("node_modules/.bin/next", ["start", "-H", "127.0.0.1", "-p", "0"], {
     stdio: ["ignore", "pipe", "pipe"],
-    env: {
-      ...process.env,
-      LABX_NEXT_DIST_DIR: DIST,
-      NEXT_PUBLIC_CHAIN_ID: "31337",
-      LABX_RPC_URL: chain.url,
-      LABX_KEEPER_PRIVATE_KEY: testKey("runner"),
-      LABX_VERIFIER_PRIVATE_KEY: testKey("verifier"),
-      CRON_SECRET: "test cron secret",
-      RESEND_API_KEY: "",
-      OPENSEA_API_KEY: ""
-    }
+    env: { ...settings(chain), LABX_NEXT_DIST_DIR: DIST }
   });
+  process.once("exit", () => server.kill());
   const url = `http://127.0.0.1:${await portOf(server)}`;
   let output = "";
   for (const stream of [server.stdout, server.stderr]) stream.on("data", chunk => (output += String(chunk)));
@@ -44,7 +36,7 @@ export async function startSite(chain: RaffleChain) {
     output: () => output,
     /** One minute of the draw runner. */
     runDraws: async () => {
-      const response = await fetch(`${url}/api/cron/raffles`, { headers: { authorization: "Bearer test cron secret" } });
+      const response = await fetch(`${url}/api/cron/raffles`, { headers: { authorization: `Bearer ${SCHEDULER}` } });
       await chain.rpc("evm_mine");
       return response.json() as Promise<{ result: string; steps: number }>;
     },
@@ -64,12 +56,18 @@ const ASKS = [
   "wallet_addEthereumChain"
 ];
 
+/** The chain a wallet sends to: one on this computer, or a test network. */
+type Network = {
+  id: number;
+  wallet: (account: PrivateKeyAccount) => { sendTransaction: (what: { to: Hex; data?: Hex; value?: bigint }) => Promise<Hex> };
+};
+
 /** A wallet as a browser extension provides one. It signs with test keys and answers at once, unless told to wait. */
-export function testWallet(chain: RaffleChain, first: PrivateKeyAccount, name = "Test Wallet") {
+export function testWallet(chain: Network, first: PrivateKeyAccount, name = "Test Wallet") {
   const requests: WalletRequest[] = [];
   let account = first;
   let connected = false;
-  let chainId = 31337;
+  let chainId = chain.id;
   const refuse = new Set<string>();
   const fail = new Map<string, { code: number; message: string }>();
   let lost: { code: number; message: string } | undefined;
@@ -209,7 +207,7 @@ export async function openBrowser(): Promise<Browser> {
 /** A visitor's own browser window, with or without a wallet. Problems on the page are collected, never ignored. */
 export async function visitor(
   browser: Browser,
-  site: Site,
+  site: Pick<Site, "url">,
   wallet?: TestWallet,
   options: { width?: number; height?: number; sharpness?: number } = {}
 ) {

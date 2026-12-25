@@ -40,7 +40,7 @@ const eslintConfig = [
       eqeqeq: ["error", "always", { null: "ignore" }],
       // A variable that a closure reads before its one assignment cannot become const without moving code.
       "prefer-const": ["error", { ignoreReadBeforeAssign: true }],
-      // The typecheck script owns unused code (tsc --noUnusedLocals --noUnusedParameters).
+      // TypeScript finds unused code.
       "@typescript-eslint/no-unused-vars": "off",
       // Escaping would change text that tests read.
       "react/no-unescaped-entities": "off"

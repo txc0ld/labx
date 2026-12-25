@@ -225,7 +225,7 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
 
   it("keeps trying a prize that cannot be delivered, refunds everyone after three days, and never holds up another raffle", async () => {
     const { seller, alice, bob } = chain.people;
-    const nft = await chain.deploy("Hostile.t.sol", "MoodyNft");
+    const nft = await chain.deploy("Collections.sol", "MoodyNft");
     const wallet = chain.wallet(seller);
     const mood = async (next: number) =>
       chain.mined(await wallet.writeContract({ address: nft, abi: moody, functionName: "set", args: [next] }));
@@ -427,7 +427,7 @@ describe.runIf(runChain)("the draw runner, against the real contract", () => {
       expect((await call("Bearer test cron secret")).status).toBe(503);
       expect(mails.map(({ subject }) => subject)).toEqual(["LABx: The draw runner can't run"]);
       expect(JSON.stringify(mails)).not.toContain("not a key");
-      const { testKey } = await import("../raffle/chain");
+      const { testKey } = await import("../raffle/keys");
       vi.stubEnv("LABX_KEEPER_PRIVATE_KEY", testKey("runner"));
       expect((await call("Bearer test cron secret")).status).toBe(200);
     }, 15_000);

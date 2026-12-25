@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# A whole LABx on this computer: its own chain, raffles of every kind, wallets with play money, and draws by themselves.
+#   ./dev [what next dev takes, such as --port 4000]
+set -euo pipefail
+cd "$(dirname "$0")"
+PATH="$HOME/.foundry/bin:$PATH"
+[ -d web/node_modules ] || npm --prefix web ci
+forge build --root contracts --skip .t.sol
+cd web && exec node test/dev/run.mjs "$@"
