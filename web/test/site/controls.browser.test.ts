@@ -151,10 +151,11 @@ describe.runIf(runBrowser)("what people touch", () => {
     const page = await context.newPage();
     await page.goto(`/raffle/${id}`);
     await sees(page, "Sold out");
+    // Right after loading, a shadow can still fade in on any of them. That is a transition and not the light.
     const lit = () =>
       page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>(".orb")]
-          .filter(orb => orb.getAnimations({ subtree: true }).length > 0)
+          .filter(orb => orb.getAnimations({ subtree: true }).some(move => move instanceof CSSAnimation))
           .map(orb => orb.dataset.tier)
       );
     expect(await lit()).toEqual(["Entry"]);
