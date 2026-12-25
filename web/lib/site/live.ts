@@ -86,13 +86,14 @@ export function useLive<R extends Get>(
 /** The chain's time, counted on from the last answer. Follows the chain, not the visitor's clock. */
 export function useChainTime(now: number): number {
   const [since, setSince] = useState({ now, seconds: 0 });
+  // What was counted from another answer does not belong to this one, not even when the same time comes again.
+  if (since.now !== now) setSince({ now, seconds: 0 });
   useEffect(() => {
     const start = performance.now();
     const timer = setInterval(() => setSince({ now, seconds: Math.floor((performance.now() - start) / 1000) }), 1000);
     return () => clearInterval(timer);
   }, [now]);
-  // What was counted from another answer does not belong to this one.
-  return since.now === now ? now + since.seconds : now;
+  return now + (since.now === now ? since.seconds : 0);
 }
 
 /** Waits until `check` finds what it looks for, asking every two seconds. Null when it takes longer than `seconds`. */

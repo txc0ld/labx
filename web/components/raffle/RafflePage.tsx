@@ -127,7 +127,6 @@ export function RafflePage({
             held={held}
             sold={sold}
             funds={funds}
-            now={now}
             wish={wish}
             onWish={setWish}
             onRest={purchase => {

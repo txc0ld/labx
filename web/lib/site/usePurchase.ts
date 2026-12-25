@@ -56,13 +56,11 @@ export function usePurchase({
   deployment,
   id,
   buyer,
-  now,
   onRest
 }: {
   deployment: Deployment;
   id: bigint;
   buyer: Address | null;
-  now: number;
   /** The wait for a purchase is over, however it was taken up. Null unless the purchase went through. */
   onRest: (bought: Bought | null) => void;
 }) {
@@ -223,7 +221,7 @@ export function usePurchase({
   }, [buyer, carryOn, id]);
 
   /** Starts a purchase, unless one is under way in any tab. */
-  async function begin(run: (who: Address, held: { entries: bigint; allowance: bigint }) => Promise<void>) {
+  async function begin(run: (who: Address, held: { entries: bigint; allowance: bigint; time: number }) => Promise<void>) {
     if (!buyer) return;
     say(CONFIRM);
     const started = await alone(buyer, false, async () => {
@@ -246,7 +244,8 @@ export function usePurchase({
         packageId: BigInt(offer.id),
         quantity,
         terms: RULES_HASH,
-        validBefore: BigInt(now + ORDER_SECONDS),
+        // By the chain's clock at this moment. A page that was asleep still shows an old time.
+        validBefore: BigInt(held.time + ORDER_SECONDS),
         salt: toHex(crypto.getRandomValues(new Uint8Array(32)))
       };
       let signature: Hex;
