@@ -21,7 +21,7 @@ const REASONS: Reason[] = [
   { why: /^IsPaused$/, final: false, reason: "Purchases are paused right now." },
   { why: /^NotOnSale$/, final: true, reason: "This raffle has stopped selling." },
   { why: /^SellerCannotEnter$/, final: true, reason: "You can't enter your own raffle.", words: "You can't enter your own raffle." },
-  { why: /^NotEnoughLeft$/, final: true, reason: "Someone just bought the last of these." },
+  { why: /^NotEnoughLeft$/, final: true, reason: "There aren't enough of these left." },
   { why: /^ReservedForNewEntrants$/, final: false, reason: "The last Entry packages are kept for new entrants." },
   { why: /exceeds balance/i, final: false, reason: "Your wallet doesn't have enough USDC." },
   {
@@ -30,7 +30,8 @@ const REASONS: Reason[] = [
     reason: "That took too long to confirm.",
     words: "That took too long to confirm. Nothing was charged. Try again."
   },
-  { why: /invalid signature/i, final: true, reason: "USDC didn't accept your wallet's signature.", signature: true },
+  // Not final, because a wallet that is a contract can accept the same signature a moment later.
+  { why: /invalid signature/i, final: false, reason: "USDC didn't accept your wallet's signature.", signature: true },
   {
     why: /blacklisted/i,
     final: false,
@@ -48,10 +49,10 @@ const UNKNOWN: Omit<Reason, "why"> = { final: false, reason: "This purchase wasn
 const MOST_GAS = 800_000n;
 
 /** Sends a purchase that the buyer signed. LABx pays the gas. The contract accepts each order once, so repeating is safe. */
-export async function sendPurchase({ order, signature }: { order: Order; signature: Hex }): Promise<{
-  data: Api["POST /api/raffles/purchase"]["data"];
-  now: number;
-}> {
+export async function sendPurchase(
+  { order, signature }: { order: Order; signature: Hex },
+  secondLook = false
+): Promise<{ data: Api["POST /api/raffles/purchase"]["data"]; now: number }> {
   if (order.terms !== RULES_HASH) {
     const reason = "The raffle rules have changed. Reload the page and read them again.";
     throw new Refusal(reason, 409, { reason, signature: false });
@@ -72,8 +73,19 @@ export async function sendPurchase({ order, signature }: { order: Order; signatu
   if (tried.error) {
     const { name = "", reason = "" } = refusal(tried.error) ?? {};
     const no = REASONS.find(({ why }) => why.test(name) || why.test(reason)) ?? UNKNOWN;
+    // Something has just changed, and a copy of this purchase may be on its way. Then only what can never change back is certain.
+    if (secondLook && !no.final) throw tried.error;
     const words = no.words ?? `${no.reason} Nothing was charged.`;
     throw new Refusal(words, no.final ? 410 : 409, { reason: no.reason, signature: no.signature ?? false });
   }
-  return { data: { hash: await send({ data: encodeFunctionData(purchase), mostGas: MOST_GAS }) }, now };
+  try {
+    return { data: { hash: await send({ data: encodeFunctionData(purchase), mostGas: MOST_GAS }) }, now };
+  } catch (error) {
+    const no = refusal(error);
+    // The node also counts what waits for the next block. There the payment is used, so a copy of this purchase is on its way.
+    if (/authorization is used/i.test(no?.reason ?? "")) return { data: { hash: null }, now };
+    // Or a block has come since the look. A second look tells whether it has ended this purchase for good.
+    if (no && !secondLook) return sendPurchase({ order, signature }, true);
+    throw error;
+  }
 }

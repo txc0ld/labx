@@ -58,7 +58,8 @@ export type Api = {
   "POST /api/raffles/check": { body: { seller: Address; nft: Address; tokenId: bigint }; data: { nft: NftView } };
   /**
    * Sends a purchase the buyer signed. Sending the same order again is safe: it can only ever be collected once. The hash is
-   * null when its payment has been used already. A refusal is a 410 when it can never change, and a 409 when it can.
+   * null when its payment has been used already, or waits for the next block. A refusal is a 410 when it can never change, and a
+   * 409 when it can.
    */
   "POST /api/raffles/purchase": { body: { order: Order; signature: Hex }; data: { hash: Hex | null } };
   "GET /api/transactions/[hash]": { data: { status: "pending" | "success" | "failed" } };
